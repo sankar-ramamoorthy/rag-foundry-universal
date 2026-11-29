@@ -36,6 +36,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 import re
+from urllib.parse import quote
 
 from src.core.codebase.structural_inventory import GapNote, ServiceFact
 from src.core.codebase.structural_inventory import _TEST_DIR_NAMES
@@ -525,9 +526,16 @@ def service_topology_to_graph_dicts(
     nodes: list[dict] = []
     relationships: list[dict] = []
 
-    for route in topology.routes:
+    seen_routes: set[str] = set()
+    # When multiple decorators yield the same endpoint, retain the evidence
+    # with a verified mount prefix before coalescing duplicate registrations.
+    for route in sorted(topology.routes, key=lambda r: r.resolved_path is None):
         display_path = route.resolved_path or route.local_path
-        route_canonical_id = f"route:{route.service_dir}:{route.method}:{display_path}"
+        handler_scope = quote(route.handler_canonical_id, safe="/#.")
+        route_canonical_id = f"route:{handler_scope}:{route.method}:{display_path}"
+        if route_canonical_id in seen_routes:
+            continue
+        seen_routes.add(route_canonical_id)
         nodes.append(
             {
                 "relative_path": route.relative_path,

@@ -86,6 +86,56 @@ def test_unknown_repo_reports_unknown(client, repo_id):
     }
 
 
+def test_routes_shared_by_two_apps_survive_reingestion(tmp_path, repo_id):
+    from shared.models.document_relationship import DocumentRelationship
+    from src.api.v1.codebase_ingest import _build_and_persist_graph
+
+    paths = ["pkg/cloud/app.py", "pkg/local/app.py"]
+    for path in paths:
+        source = tmp_path / path
+        source.parent.mkdir(parents=True)
+        source.write_text(
+            'from fastapi import FastAPI\napp = FastAPI()\n'
+            '@app.get("/health")\n@app.get("/health")\ndef health():\n    pass\n',
+            encoding="utf-8",
+        )
+    (tmp_path / "compose.yaml").write_text(
+        "services:\n  pkg:\n    image: example\n", encoding="utf-8",
+    )
+    generations = []
+    Session = get_sessionmaker()
+    for _ in range(2):
+        with Session() as session:
+            ingestion_id = _make_ingestion(session, repo_id)
+            _build_and_persist_graph(
+                tmp_path, repo_id, ingestion_id, CodebaseGraphPersistence(session),
+                lambda stage: None,
+            )
+            nodes = {
+                n.document_id: n for n in session.query(DocumentNode)
+                .filter_by(repo_id=repo_id)
+            }
+            routes = [n for n in nodes.values() if n.doc_type == "route"]
+            assert sorted(n.relative_path for n in routes) == sorted(paths)
+            edges = session.query(DocumentRelationship).filter_by(repo_id=repo_id)
+            handlers = sorted(
+                (e.from_document_id, nodes[e.to_document_id].canonical_id)
+                for e in edges.filter_by(relation_type="HANDLED_BY")
+            )
+            assert handlers == sorted(
+                (n.document_id, f"{n.relative_path}#health") for n in routes
+            )
+            exposed = sorted(
+                (nodes[e.from_document_id].canonical_id, e.to_document_id)
+                for e in edges.filter_by(relation_type="EXPOSES_ENDPOINT")
+            )
+            assert exposed == sorted(
+                ("compose:compose.yaml#pkg", n.document_id) for n in routes
+            )
+            generations.append({n.canonical_id: n.document_id for n in routes})
+    assert generations[0] == generations[1]
+
+
 def test_ready_repo_reports_its_ingestion_id(client, repo_id):
     Session = get_sessionmaker()
     with Session() as s:

@@ -6,6 +6,10 @@ Routine content edits are tracked by `git log`, not here; this file is
 for changes that affect how the knowledge base itself is organized or
 governed.
 
+## 2026-11-29
+
+Proposed [ADR-058](/DOCS/adr/ADR-058-route-registration-identity.md) after the [OpenWorker ingestion investigation](/DOCS/notes/2026-11-29-openworker-route-collision.md) traced duplicate database keys to route extraction.
+
 ## 2026-11-25
 
 Added the [#440 Linux dev host verification report](/DOCS/test_results/2026-11-25-440-linux-deployed-run.md) and its raw capture index entries. Documentation only.

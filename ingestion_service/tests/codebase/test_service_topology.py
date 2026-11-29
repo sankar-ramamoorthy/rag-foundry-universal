@@ -13,6 +13,8 @@ import pytest
 
 from src.core.codebase.structural_inventory import ServiceFact
 from src.core.codebase.service_topology import (
+    RouteFact,
+    ServiceTopology,
     build_service_topology,
     service_topology_to_graph_dicts,
 )
@@ -406,13 +408,14 @@ def test_service_topology_to_graph_dicts_shapes(tmp_path):
     route_nodes = [n for n in nodes if n["doc_type"] == "route"]
     assert len(route_nodes) == 1
     route_node = route_nodes[0]
-    assert route_node["canonical_id"] == "route:service_b:POST:/v1/rag"
+    route_id = "route:service_b/src/api/v1/routes.py#rag_endpoint:POST:/v1/rag"
+    assert route_node["canonical_id"] == route_id
     assert route_node["text"] == ""  # never embedded
 
     handled_by = [r for r in relationships if r["relation_type"] == "HANDLED_BY"]
     assert handled_by == [
         {
-            "from_canonical_id": "route:service_b:POST:/v1/rag",
+            "from_canonical_id": route_id,
             "to_canonical_id": "service_b/src/api/v1/routes.py#rag_endpoint",
             "relation_type": "HANDLED_BY",
             "relationship_metadata": {},
@@ -421,11 +424,31 @@ def test_service_topology_to_graph_dicts_shapes(tmp_path):
 
     exposes = [r for r in relationships if r["relation_type"] == "EXPOSES_ENDPOINT"]
     assert exposes[0]["from_canonical_id"] == "compose:docker-compose.yml#service_b"
-    assert exposes[0]["to_canonical_id"] == "route:service_b:POST:/v1/rag"
+    assert exposes[0]["to_canonical_id"] == route_id
+
+
+def test_equivalent_routes_prefer_resolved_evidence_in_either_order():
+    handler = "pkg/a:b%3A.py#health"
+    path = "/health/{id:int}"
+    facts = [
+        RouteFact("GET", path, prefix_path, handler, "pkg/a:b%3A.py", "pkg")
+        for prefix_path in [None, path]
+    ]
+    for routes in (facts, facts[::-1]):
+        nodes, edges = service_topology_to_graph_dicts(
+            "ing", ServiceTopology(routes, [], []), [_service_fact("pkg")],
+        )
+        assert [n["canonical_id"] for n in nodes] == [
+            "route:pkg/a%3Ab%253A.py#health:GET:/health/{id:int}"
+        ]
+        handled = [e for e in edges if e["relation_type"] == "HANDLED_BY"]
+        exposed = [e for e in edges if e["relation_type"] == "EXPOSES_ENDPOINT"]
+        assert [e["to_canonical_id"] for e in handled] == [handler]
+        assert [e["relationship_metadata"] for e in exposed] == [{"resolved": True}]
 
 
 def test_service_topology_to_graph_dicts_skips_calls_service_edge_for_unknown_target():
-    from src.core.codebase.service_topology import ServiceCallFact, ServiceTopology
+    from src.core.codebase.service_topology import ServiceCallFact
 
     topology = ServiceTopology(
         routes=[],

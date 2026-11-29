@@ -256,6 +256,7 @@ behind the 2026-10-12 reorganization).
 
 1. [x] Incremental ingestion + repository/file snapshot lineage — [#196](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/196), shipped via PR #212-#214
 2. [x] ORIENT — repository intelligence / structural inventory foundation — [#197](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/197), shipped via PR #215 (+ orchestrator exposure #216/PR #218, relationship-metadata export #220/PR #222, service-topology facts #221/PR #223)
+   - Route identity defect in the service-topology extractor: [#459](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/459) and [OpenWorker incident analysis](/DOCS/notes/2026-11-29-openworker-route-collision.md).
 3. [x] TRACE / IMPACT bounded structural query modes — [#198](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/198), shipped via PR #219
 
 ### R — Repository correctness and intelligence (items 4-5, 7-8 plus #251/#254/#243/#91 below)
