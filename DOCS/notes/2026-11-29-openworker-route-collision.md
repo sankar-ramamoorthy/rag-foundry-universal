@@ -38,7 +38,7 @@ The producer now includes the source handler in the route ID. Repeated observati
 
 A two-file fixture reproduced the original PostgreSQL error through Foundry's graph build and persistence entry point. With the fix, two successive builds each persisted both endpoints and their correct handler and service edges, and the endpoint document IDs survived the rebuild. The fixture also repeats a decorator to check that identical evidence is coalesced. [PostgreSQL regression test](/ingestion_service/tests/api/test_repo_generation_integration.py)
 
-Replaying the corrected graph builders on the same OpenWorker snapshot produced 68,580 distinct IDs for 68,580 rows, including all 298 routes. Both health registrations survived, one scoped to `coworker/remote/service.py#health` and one to `coworker/server/app.py#health`. This replay covered graph construction. The PostgreSQL verification used the smaller fixture.
+Replaying the corrected graph builders on the same OpenWorker snapshot produced 68,580 distinct IDs for 68,580 rows. Both health registrations survived, one scoped to `coworker/remote/service.py#health` and one to `coworker/server/app.py#health`. A separate run through the normal graph persistence entry point committed the full graph to an isolated PostgreSQL database. Querying the committed rows confirmed all 298 routes. This verified the failing stage locally. Embedding and deployed ingestion were outside the replay.
 
 ## A one-minute interview answer
 
