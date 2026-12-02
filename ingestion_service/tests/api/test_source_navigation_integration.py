@@ -63,7 +63,7 @@ def client(app):
     return TestClient(app)
 
 
-def publish(repo, files, status="completed"):
+def publish(repo, files, status="completed", ranges=None):
     gen = uuid.uuid4()
     with get_sessionmaker()() as session:
         manager = StatusManager(session)
@@ -82,6 +82,7 @@ def publish(repo, files, status="completed"):
                     "source": path,
                     "summary": "",
                     "text": content,
+                    **(ranges or {}).get(path, {}),
                     "ingestion_id": str(gen),
                 }
             )
@@ -136,8 +137,11 @@ def test_source_identity_empty_structural_symbols_and_repository_isolation(
     assert "a.py#f" not in rows
     assert rows["a.py"]["source_status"] == "available"
     assert rows["empty.py"]["source_status"] == "available"
+    assert rows["empty.py"]["total_lines"] == 0
+    assert rows["a.py"]["total_lines"] is None  # legacy row without a range
     for name in ("null.py", "Dockerfile", "legacy.py"):
         assert rows[name]["source_status"] == "unavailable"
+        assert rows[name]["total_lines"] is None
         assert read(client, a, ga, name).status_code == 422
     body = read(client, a, ga).json()
     assert body["text"] == "def f():\n    return 'é'\n"
@@ -197,8 +201,14 @@ def test_discovery_paging_globs_case_literal_metacharacters_and_bound_cursors(
 )
 def test_exact_ranges_preserve_characters_and_hashes(client, repos, content):
     repo = repos[0]
-    gen = publish(repo, [("a.py", content, "python source")])
     line_count = content.count("\n") + (not content.endswith("\n"))
+    gen = publish(
+        repo,
+        [("a.py", content, "python source")],
+        ranges={"a.py": {"start_line": 1, "end_line": line_count}},
+    )
+    listed = files(client, repo, gen).json()["files"][0]["total_lines"]
+    assert listed == read(client, repo, gen).json()["total_lines"] == line_count
     pieces = [
         read(client, repo, gen, start_line=i, end_line=i).json()["text"]
         for i in range(1, line_count + 1)
@@ -242,6 +252,8 @@ def test_5_mib_file_early_read_succeeds_late_read_explicitly_exhausts(client, re
     late = read(client, repo, gen, start_line=81900)
     assert late.status_code == 413
     assert late.json()["error_code"] == "SCAN_LIMIT_EXCEEDED"
+    assert late.json()["details"]["limit_type"] in {"scan_bytes", "queries"}
+    assert files(client, repo, gen).json()["files"][0]["total_lines"] is None
     assert "text" not in late.json()
     assert read(client, repo, gen).json()["error_code"] == "READ_TOO_LARGE"
 
@@ -257,13 +269,27 @@ def test_full_read_line_text_and_serialized_response_caps(client, repos):
             ("boundary.py", "x" * 131071 + "\n", "python source"),
         ],
     )
-    assert read(client, repo, gen).json()["error_code"] == "RESPONSE_TOO_LARGE"
-    assert read(client, repo, gen, "lines.py").json()["error_code"] == "READ_TOO_LARGE"
+    response_limit = read(client, repo, gen).json()
+    assert response_limit["error_code"] == "RESPONSE_TOO_LARGE"
+    assert response_limit["details"] == {
+        "limit_type": "response_bytes",
+        "max_response_bytes": 256 * 1024,
+    }
+    for params in ({}, {"start_line": 1, "end_line": 501}):
+        error = read(client, repo, gen, "lines.py", **params).json()
+        assert error["error_code"] == "READ_TOO_LARGE" and "500" in error["message"]
+        expected = {"limit_type": "returned_lines", "max_lines": 500}
+        if params:
+            expected["requested_lines"] = 501
+        assert error["details"] == expected
     assert read(client, repo, gen, "lines.py", start_line=1).json()["end_line"] == 500
-    assert (
-        read(client, repo, gen, "giant.py", start_line=1).json()["error_code"]
-        == "READ_TOO_LARGE"
-    )
+    for params in ({}, {"start_line": 1, "end_line": 1}):
+        error = read(client, repo, gen, "giant.py", **params).json()
+        assert error["error_code"] == "READ_TOO_LARGE"
+        expected = {"limit_type": "text_bytes", "max_text_bytes": 131072}
+        if not params:
+            expected["requested_bytes"] = 131074
+        assert error["details"] == expected
     boundary = read(client, repo, gen, "boundary.py")
     assert (
         boundary.status_code == 200 and len(boundary.json()["text"].encode()) == 131072
@@ -349,6 +375,7 @@ async def test_slow_database_read_has_live_timeout_and_does_not_block_ping(
         response = await asyncio.wait_for(request, timeout=1)
     assert response.status_code == 503
     assert response.json()["error_code"] == "DEADLINE_EXCEEDED"
+    assert response.json()["details"] == {"limit_type": "deadline", "max_seconds": 0.15}
 
 
 def func_pg_sleep():

@@ -104,6 +104,8 @@ def test_budget_exhaustion_is_not_partial_source(monkeypatch):
             source.Budget(),
         )
     assert err.value.body["error_code"] == "SCAN_LIMIT_EXCEEDED"
+    assert err.value.body["details"]["limit_type"] == "scan_bytes"
+    assert err.value.body["details"]["max_scan_bytes"] == 16
     assert "text" not in err.value.body
 
 
@@ -116,6 +118,8 @@ def test_output_and_query_bounds(monkeypatch):
     with pytest.raises(source.NavigationError) as err:
         budget.execute(None, None)
     assert err.value.body["error_code"] == "SCAN_LIMIT_EXCEEDED"
+    assert err.value.body["details"]["limit_type"] == "queries"
+    assert err.value.body["details"]["max_queries"] == 32
 
 
 def test_actual_json_size_includes_escaping(monkeypatch):

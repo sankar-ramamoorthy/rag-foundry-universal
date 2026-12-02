@@ -238,6 +238,7 @@ async def locate(
             "canonical_id": item["canonical_id"],
             "doc_type": item["doc_type"],
             "source_status": item["source_status"],
+            "total_lines": item.get("total_lines"),
             "match": kind,
             "definitions": None,
             "definitions_status": "not_requested",

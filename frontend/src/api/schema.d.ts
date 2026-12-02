@@ -382,6 +382,8 @@ export interface components {
             returned_text_sha256?: string | null;
             /** Source Status */
             source_status: string;
+            /** Total Lines */
+            total_lines?: number | null;
         };
         /** LocateDefinition */
         LocateDefinition: {
@@ -486,6 +488,8 @@ export interface components {
              * @enum {string}
              */
             source_status: "available" | "unavailable";
+            /** Total Lines */
+            total_lines?: number | null;
         };
         /** ProductFiles */
         ProductFiles: {

@@ -37,7 +37,7 @@ from src.core.evidence_service import fetch_orient_response
 logger = logging.getLogger(__name__)
 # Version of the browser-facing contract in the published OpenAPI artifact
 # (frontend/openapi/product.openapi.json). Bump it with any schema change.
-PRODUCT_API_VERSION = "0.3.0"
+PRODUCT_API_VERSION = "0.4.0"
 
 router = APIRouter(prefix="/product", tags=["product"])
 
@@ -348,6 +348,7 @@ async def orient(repo_id: str, generation_id: str):
 
 
 class ProductFile(BaseModel):
+    total_lines: Optional[int] = None
     path: str
     canonical_id: str
     document_id: str
@@ -392,6 +393,7 @@ class LocateDefinition(BaseModel):
 
 
 class LocateCandidate(BaseModel):
+    total_lines: Optional[int] = None
     path: str
     canonical_id: str
     doc_type: str

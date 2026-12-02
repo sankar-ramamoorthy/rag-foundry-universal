@@ -246,6 +246,11 @@ curl --get 'http://localhost:8001/v1/repos/<repo_id>/source/read' \
     --data-urlencode 'start_line=1' --data-urlencode 'end_line=100'
 ```
 
+File listings and locate candidates include `total_lines` when known. A zero
+identifies empty source. A null means the count is unavailable. If a read
+exceeds a resource limit, inspect `details.limit_type` and the corresponding
+maximum to plan the next range.
+
 Source text reflects ingestion's decoded representation. Historical generations
 are unavailable, and late ranges in large files can exceed the scan budget even
 when their returned text would be small. These reads do not change which evidence

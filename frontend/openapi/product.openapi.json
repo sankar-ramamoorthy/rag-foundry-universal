@@ -449,6 +449,17 @@
           "source_status": {
             "title": "Source Status",
             "type": "string"
+          },
+          "total_lines": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Lines"
           }
         },
         "required": [
@@ -748,6 +759,17 @@
             ],
             "title": "Source Status",
             "type": "string"
+          },
+          "total_lines": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Lines"
           }
         },
         "required": [
@@ -1361,7 +1383,7 @@
   },
   "info": {
     "title": "Foundry product API",
-    "version": "0.3.0"
+    "version": "0.4.0"
   },
   "openapi": "3.1.0",
   "paths": {

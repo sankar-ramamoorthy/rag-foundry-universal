@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 class SourceFile(BaseModel):
+    total_lines: int | None = None
     path: str
     canonical_id: str
     document_id: str
@@ -86,7 +87,9 @@ def respond(operation):
                 "message": "Source read timed out"
                 if timeout
                 else "Source service unavailable",
-                "details": {},
+                "details": source.deadline_exceeded().body["details"]
+                if timeout
+                else {},
             },
             status_code=503,
         )
