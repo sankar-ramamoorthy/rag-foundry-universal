@@ -38,7 +38,7 @@ The owner's pasted handoff records these observations:
 
 The last observation needs a narrower scope. The reported Rust file's **definition span was inaccessible through locate**. Python inventories return function spans, bounded reads return the interval read, and citations can return passage ranges. These answer different customer questions. The separate request was for file length on discovery and an explicit 500-line limit in read errors. Neither observation establishes the cause of the customer's L2 failure. [Product response models](/rag_orchestrator/src/api/v1/product_routes.py#L387-L462) · [Passage range contract](/specs/015-per-window-source-ranges/spec.md)
 
-The follow-up review asks a question worth preserving in the owner's words:
+The follow-up architectural review raised this question for owner discussion:
 
 > Should Foundry's ingestion layer ultimately be the authoritative source of structural repository intelligence, with retrieval and navigation as consumers of that intelligence?
 
