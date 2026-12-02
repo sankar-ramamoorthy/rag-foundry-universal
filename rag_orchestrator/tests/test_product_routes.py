@@ -121,6 +121,7 @@ class Ingestion:
                             "document_id": "doc-0",
                             "doc_type": "python source",
                             "source_status": "available",
+                            "total_lines": len(SOURCE.splitlines()),
                         }
                     ],
                     "next_cursor": None,
@@ -128,9 +129,14 @@ class Ingestion:
             )
         if path.endswith("/source/read"):
             if self.read_error:
-                status, code = self.read_error
+                status, code, *details = self.read_error
                 return httpx.Response(
-                    status, json={"error_code": code, "message": "m", "details": {}}
+                    status,
+                    json={
+                        "error_code": code,
+                        "message": "m",
+                        "details": details[0] if details else {},
+                    },
                 )
             lines = SOURCE.splitlines(keepends=True)
             start = int(params.get("start_line", 1))
@@ -248,6 +254,7 @@ def test_files_are_typed(monkeypatch):
         params={"generation_id": GEN, "pattern": "**/*.py"},
     ).json()
     assert body["files"][0]["path"] == "pkg/mod.py"
+    assert body["files"][0]["total_lines"] == len(SOURCE.splitlines())
     assert body["envelope"]["commit_sha"] == SHA
 
 
@@ -267,6 +274,7 @@ def test_locate_is_typed_with_definition_coverage(monkeypatch):
     ).json()
     (candidate,) = body["candidates"]
     assert candidate["match"] == "basename"
+    assert candidate["total_lines"] == len(SOURCE.splitlines())
     assert candidate["definitions"] is None
     assert candidate["definitions_status"] == "not_requested"
 
@@ -281,6 +289,22 @@ def test_locate_limit_out_of_range_is_invalid_request(monkeypatch):
 
 
 # --- source read ---
+
+
+def test_product_read_preserves_numeric_limit_details(monkeypatch):
+    details = {"limit_type": "returned_lines", "max_lines": 500, "requested_lines": 501}
+    client = _serve(monkeypatch, Ingestion(read_error=(413, "READ_TOO_LARGE", details)))
+    response = client.get(
+        f"/v1/product/repos/{REPO}/source",
+        params={
+            "generation_id": GEN,
+            "path": "pkg/mod.py",
+            "start_line": 1,
+            "end_line": 501,
+        },
+    )
+    _error(response, "resource_limit", 413)
+    assert response.json()["error"]["details"] == details
 
 
 def test_source_read_is_inclusive_and_pinned(monkeypatch):

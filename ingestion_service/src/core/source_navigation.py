@@ -102,12 +102,12 @@ class Budget:
 
     def check(self):
         if monotonic() >= self.deadline:
-            raise NavigationError(503, "DEADLINE_EXCEEDED", "Source read timed out")
+            raise deadline_exceeded()
 
     def execute(self, session, statement):
         self.check()
         if self.queries >= MAX_QUERIES:
-            self.exhausted()
+            self.exhausted("queries")
         self.queries += 1
         remaining = max(1, int((self.deadline - monotonic()) * 1000))
         # Transaction-control statements do not retrieve data or spend scan bytes.
@@ -117,11 +117,12 @@ class Budget:
         self.check()
         return result
 
-    def exhausted(self):
+    def exhausted(self, resource="scan_bytes"):
         raise NavigationError(
             413,
             "SCAN_LIMIT_EXCEEDED",
             "Source navigation work budget exceeded",
+            limit_type=resource,
             max_scan_bytes=MAX_SCAN,
             max_queries=MAX_QUERIES,
         )
@@ -262,7 +263,9 @@ def find_files(
                 Node.canonical_id,
                 Node.document_id,
                 Node.doc_type,
-            func.octet_length(Node.text).isnot(None).label("has_text"),
+                func.octet_length(Node.text).label("source_bytes"),
+                Node.start_line,
+                Node.end_line,
             )
             .where(
                 Node.repo_id == repo_id,
@@ -277,23 +280,34 @@ def find_files(
         if after is not None:
             query = query.where(path > after)
         rows = budget.execute(session, query).all()
-        files = [
-            {
-                "path": row.relative_path,
-                "canonical_id": row.canonical_id,
-                "document_id": str(row.document_id),
-                "doc_type": row.doc_type,
-                "source_status": "available"
-                if readable(
-                    row.canonical_id,
-                    row.relative_path,
-                    row.doc_type,
-                    row.has_text,
-                )
-                else "unavailable",
-            }
-            for row in rows[:limit]
-        ]
+        files = []
+        for row in rows[:limit]:
+            available = readable(
+                row.canonical_id,
+                row.relative_path,
+                row.doc_type,
+                row.source_bytes is not None,
+            )
+            total_lines = None
+            if available:
+                if row.source_bytes == 0:
+                    total_lines = 0
+                elif (
+                    row.start_line == 1
+                    and row.end_line is not None
+                    and row.end_line >= 1
+                ):
+                    total_lines = row.end_line
+            files.append(
+                {
+                    "path": row.relative_path,
+                    "canonical_id": row.canonical_id,
+                    "document_id": str(row.document_id),
+                    "doc_type": row.doc_type,
+                    "source_status": "available" if available else "unavailable",
+                    "total_lines": total_lines,
+                }
+            )
         budget.check()
         return dict(
             identity,
@@ -306,11 +320,43 @@ def find_files(
         )
 
 
+def deadline_exceeded():
+    return NavigationError(
+        503,
+        "DEADLINE_EXCEEDED",
+        "Source read timed out",
+        limit_type="deadline",
+        max_seconds=SECONDS,
+    )
+
+
+def line_limit(**details):
+    return NavigationError(
+        413,
+        "READ_TOO_LARGE",
+        f"At most {MAX_LINES} lines per read",
+        limit_type="returned_lines",
+        max_lines=MAX_LINES,
+        **details,
+    )
+
+
+def text_limit(**details):
+    return NavigationError(
+        413,
+        "READ_TOO_LARGE",
+        f"Returned text exceeds {MAX_TEXT} UTF-8 bytes per read; use a smaller range",
+        limit_type="text_bytes",
+        max_text_bytes=MAX_TEXT,
+        **details,
+    )
+
+
 def check_output_size(lines, size):
     if lines > MAX_LINES:
-        raise NavigationError(413, "READ_TOO_LARGE", "Too many returned lines")
+        raise line_limit()
     if size > MAX_TEXT:
-        raise NavigationError(413, "READ_TOO_LARGE", "Returned text exceeds cap")
+        raise text_limit()
 
 
 def scan_source(fetch, source_bytes, start, end, budget, *, complete_request=False):
@@ -372,7 +418,7 @@ def read_source(
     if start < 1 or end < start:
         raise NavigationError(416, "INVALID_LINE_RANGE", "Invalid line interval")
     if end - start + 1 > MAX_LINES:
-        raise NavigationError(413, "READ_TOO_LARGE", "At most 500 lines per read")
+        raise line_limit(requested_lines=end - start + 1)
     with snapshot() as session:
         identity = ready_generation(session, repo_id, generation_id, budget)
         conditions = (
@@ -407,9 +453,7 @@ def read_source(
                 422, "SOURCE_UNAVAILABLE", "Stored source unavailable"
             )
         if complete_request and node.source_bytes > MAX_TEXT:
-            raise NavigationError(
-                413, "READ_TOO_LARGE", "Use line ranges for this file"
-            )
+            raise text_limit(requested_bytes=node.source_bytes)
 
         def fetch(offset, count):
             return budget.execute(
@@ -455,6 +499,10 @@ def serialize(body: dict[str, Any], budget: Budget) -> bytes:
     budget.check()
     if len(content) > MAX_RESPONSE:
         raise NavigationError(
-            413, "RESPONSE_TOO_LARGE", "Serialized response exceeds cap"
+            413,
+            "RESPONSE_TOO_LARGE",
+            "Serialized response exceeds cap",
+            limit_type="response_bytes",
+            max_response_bytes=MAX_RESPONSE,
         )
     return content

@@ -58,7 +58,8 @@ discover all candidates and pass one exact path to the read operation.
       "canonical_id": "src/example.py",
       "document_id": "...",
       "doc_type": "python source",
-      "source_status": "available"
+      "source_status": "available",
+      "total_lines": 247
     }
   ],
   "next_cursor": null
@@ -72,6 +73,21 @@ fail closed. `symbol_path IS NULL` is not a module classifier. Empty eligible
 module text is available source; null text is unavailable. No source body is
 selected by discovery. Supported readable types are the current Python,
 TypeScript, JavaScript, Rust and Java source doc types.
+
+File listings and locate candidates include nullable `total_lines` for the
+requested generation. A verified nonempty whole-file range contributes its
+end line. Confirmed empty readable source returns zero. Older or unavailable
+entries without a known count return null. The read endpoint still supplies
+its total only at EOF.
+
+For read limits, `details.limit_type` identifies the triggering resource:
+`returned_lines` with `max_lines`, `text_bytes` with `max_text_bytes`,
+`response_bytes` with `max_response_bytes`, `queries` or `scan_bytes` with
+`max_queries` and `max_scan_bytes`, or `deadline` with `max_seconds`.
+An oversized explicit interval also reports `requested_lines`. An oversized
+whole-file byte precheck reports `requested_bytes`. Whole-file scans that
+reach line 501 name the 500-line limit without guessing a total. Product
+errors carry these fields under `error.details`.
 
 Pagination is ordered by exact stored path and bound to repository, generation
 and pattern. A cursor is a validated seek position, not an authorization token;
