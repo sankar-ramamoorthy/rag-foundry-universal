@@ -66,6 +66,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/product/repos/{repo_id}/declarations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Declarations
+         * @description Read a page of source declarations in a known file and ready generation.
+         */
+        get: operations["declarations_v1_product_repos__repo_id__declarations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/product/repos/{repo_id}/files": {
         parameters: {
             query?: never;
@@ -271,6 +291,21 @@ export interface components {
             /** Text Sha256 */
             text_sha256?: string | null;
         };
+        /** DeclarationItem */
+        DeclarationItem: {
+            /** End Line */
+            end_line: number | null;
+            /** Kind */
+            kind: string;
+            /** Ordinal */
+            ordinal: number;
+            /** Owner Ordinal */
+            owner_ordinal: number | null;
+            /** Qualified Name */
+            qualified_name: string;
+            /** Start Line */
+            start_line: number | null;
+        };
         /** EvidenceEnvelope */
         EvidenceEnvelope: {
             /** Commit Sha */
@@ -454,6 +489,31 @@ export interface components {
             sources: string[];
             /** Trace Id */
             trace_id?: string | null;
+        };
+        /** ProductDeclarations */
+        ProductDeclarations: {
+            /** Commit Sha */
+            commit_sha: string | null;
+            /**
+             * Coverage
+             * @enum {string}
+             */
+            coverage: "partial" | "verified_empty" | "unavailable";
+            envelope: components["schemas"]["EvidenceEnvelope"];
+            /** Generation Id */
+            generation_id: string;
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Occurrences */
+            occurrences: components["schemas"]["DeclarationItem"][];
+            /** Path */
+            path: string;
+            /** Reason */
+            reason: string;
+            /** Repo Id */
+            repo_id: string;
+            /** Scope */
+            scope: string | null;
         };
         /** ProductError */
         ProductError: {
@@ -813,6 +873,96 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProductAsk"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Requested Range Not Satisfiable */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+        };
+    };
+    declarations_v1_product_repos__repo_id__declarations_get: {
+        parameters: {
+            query: {
+                generation_id: string;
+                path: string;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path: {
+                repo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductDeclarations"];
                 };
             };
             /** @description Bad Request */
