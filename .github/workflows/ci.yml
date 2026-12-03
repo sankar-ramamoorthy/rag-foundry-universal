@@ -110,6 +110,40 @@ jobs:
         working-directory: ingestion_service
         run: ../.venv/bin/python -m pytest tests/codebase/test_atomic_graph_persistence.py -q
 
+      - name: Smoke-test the occurrence cost runner on one synthetic module
+        if: github.head_ref == 'diagnostic/471-occurrence-costs'
+        shell: bash
+        run: |
+          set -eu
+          psql "$DATABASE_URL" -c 'CREATE DATABASE occurrence_candidate_test'
+          export DATABASE_URL="${DATABASE_URL%/*}/occurrence_candidate_test"
+          uv run alembic upgrade head
+          export PYTHONPATH="$PWD:$PWD/vector_store_service"
+          export PYTHON_DOTENV_DISABLED=1 EMBEDDING_PROVIDER=mock VECTOR_DIMENSION=1024
+          (cd vector_store_service && exec ../.venv/bin/python -m uvicorn src.api.v1.main:app --host 127.0.0.1 --port 18029) >"$RUNNER_TEMP/occurrence-vector.log" 2>&1 &
+          service_pid=$!
+          trap 'kill "$service_pid" || true' EXIT
+          curl --retry 20 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:18029/health
+          unset PYTHONPATH
+          corpus=$(mktemp -d)
+          echo 'def keep(): return 1' > "$corpus/keep.py"
+          for stage in full unchanged edited; do
+            if [[ "$stage" == edited ]]; then echo 'def added(): pass' >> "$corpus/keep.py"; fi
+            .venv/bin/python scripts/measure_occurrence_ingestion.py --implementation "$PWD" --corpus "$corpus" --vector-url http://127.0.0.1:18029 --stage "$stage" > "$RUNNER_TEMP/$stage.jsonl"
+          done
+          .venv/bin/python - <<'PY'
+          import json, os
+          from pathlib import Path
+          def sample(stage):
+              return json.loads((Path(os.environ["RUNNER_TEMP"]) / f"{stage}.jsonl").read_text().splitlines()[-1])
+          full, unchanged, edited = map(sample, ["full", "unchanged", "edited"])
+          assert full["corpus_sha256"] == unchanged["corpus_sha256"] != edited["corpus_sha256"]
+          assert [r["occurrences"] for r in (full, unchanged, edited)] == [1, 1, 2]
+          assert unchanged["embedded_artifacts"] == 0
+          assert all(r["worker_peak_rss_bytes"] > 0 and r["wal_bytes"] > 0 for r in (full, unchanged, edited))
+          print("All three synthetic runner stages verified")
+          PY
+
       - name: ingestion_service integration tests (ownership and process death)
         working-directory: ingestion_service
         run: ../.venv/bin/python -m pytest tests/core/test_ingestion_ownership_integration.py -q
