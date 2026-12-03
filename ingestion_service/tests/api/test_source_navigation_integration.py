@@ -22,6 +22,7 @@ from src.api.errors import register_error_handlers
 from src.api.v1 import source_navigation as api
 from src.core import source_navigation as source
 from src.core.declaration_navigation import read_declarations
+from src.core.codebase.ir import DeclarationOccurrence
 from src.core.extractors.treesitter.java import JavaExtractor
 from src.core.codebase.codebase_persistence import CodebaseGraphPersistence
 from src.core.config import get_settings
@@ -123,6 +124,50 @@ def test_declaration_pages_and_generation_fence(repos):
     with pytest.raises(source.NavigationError) as exc:
         read_declarations(repo, gen, path, cursor=first["next_cursor"])
     assert exc.value.status == 409
+
+
+@pytest.mark.parametrize(
+    ("name_bytes", "error_code", "query_count"),
+    [(source.MAX_SCAN + 1, "SCAN_LIMIT_EXCEEDED", 3),
+     (source.MAX_RESPONSE + 1, "RESPONSE_TOO_LARGE", 4)],
+)
+def test_declaration_page_byte_limits(repos, name_bytes, error_code, query_count):
+    repo, _ = repos
+    path = "Large.java"
+    profile = {"scope": "test methods", "reason": "synthetic", "status": "partial"}
+    items = [DeclarationOccurrence("x" * name_bytes, "METHOD", None, None)]
+    gen = publish(
+        repo, [(path, "class Large {}", "java source")],
+        occurrences={path: items}, ranges={path: {"occurrence_coverage": profile}},
+    )
+    budget = source.Budget()
+    with pytest.raises(source.NavigationError) as exc:
+        read_declarations(repo, gen, path, budget=budget)
+    assert exc.value.status == 413
+    assert exc.value.body["error_code"] == error_code
+    # The scan-size rejection must precede selecting the JSONB payload.
+    assert budget.queries == query_count
+
+
+def test_dense_inventory_late_page_reads_one_block(repos):
+    repo, _ = repos
+    path = "Dense.java"
+    profile = {"scope": "test methods", "reason": "synthetic", "status": "partial"}
+    items = [DeclarationOccurrence(f"m{i}", "METHOD", None, None)
+             for i in range(1025)]
+    gen = publish(
+        repo, [(path, "class Dense {}", "java source")],
+        occurrences={path: items}, ranges={path: {"occurrence_coverage": profile}},
+    )
+    cursor = None
+    for start in range(0, len(items), 64):
+        budget = source.Budget()
+        page = read_declarations(repo, gen, path, 64, cursor, budget=budget)
+        assert page["occurrences"][0]["ordinal"] == start
+        assert budget.queries == 4
+        cursor = page["next_cursor"]
+    assert cursor is None and len(page["occurrences"]) == 1
+    assert 0 < budget.scanned < 64
 
 
 def read(client, repo, gen, path="a.py", **params):
