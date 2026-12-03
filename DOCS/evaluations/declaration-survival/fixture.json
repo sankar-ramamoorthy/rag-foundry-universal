@@ -1,0 +1,24 @@
+{
+  "sample.py": {
+    "lines": ["def first():", "    def local(): pass", "def second():", "    def local(): pass", "class Outer:", "    class Inner:", "        @staticmethod", "        async def work(): pass"],
+    "expected": [["first",1,2],["first.local",2,2],["second",3,4],["second.local",4,4],["Outer",5,8],["Outer.Inner",6,8],["Outer.Inner.work",8,8]]
+  },
+  "sample.ts": {
+    "lines": ["interface Port {", "  send(): void;", "}", "function ping() {}"],
+    "expected": [["Port",1,3],["Port.send",2,2],["ping",4,4]]
+  },
+  "sample.js": {
+    "lines": ["class Client {", "  send() {}", "}", "const ping = () => 1;"],
+    "expected": [["Client",1,3],["Client.send",2,2],["ping",4,4]]
+  },
+  "sample.rs": {
+    "lines": ["trait Port {", "    fn send(&self);", "}", "fn main() {", "    fn local() {}", "}"],
+    "expected": [["Port",1,3],["Port.send",2,2],["main",4,6],["main.local",5,5]]
+  },
+  "Sample.java": {
+    "lines": ["class Sample {", "    void send(int x) {}", "    void send(String x) {}", "}"],
+    "expected": [["Sample",1,4],["Sample.send",2,2],["Sample.send",3,3]]
+  },
+  "empty.py": {"lines": ["# no functions"], "expected": []},
+  "broken.py": {"lines": ["def good(): pass", "def broken("], "expected": [["good",1,1]]}
+}
