@@ -254,7 +254,7 @@ def test_multilingual_occurrence_readback(
     fixture = root / "DOCS/evaluations/declaration-survival"
     cases = json.loads((fixture / "fixture.json").read_text())
     owners = {"sample.rs": [None, 0, None, 2], "sample.ts": [None, 0, None],
-              "sample.js": [None, 0, None]}
+              "sample.js": [None, 0, None], "sample.py": [None, 0, None, 2, None, 4, 5]}
     for path in owners:
         (tmp_path / path).write_text("\n".join(cases[path]["lines"]) + "\n")
     generation = uuid.uuid4()

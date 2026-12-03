@@ -65,8 +65,7 @@ def read_declarations(repo, generation, path, limit=50, cursor=None, *, budget=N
         if profile is None:
             profile = {"status": "unavailable", "scope": None, "reason": (
                 "Inventory unavailable for this generation"
-                if file.doc_type in {"java source", "rust source",
-                                     "typescript source", "javascript source"}
+                if file.doc_type in source.SOURCE_TYPES
                 else "Unsupported language"
             )}
         if start and (count is None or start >= count):
