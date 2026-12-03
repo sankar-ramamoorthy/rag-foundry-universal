@@ -527,6 +527,7 @@ def _build_and_persist_graph(
     stats = persistence.persist_graph(
         repo_id=repo_id,
         nodes=graph.all_entities() + inventory_nodes + topology_nodes,
+        occurrences=graph.occurrences,
         relationships=(
             graph.relationships + inventory_relationships + topology_relationships
         ),

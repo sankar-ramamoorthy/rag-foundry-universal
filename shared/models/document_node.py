@@ -163,6 +163,8 @@ class DocumentNode(Base):
         nullable=True,
         doc="Last line of the verified source range, or NULL if unverified.",
     )
+    # NULL for modules without an inventory (including pre-migration rows).
+    occurrence_count: int | None = Column(Integer, nullable=True)
     # ------------------------------------------------------------------
     # Relationships
     # ------------------------------------------------------------------

@@ -104,6 +104,8 @@ class GraphAssembler:
                         file_lines=file_lines,
                     ),
                 )
+            if result.occurrences is not None:
+                graph.occurrences[relative_path] = result.occurrences
             for imp in result.imports:
                 graph.add_entity(
                     relative_path,
