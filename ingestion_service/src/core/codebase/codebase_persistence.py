@@ -97,6 +97,7 @@ class CodebaseGraphPersistence:
         "start_line",
         "end_line",
         "occurrence_count",
+        "occurrence_coverage",
     )
 
     def persist_graph(
@@ -158,6 +159,13 @@ class CodebaseGraphPersistence:
                 relative_path, node.get("symbol_path")
             )
             canonical_ids.append(canonical_id)
+            profile = node.get("occurrence_coverage")
+            if (profile is None) != (canonical_id not in occurrences):
+                raise ValueError("Declaration coverage and inventory must be paired")
+            if profile and profile["status"] == "verified_empty" and occurrences.get(
+                canonical_id
+            ):
+                raise ValueError("Verified empty inventory contains declarations")
             doc_type = node.get("doc_type", "unknown")
             text_value = node.get("text", "")
             node_rows.append(
@@ -184,6 +192,7 @@ class CodebaseGraphPersistence:
                         len(occurrences[canonical_id]) if canonical_id in occurrences
                         else None
                     ),
+                    "occurrence_coverage": node.get("occurrence_coverage"),
                     # Issue #199 (ADR-053, Stage B1): recomputed on every
                     # upsert -- including a reused, otherwise-unchanged
                     # row -- so a classifier-version bump reclassifies

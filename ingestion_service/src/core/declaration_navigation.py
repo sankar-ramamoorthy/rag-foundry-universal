@@ -47,6 +47,7 @@ def read_declarations(repo, generation, path, limit=50, cursor=None, *, budget=N
                 DocumentNode.document_id,
                 DocumentNode.doc_type,
                 DocumentNode.occurrence_count,
+                DocumentNode.occurrence_coverage,
             ).where(
                 DocumentNode.repo_id == repo,
                 DocumentNode.ingestion_id == generation,
@@ -57,17 +58,16 @@ def read_declarations(repo, generation, path, limit=50, cursor=None, *, budget=N
         if file is None:
             raise source.NavigationError(404, "FILE_NOT_FOUND", "File unavailable")
         count = file.occurrence_count
-        scope = "java member types, methods and constructors"
-        coverage = "partial"
-        reason = "Local and anonymous types are outside extraction scope"
-        if count is None:
-            coverage = "unavailable"
-            scope = None
-            reason = (
+        profile = file.occurrence_coverage
+        if profile is None and count is not None:
+            raise source.NavigationError(503, "INCONSISTENT_SOURCE",
+                                         "Declaration coverage is missing")
+        if profile is None:
+            profile = {"status": "unavailable", "scope": None, "reason": (
                 "Inventory unavailable for this generation"
                 if file.doc_type == "java source"
                 else "Unsupported language"
-            )
+            )}
         if start and (count is None or start >= count):
             source.invalid("Declaration cursor exceeds file inventory")
         stop = min(start + limit, count or 0)
@@ -85,9 +85,9 @@ def read_declarations(repo, generation, path, limit=50, cursor=None, *, budget=N
         result = {
             **identity,
             "path": path,
-            "coverage": coverage,
-            "scope": scope,
-            "reason": reason,
+            "coverage": profile["status"],
+            "scope": profile["scope"],
+            "reason": profile["reason"],
             "occurrences": entries,
             "next_cursor": token,
         }

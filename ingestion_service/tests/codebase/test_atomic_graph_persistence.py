@@ -120,6 +120,9 @@ def _persist(repo_id, nodes, relationships):
 def test_occurrence_blocks_refresh_atomically(repo_id, ingestion_id):
     nodes = _nodes(ingestion_id, 1, "a")
     path = nodes[0]["canonical_id"]
+    nodes[0]["occurrence_coverage"] = {
+        "status": "partial", "scope": "methods", "reason": "fixture scope",
+    }
     items = [DeclarationOccurrence("Owner", "CLASS", None, (1, 1))]
     items.extend(DeclarationOccurrence("Owner.send", "METHOD", 0, None)
                  for _ in range(64))

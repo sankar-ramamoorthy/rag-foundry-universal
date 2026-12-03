@@ -165,6 +165,7 @@ class DocumentNode(Base):
     )
     # NULL for modules without an inventory (including pre-migration rows).
     occurrence_count: int | None = Column(Integer, nullable=True)
+    occurrence_coverage: dict | None = Column(JSON(none_as_null=True), nullable=True)
     # ------------------------------------------------------------------
     # Relationships
     # ------------------------------------------------------------------

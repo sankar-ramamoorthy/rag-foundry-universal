@@ -5,6 +5,7 @@ Only run against an explicitly local *_test database. Never write to production.
 
 import hashlib
 import uuid
+from dataclasses import asdict
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from urllib.parse import urlparse
@@ -101,9 +102,12 @@ def test_declaration_pages_and_generation_fence(repos):
     path = "Sample.java"
     methods = [f"  void f{i}() {{}}" for i in range(66)]
     content = "\n".join(["class Sample {", *methods, "}"])
-    items = JavaExtractor(path).extract(content).occurrences
+    extracted = JavaExtractor(path).extract(content)
     files = [(path, content, "java source")]
-    gen = publish(repo, files, occurrences={path: items})
+    gen = publish(
+        repo, files, occurrences={path: extracted.occurrences},
+        ranges={path: {"occurrence_coverage": asdict(extracted.occurrence_coverage)}},
+    )
     first = read_declarations(repo, gen, path, limit=63)
     assert len(first["occurrences"]) == 63
     page = read_declarations(repo, gen, path, cursor=first["next_cursor"])

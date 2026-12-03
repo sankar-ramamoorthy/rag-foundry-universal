@@ -11,7 +11,8 @@ depends_on = None
 def upgrade():
     op.execute("""
         ALTER TABLE ingestion_service.document_nodes
-        ADD COLUMN occurrence_count integer CHECK (occurrence_count >= 0)
+        ADD COLUMN occurrence_count integer CHECK (occurrence_count >= 0),
+        ADD COLUMN occurrence_coverage json
     """)
     op.execute("""
         CREATE TABLE ingestion_service.declaration_blocks (
@@ -31,5 +32,6 @@ def upgrade():
 def downgrade():
     op.execute("DROP TABLE ingestion_service.declaration_blocks")
     op.execute(
-        "ALTER TABLE ingestion_service.document_nodes DROP COLUMN occurrence_count"
+        "ALTER TABLE ingestion_service.document_nodes DROP COLUMN occurrence_count,"
+        " DROP COLUMN occurrence_coverage"
     )

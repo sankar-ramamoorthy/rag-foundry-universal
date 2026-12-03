@@ -68,7 +68,8 @@ from typing import Dict, List, Optional, Tuple
 from tree_sitter import Node
 
 from src.core.codebase.ir import (
-    CallSite, DeclarationOccurrence, ExtractionResult, ImportRecord, SymbolRecord,
+    CallSite, DeclarationCoverage, DeclarationOccurrence, ExtractionResult,
+    ImportRecord, SymbolRecord,
 )
 from src.core.codebase.source_span import split_lines, verified_range
 from src.core.extractors.treesitter.base import (
@@ -208,8 +209,19 @@ class JavaExtractor:
         imports = self._build_imports(import_nodes)
         calls = self._build_calls(call_nodes)
 
-        return ExtractionResult(symbols=symbols, imports=imports, calls=calls,
-                                occurrences=occurrences)
+        scope = "Java types, member types, methods and constructors"
+        coverage = DeclarationCoverage(
+            "partial", scope, "Local and anonymous types are outside extraction scope"
+        )
+        if all(child.type in {"line_comment", "block_comment"}
+               for child in tree.root_node.named_children):
+            coverage = DeclarationCoverage(
+                "verified_empty", scope, "Parsed compilation unit contains only trivia"
+            )
+        return ExtractionResult(
+            symbols=symbols, imports=imports, calls=calls,
+            occurrences=occurrences, occurrence_coverage=coverage,
+        )
 
     def _parse(self, source_code: str):
         parser = parser_for_path(self.relative_path)

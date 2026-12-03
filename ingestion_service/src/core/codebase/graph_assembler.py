@@ -16,6 +16,7 @@ of hard-coding Python's file->module rules. It has zero imports from
 from __future__ import annotations
 
 from collections import deque
+from dataclasses import asdict
 import logging
 import re
 from typing import Dict, List, Optional, Tuple
@@ -106,6 +107,11 @@ class GraphAssembler:
                 )
             if result.occurrences is not None:
                 graph.occurrences[relative_path] = result.occurrences
+                if result.occurrence_coverage is None:
+                    raise ValueError("Declaration inventories require coverage")
+                graph.entities[relative_path]["occurrence_coverage"] = asdict(
+                    result.occurrence_coverage
+                )
             for imp in result.imports:
                 graph.add_entity(
                     relative_path,

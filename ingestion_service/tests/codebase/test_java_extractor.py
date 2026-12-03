@@ -39,6 +39,19 @@ def test_occurrences_preserve_each_frozen_overload_and_owner():
     assert len(_by_kind(result, "METHOD")) == 1
 
 
+@pytest.mark.parametrize("source", ["", "  \n", "// no declarations\n", "/* empty */"])
+def test_empty_java_inventory_requires_positive_parse_evidence(source):
+    result = _extract(source)
+    assert result.occurrences == []
+    assert result.occurrence_coverage.status == "verified_empty"
+
+
+def test_missing_java_construct_cannot_establish_empty_inventory():
+    result = _extract("@interface Marker {}")
+    assert result.occurrences == []
+    assert result.occurrence_coverage.status == "partial"
+
+
 # ---------------------------------------------------------------------
 # Symbol extraction
 # ---------------------------------------------------------------------
