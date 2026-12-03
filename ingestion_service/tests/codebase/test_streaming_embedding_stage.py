@@ -153,6 +153,7 @@ def test_background_worker_releases_builder_and_graph_before_embedding(monkeypat
     references = []
 
     class Graph:
+        occurrences = {}
         relationships = []
         files = {}
         entities = {}

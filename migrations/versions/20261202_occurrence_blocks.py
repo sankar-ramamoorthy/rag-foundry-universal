@@ -15,7 +15,7 @@ def upgrade():
     """)
     op.execute("""
         CREATE TABLE ingestion_service.declaration_blocks (
-            document_id varchar NOT NULL REFERENCES
+            document_id uuid NOT NULL REFERENCES
                 ingestion_service.document_nodes(document_id) ON DELETE CASCADE,
             block_no integer NOT NULL CHECK (block_no >= 0),
             entries jsonb NOT NULL CHECK (
