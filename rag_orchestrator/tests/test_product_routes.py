@@ -61,6 +61,30 @@ def test_declaration_final_page_keeps_producer_coverage(monkeypatch, status, exp
     assert response.json()["envelope"]["coverage"] == expected
 
 
+@pytest.mark.parametrize(("status", "upstream", "product", "details"), [
+    (409, "GENERATION_MISMATCH", "stale", {"generation_id": OTHER}),
+    (413, "SCAN_LIMIT_EXCEEDED", "resource_limit", {"max_scan_bytes": 1048576}),
+    (400, "INVALID_REQUEST", "invalid_request", {}),
+])
+def test_declaration_errors_preserve_recovery_details(
+    monkeypatch, status, upstream, product, details,
+):
+    async def rejected(*args):
+        return httpx.Response(status, json={
+            "error_code": upstream, "message": "Rejected page", "details": details,
+        })
+
+    monkeypatch.setattr(product_routes.source_routes, "_ingestion_get", rejected)
+    response = TestClient(app).get(
+        f"/v1/product/repos/{REPO}/declarations",
+        params={"generation_id": GEN, "path": "a.rs"},
+    )
+    assert response.status_code == status
+    assert response.json()["error"] == {
+        "code": product, "message": "Rejected page", "details": details,
+    }
+
+
 class Ingestion:
     def __init__(self, generation=GEN, status="ready", read_error=None):
         self.generation = generation
