@@ -98,7 +98,7 @@ def publish(repo, files, status="completed", ranges=None, occurrences=None):
     return str(gen)
 
 
-def test_declaration_pages_and_generation_fence(repos):
+def test_declaration_pages_and_generation_fence(repos, client):
     repo, _ = repos
     path = "Sample.java"
     methods = [f"  void f{i}() {{}}" for i in range(66)]
@@ -109,7 +109,12 @@ def test_declaration_pages_and_generation_fence(repos):
         repo, files, occurrences={path: extracted.occurrences},
         ranges={path: {"occurrence_coverage": asdict(extracted.occurrence_coverage)}},
     )
-    first = read_declarations(repo, gen, path, limit=63)
+    response = client.get(
+        f"/v1/repos/{repo}/source/declarations",
+        params={"generation_id": gen, "path": path, "limit": 63},
+    )
+    assert response.status_code == 200
+    first = response.json()
     assert len(first["occurrences"]) == 63
     page = read_declarations(repo, gen, path, cursor=first["next_cursor"])
     assert [o["ordinal"] for o in page["occurrences"]] == [63, 64, 65, 66]
