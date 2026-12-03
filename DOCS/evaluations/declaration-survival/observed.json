@@ -1,0 +1,793 @@
+{
+    "run":  47015256670,
+    "stages":  {
+                   "sample.py":  {
+                                     "ir":  [
+                                                [
+                                                    "first",
+                                                    null,
+                                                    "FUNCTION",
+                                                    [
+                                                        1,
+                                                        2
+                                                    ],
+                                                    {
+                                                        "lineno":  1,
+                                                        "col_offset":  0,
+                                                        "args":  [
+
+                                                                 ],
+                                                        "is_async":  false,
+                                                        "doc_type":  "python source"
+                                                    }
+                                                ],
+                                                [
+                                                    "local",
+                                                    "first",
+                                                    "FUNCTION",
+                                                    [
+                                                        2,
+                                                        2
+                                                    ],
+                                                    {
+                                                        "lineno":  2,
+                                                        "col_offset":  4,
+                                                        "args":  [
+
+                                                                 ],
+                                                        "is_async":  false,
+                                                        "doc_type":  "python source"
+                                                    }
+                                                ],
+                                                [
+                                                    "second",
+                                                    null,
+                                                    "FUNCTION",
+                                                    [
+                                                        3,
+                                                        4
+                                                    ],
+                                                    {
+                                                        "lineno":  3,
+                                                        "col_offset":  0,
+                                                        "args":  [
+
+                                                                 ],
+                                                        "is_async":  false,
+                                                        "doc_type":  "python source"
+                                                    }
+                                                ],
+                                                [
+                                                    "local",
+                                                    "second",
+                                                    "FUNCTION",
+                                                    [
+                                                        4,
+                                                        4
+                                                    ],
+                                                    {
+                                                        "lineno":  4,
+                                                        "col_offset":  4,
+                                                        "args":  [
+
+                                                                 ],
+                                                        "is_async":  false,
+                                                        "doc_type":  "python source"
+                                                    }
+                                                ],
+                                                [
+                                                    "Outer",
+                                                    null,
+                                                    "CLASS",
+                                                    [
+                                                        5,
+                                                        8
+                                                    ],
+                                                    {
+                                                        "lineno":  5,
+                                                        "col_offset":  0,
+                                                        "bases":  [
+
+                                                                  ],
+                                                        "doc_type":  "python source"
+                                                    }
+                                                ],
+                                                [
+                                                    "Outer.Inner",
+                                                    "Outer",
+                                                    "CLASS",
+                                                    [
+                                                        6,
+                                                        8
+                                                    ],
+                                                    {
+                                                        "lineno":  6,
+                                                        "col_offset":  4,
+                                                        "bases":  [
+
+                                                                  ],
+                                                        "doc_type":  "python source"
+                                                    }
+                                                ],
+                                                [
+                                                    "Inner.work",
+                                                    "Outer.Inner",
+                                                    "METHOD",
+                                                    [
+                                                        8,
+                                                        8
+                                                    ],
+                                                    {
+                                                        "lineno":  8,
+                                                        "col_offset":  8,
+                                                        "args":  [
+
+                                                                 ],
+                                                        "is_async":  true,
+                                                        "doc_type":  "python source"
+                                                    }
+                                                ]
+                                            ],
+                                     "inventory":  [
+                                                       {
+                                                           "name":  "first",
+                                                           "start":  1,
+                                                           "end":  2,
+                                                           "kind":  "sync"
+                                                       },
+                                                       {
+                                                           "name":  "first.local",
+                                                           "start":  2,
+                                                           "end":  2,
+                                                           "kind":  "sync"
+                                                       },
+                                                       {
+                                                           "name":  "second",
+                                                           "start":  3,
+                                                           "end":  4,
+                                                           "kind":  "sync"
+                                                       },
+                                                       {
+                                                           "name":  "second.local",
+                                                           "start":  4,
+                                                           "end":  4,
+                                                           "kind":  "sync"
+                                                       },
+                                                       {
+                                                           "name":  "Outer.Inner.work",
+                                                           "start":  8,
+                                                           "end":  8,
+                                                           "kind":  "async"
+                                                       }
+                                                   ],
+                                     "graph":  [
+                                                   [
+                                                       "sample.py",
+                                                       null,
+                                                       "MODULE",
+                                                       1,
+                                                       8
+                                                   ],
+                                                   [
+                                                       "sample.py#first",
+                                                       "sample.py",
+                                                       "FUNCTION",
+                                                       1,
+                                                       2
+                                                   ],
+                                                   [
+                                                       "sample.py#local",
+                                                       "sample.py#second",
+                                                       "FUNCTION",
+                                                       4,
+                                                       4
+                                                   ],
+                                                   [
+                                                       "sample.py#second",
+                                                       "sample.py",
+                                                       "FUNCTION",
+                                                       3,
+                                                       4
+                                                   ],
+                                                   [
+                                                       "sample.py#Outer",
+                                                       "sample.py",
+                                                       "CLASS",
+                                                       5,
+                                                       8
+                                                   ],
+                                                   [
+                                                       "sample.py#Outer.Inner",
+                                                       "sample.py#Outer",
+                                                       "CLASS",
+                                                       6,
+                                                       8
+                                                   ],
+                                                   [
+                                                       "sample.py#Inner.work",
+                                                       "sample.py#Outer.Inner",
+                                                       "METHOD",
+                                                       7,
+                                                       8
+                                                   ]
+                                               ],
+                                     "db":  [
+                                                [
+                                                    "sample.py",
+                                                    null,
+                                                    "python source",
+                                                    1,
+                                                    8,
+                                                    true
+                                                ],
+                                                [
+                                                    "sample.py#first",
+                                                    null,
+                                                    "python source",
+                                                    1,
+                                                    2,
+                                                    true
+                                                ],
+                                                [
+                                                    "sample.py#local",
+                                                    null,
+                                                    "python source",
+                                                    4,
+                                                    4,
+                                                    true
+                                                ],
+                                                [
+                                                    "sample.py#second",
+                                                    null,
+                                                    "python source",
+                                                    3,
+                                                    4,
+                                                    true
+                                                ],
+                                                [
+                                                    "sample.py#Outer",
+                                                    null,
+                                                    "python source",
+                                                    5,
+                                                    8,
+                                                    true
+                                                ],
+                                                [
+                                                    "sample.py#Outer.Inner",
+                                                    null,
+                                                    "python source",
+                                                    6,
+                                                    8,
+                                                    true
+                                                ],
+                                                [
+                                                    "sample.py#Inner.work",
+                                                    null,
+                                                    "python source",
+                                                    7,
+                                                    8,
+                                                    true
+                                                ]
+                                            ]
+                                 },
+                   "sample.ts":  {
+                                     "ir":  [
+                                                [
+                                                    "Port",
+                                                    null,
+                                                    "INTERFACE",
+                                                    [
+                                                        1,
+                                                        3
+                                                    ],
+                                                    {
+                                                        "lineno":  1,
+                                                        "col_offset":  0,
+                                                        "doc_type":  "typescript source",
+                                                        "bases":  [
+
+                                                                  ]
+                                                    }
+                                                ],
+                                                [
+                                                    "ping",
+                                                    null,
+                                                    "FUNCTION",
+                                                    [
+                                                        4,
+                                                        4
+                                                    ],
+                                                    {
+                                                        "lineno":  4,
+                                                        "col_offset":  0,
+                                                        "doc_type":  "typescript source",
+                                                        "is_async":  false
+                                                    }
+                                                ]
+                                            ],
+                                     "graph":  [
+                                                   [
+                                                       "sample.ts",
+                                                       null,
+                                                       "MODULE",
+                                                       1,
+                                                       4
+                                                   ],
+                                                   [
+                                                       "sample.ts#Port",
+                                                       "sample.ts",
+                                                       "INTERFACE",
+                                                       1,
+                                                       3
+                                                   ],
+                                                   [
+                                                       "sample.ts#ping",
+                                                       "sample.ts",
+                                                       "FUNCTION",
+                                                       4,
+                                                       4
+                                                   ]
+                                               ],
+                                     "db":  [
+                                                [
+                                                    "sample.ts",
+                                                    null,
+                                                    "typescript source",
+                                                    1,
+                                                    4,
+                                                    true
+                                                ],
+                                                [
+                                                    "sample.ts#Port",
+                                                    null,
+                                                    "typescript source",
+                                                    1,
+                                                    3,
+                                                    true
+                                                ],
+                                                [
+                                                    "sample.ts#ping",
+                                                    null,
+                                                    "typescript source",
+                                                    4,
+                                                    4,
+                                                    true
+                                                ]
+                                            ]
+                                 },
+                   "sample.js":  {
+                                     "ir":  [
+                                                [
+                                                    "Client",
+                                                    null,
+                                                    "CLASS",
+                                                    [
+                                                        1,
+                                                        3
+                                                    ],
+                                                    {
+                                                        "lineno":  1,
+                                                        "col_offset":  0,
+                                                        "doc_type":  "javascript source",
+                                                        "bases":  [
+
+                                                                  ]
+                                                    }
+                                                ],
+                                                [
+                                                    "Client.send",
+                                                    "Client",
+                                                    "METHOD",
+                                                    [
+                                                        2,
+                                                        2
+                                                    ],
+                                                    {
+                                                        "lineno":  2,
+                                                        "col_offset":  2,
+                                                        "doc_type":  "javascript source",
+                                                        "is_async":  false
+                                                    }
+                                                ],
+                                                [
+                                                    "ping",
+                                                    null,
+                                                    "FUNCTION",
+                                                    [
+                                                        4,
+                                                        4
+                                                    ],
+                                                    {
+                                                        "lineno":  4,
+                                                        "col_offset":  6,
+                                                        "doc_type":  "javascript source",
+                                                        "is_async":  false
+                                                    }
+                                                ]
+                                            ],
+                                     "graph":  [
+                                                   [
+                                                       "sample.js",
+                                                       null,
+                                                       "MODULE",
+                                                       1,
+                                                       4
+                                                   ],
+                                                   [
+                                                       "sample.js#Client",
+                                                       "sample.js",
+                                                       "CLASS",
+                                                       1,
+                                                       3
+                                                   ],
+                                                   [
+                                                       "sample.js#Client.send",
+                                                       "sample.js#Client",
+                                                       "METHOD",
+                                                       2,
+                                                       2
+                                                   ],
+                                                   [
+                                                       "sample.js#ping",
+                                                       "sample.js",
+                                                       "FUNCTION",
+                                                       null,
+                                                       null
+                                                   ]
+                                               ],
+                                     "db":  [
+                                                [
+                                                    "sample.js",
+                                                    null,
+                                                    "javascript source",
+                                                    1,
+                                                    4,
+                                                    true
+                                                ],
+                                                [
+                                                    "sample.js#Client",
+                                                    null,
+                                                    "javascript source",
+                                                    1,
+                                                    3,
+                                                    true
+                                                ],
+                                                [
+                                                    "sample.js#Client.send",
+                                                    null,
+                                                    "javascript source",
+                                                    2,
+                                                    2,
+                                                    true
+                                                ],
+                                                [
+                                                    "sample.js#ping",
+                                                    null,
+                                                    "javascript source",
+                                                    null,
+                                                    null,
+                                                    null
+                                                ]
+                                            ]
+                                 },
+                   "sample.rs":  {
+                                     "ir":  [
+                                                [
+                                                    "Port",
+                                                    null,
+                                                    "TRAIT",
+                                                    [
+                                                        1,
+                                                        3
+                                                    ],
+                                                    {
+                                                        "lineno":  1,
+                                                        "col_offset":  0,
+                                                        "doc_type":  "rust source"
+                                                    }
+                                                ],
+                                                [
+                                                    "main",
+                                                    null,
+                                                    "FUNCTION",
+                                                    [
+                                                        4,
+                                                        6
+                                                    ],
+                                                    {
+                                                        "lineno":  4,
+                                                        "col_offset":  0,
+                                                        "doc_type":  "rust source"
+                                                    }
+                                                ]
+                                            ],
+                                     "graph":  [
+                                                   [
+                                                       "sample.rs",
+                                                       null,
+                                                       "MODULE",
+                                                       1,
+                                                       6
+                                                   ],
+                                                   [
+                                                       "sample.rs#Port",
+                                                       "sample.rs",
+                                                       "TRAIT",
+                                                       1,
+                                                       3
+                                                   ],
+                                                   [
+                                                       "sample.rs#main",
+                                                       "sample.rs",
+                                                       "FUNCTION",
+                                                       4,
+                                                       6
+                                                   ]
+                                               ],
+                                     "db":  [
+                                                [
+                                                    "sample.rs",
+                                                    null,
+                                                    "rust source",
+                                                    1,
+                                                    6,
+                                                    true
+                                                ],
+                                                [
+                                                    "sample.rs#Port",
+                                                    null,
+                                                    "rust source",
+                                                    1,
+                                                    3,
+                                                    true
+                                                ],
+                                                [
+                                                    "sample.rs#main",
+                                                    null,
+                                                    "rust source",
+                                                    4,
+                                                    6,
+                                                    true
+                                                ]
+                                            ]
+                                 },
+                   "Sample.java":  {
+                                       "ir":  [
+                                                  [
+                                                      "Sample",
+                                                      null,
+                                                      "CLASS",
+                                                      [
+                                                          1,
+                                                          4
+                                                      ],
+                                                      {
+                                                          "lineno":  1,
+                                                          "col_offset":  0,
+                                                          "doc_type":  "java source"
+                                                      }
+                                                  ],
+                                                  [
+                                                      "Sample.send",
+                                                      "Sample",
+                                                      "METHOD",
+                                                      [
+                                                          2,
+                                                          2
+                                                      ],
+                                                      {
+                                                          "lineno":  2,
+                                                          "col_offset":  4,
+                                                          "doc_type":  "java source",
+                                                          "overload_signatures":  [
+                                                                                      "send(String)",
+                                                                                      "send(int)"
+                                                                                  ]
+                                                      }
+                                                  ]
+                                              ],
+                                       "graph":  [
+                                                     [
+                                                         "Sample.java",
+                                                         null,
+                                                         "MODULE",
+                                                         1,
+                                                         4
+                                                     ],
+                                                     [
+                                                         "Sample.java#Sample",
+                                                         "Sample.java",
+                                                         "CLASS",
+                                                         1,
+                                                         4
+                                                     ],
+                                                     [
+                                                         "Sample.java#Sample.send",
+                                                         "Sample.java#Sample",
+                                                         "METHOD",
+                                                         2,
+                                                         2
+                                                     ]
+                                                 ],
+                                       "db":  [
+                                                  [
+                                                      "Sample.java",
+                                                      null,
+                                                      "java source",
+                                                      1,
+                                                      4,
+                                                      true
+                                                  ],
+                                                  [
+                                                      "Sample.java#Sample",
+                                                      null,
+                                                      "java source",
+                                                      1,
+                                                      4,
+                                                      true
+                                                  ],
+                                                  [
+                                                      "Sample.java#Sample.send",
+                                                      null,
+                                                      "java source",
+                                                      2,
+                                                      2,
+                                                      true
+                                                  ]
+                                              ]
+                                   },
+                   "empty.py":  {
+                                    "ir":  [
+
+                                           ],
+                                    "inventory":  [
+
+                                                  ],
+                                    "graph":  [
+                                                  [
+                                                      "empty.py",
+                                                      null,
+                                                      "MODULE",
+                                                      1,
+                                                      1
+                                                  ]
+                                              ],
+                                    "db":  [
+                                               [
+                                                   "empty.py",
+                                                   null,
+                                                   "python source",
+                                                   1,
+                                                   1,
+                                                   true
+                                               ]
+                                           ]
+                                },
+                   "broken.py":  {
+                                     "ir":  [
+                                                [
+                                                    "good",
+                                                    null,
+                                                    "FUNCTION",
+                                                    [
+                                                        1,
+                                                        1
+                                                    ],
+                                                    {
+                                                        "lineno":  1,
+                                                        "col_offset":  0,
+                                                        "args":  [
+
+                                                                 ],
+                                                        "is_async":  false,
+                                                        "doc_type":  "python source"
+                                                    }
+                                                ]
+                                            ],
+                                     "inventory":  "SyntaxError",
+                                     "graph":  [
+                                                   [
+                                                       "broken.py",
+                                                       null,
+                                                       "MODULE",
+                                                       1,
+                                                       2
+                                                   ],
+                                                   [
+                                                       "broken.py#good",
+                                                       "broken.py",
+                                                       "FUNCTION",
+                                                       1,
+                                                       1
+                                                   ]
+                                               ],
+                                     "db":  [
+                                                [
+                                                    "broken.py",
+                                                    null,
+                                                    "python source",
+                                                    1,
+                                                    2,
+                                                    true
+                                                ],
+                                                [
+                                                    "broken.py#good",
+                                                    null,
+                                                    "python source",
+                                                    1,
+                                                    1,
+                                                    true
+                                                ]
+                                            ]
+                                 }
+               },
+    "defines":  {
+                    "value":  [
+                                  [
+                                      "Sample.java",
+                                      "Sample.java#Sample"
+                                  ],
+                                  [
+                                      "Sample.java#Sample",
+                                      "Sample.java#Sample.send"
+                                  ],
+                                  [
+                                      "broken.py",
+                                      "broken.py#good"
+                                  ],
+                                  [
+                                      "sample.js",
+                                      "sample.js#Client"
+                                  ],
+                                  [
+                                      "sample.js",
+                                      "sample.js#ping"
+                                  ],
+                                  [
+                                      "sample.js#Client",
+                                      "sample.js#Client.send"
+                                  ],
+                                  [
+                                      "sample.py",
+                                      "sample.py#Outer"
+                                  ],
+                                  [
+                                      "sample.py",
+                                      "sample.py#first"
+                                  ],
+                                  [
+                                      "sample.py",
+                                      "sample.py#second"
+                                  ],
+                                  [
+                                      "sample.py#Outer",
+                                      "sample.py#Outer.Inner"
+                                  ],
+                                  [
+                                      "sample.py#Outer.Inner",
+                                      "sample.py#Inner.work"
+                                  ],
+                                  [
+                                      "sample.py#second",
+                                      "sample.py#local"
+                                  ],
+                                  [
+                                      "sample.rs",
+                                      "sample.rs#Port"
+                                  ],
+                                  [
+                                      "sample.rs",
+                                      "sample.rs#main"
+                                  ],
+                                  [
+                                      "sample.ts",
+                                      "sample.ts#Port"
+                                  ],
+                                  [
+                                      "sample.ts",
+                                      "sample.ts#ping"
+                                  ]
+                              ],
+                    "Count":  16
+                }
+}

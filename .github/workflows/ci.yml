@@ -133,9 +133,6 @@ jobs:
             tests/api/test_graph_export_relationship_metadata.py \
             -q
 
-      - name: Measure structural declaration survival (temporary diagnostic run)
-        run: .venv/bin/python scripts/measure_declaration_survival.py
-
       - name: ingestion_service integration tests (source navigation, #379)
         working-directory: ingestion_service
         run: ../.venv/bin/python -m pytest tests/api/test_source_navigation_integration.py -q
