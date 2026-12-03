@@ -9,6 +9,7 @@
 ; time, hence two files).
 (class_declaration) @node
 (interface_declaration) @node
+(interface_body (method_signature) @node)
 (function_declaration) @node
 (method_definition) @node
 (public_field_definition) @node

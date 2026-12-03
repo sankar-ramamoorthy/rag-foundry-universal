@@ -31,7 +31,11 @@ from typing import Dict, List, Optional, Tuple
 
 from tree_sitter import Node
 
-from src.core.codebase.ir import CallSite, ExtractionResult, ImportRecord, SymbolRecord
+from src.core.codebase.ir import (
+    CallSite, DeclarationCoverage, DeclarationOccurrence, ExtractionResult,
+    ImportRecord, SymbolRecord,
+)
+from src.core.codebase.source_span import split_lines, verified_range
 from src.core.extractors.treesitter.base import (
     language_for_path,
     parser_for_path,
@@ -180,11 +184,22 @@ class TypeScriptExtractor:
         # SymbolRecord is built (FR-002).
         self._count_anonymous_callbacks(symbol_nodes)
 
-        symbols = self._build_symbols(source_code, symbol_nodes)
+        symbols, occurrences = self._build_symbols(source_code, symbol_nodes)
         imports, require_ids = self._build_imports(call_nodes, import_nodes)
         calls = self._build_calls(call_nodes, require_ids)
 
-        return ExtractionResult(symbols=symbols, imports=imports, calls=calls)
+        scope = "Named classes, functions, methods and function bindings"
+        if self.doc_type == "typescript source":
+            scope += ", interfaces and interface method signatures"
+        coverage = DeclarationCoverage("partial", scope, "Anonymous callbacks omitted")
+        if all(c.type == "comment" for c in tree.root_node.named_children):
+            coverage = DeclarationCoverage(
+                "verified_empty", scope, "Parsed file contains only trivia"
+            )
+        return ExtractionResult(
+            symbols=symbols, imports=imports, calls=calls,
+            occurrences=occurrences, occurrence_coverage=coverage,
+        )
 
     def _parse(self, source_code: str):
         parser = parser_for_path(self.relative_path)
@@ -208,17 +223,36 @@ class TypeScriptExtractor:
 
     def _build_symbols(
         self, source_code: str, symbol_nodes: List[Node]
-    ) -> List[SymbolRecord]:
+    ) -> tuple[List[SymbolRecord], list[DeclarationOccurrence]]:
         symbols: List[SymbolRecord] = [self._module_symbol(source_code)]
+        occurrences: list[DeclarationOccurrence] = []
+        ordinals = {}
+        lines = split_lines(source_code)
         for node in symbol_nodes:
             if node.type in _FUNCTION_VALUE_TYPES:
                 continue
             classification = _classify(node)
-            if classification is None:
+            if classification is not None:
+                kind, name_node = classification
+                symbols.append(self._lower_symbol(node, kind, name_node))
+            elif node.type == "method_signature":
+                kind, name_node = "METHOD", node.child_by_field_name("name")
+            else:
                 continue
-            kind, name_node = classification
-            symbols.append(self._lower_symbol(node, kind, name_node))
-        return symbols
+            enclosing = _enclosing_symbol_node(node)
+            owner = ordinals[enclosing.id] if enclosing is not None else None
+            name = _text(name_node)
+            if owner is not None:
+                name = f"{occurrences[owner].qualified_name}.{name}"
+            candidate = node
+            if node.type == "variable_declarator" and node.parent is not None:
+                siblings = node.parent.named_children
+                if sum(c.type == "variable_declarator" for c in siblings) == 1:
+                    candidate = node.parent
+            span = verified_range(lines, candidate.end_point.row + 1, _text(candidate))
+            ordinals[node.id] = len(occurrences)
+            occurrences.append(DeclarationOccurrence(name, kind, owner, span))
+        return symbols, occurrences
 
     def _build_imports(
         self, call_nodes: List[Node], import_nodes: List[Node]
