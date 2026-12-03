@@ -6,6 +6,9 @@ DB/Docker, asserting directly on the IR (SymbolRecord/ImportRecord/
 CallSite/InheritRecord) this extractor emits — GraphAssembler resolution
 itself is covered separately in test_rust_repo_graph_golden.py.
 """
+import json
+from pathlib import Path
+
 import pytest
 
 from src.core.extractors.treesitter.rust import RustExtractor
@@ -19,6 +22,28 @@ def _extract(source: str, relative_path: str = "src/lib.rs"):
 
 def _by_kind(result, kind):
     return [s for s in result.symbols if s.kind == kind]
+
+
+def test_frozen_rust_occurrences_preserve_trait_and_local_owners():
+    root = Path(__file__).resolve().parents[3]
+    fixture = root / "DOCS/evaluations/declaration-survival/fixture.json"
+    case = json.loads(fixture.read_text())["sample.rs"]
+    result = _extract("\n".join(case["lines"]) + "\n")
+    observed = []
+    for item in result.occurrences:
+        assert item.verified_span is not None
+        observed.append([item.qualified_name, *item.verified_span])
+    assert observed == case["expected"]
+    assert [o.owner_ordinal for o in result.occurrences] == [None, 0, None, 2]
+    assert result.occurrence_coverage.status == "partial"
+    assert "macros" in result.occurrence_coverage.reason
+
+
+def test_impl_and_trait_ownership_is_lexical():
+    result = _extract("struct C;\nimpl C {\n fn f() {\n  fn f() {}\n }\n}")
+    assert [(o.kind, o.owner_ordinal) for o in result.occurrences] == [
+        ("STRUCT", None), ("IMPL", None), ("METHOD", 1), ("FUNCTION", 2),
+    ]
 
 
 # ---------------------------------------------------------------------

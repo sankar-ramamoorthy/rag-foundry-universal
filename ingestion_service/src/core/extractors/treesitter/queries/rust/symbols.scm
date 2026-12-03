@@ -8,4 +8,5 @@
 (trait_item) @node
 (impl_item) @node
 (function_item) @node
+(function_signature_item) @node
 (mod_item) @node

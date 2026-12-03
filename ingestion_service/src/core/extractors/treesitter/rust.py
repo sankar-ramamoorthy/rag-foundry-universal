@@ -57,11 +57,14 @@ from tree_sitter import Node
 
 from src.core.codebase.ir import (
     CallSite,
+    DeclarationCoverage,
+    DeclarationOccurrence,
     ExtractionResult,
     ImportRecord,
     InheritRecord,
     SymbolRecord,
 )
+from src.core.codebase.source_span import split_lines, verified_range
 from src.core.extractors.treesitter.base import (
     language_for_path,
     parser_for_path,
@@ -177,9 +180,53 @@ class RustExtractor:
         calls = self._build_calls(call_nodes)
         inherits = self._build_inherits(symbol_nodes)
 
-        return ExtractionResult(
-            symbols=symbols, imports=imports, calls=calls, inherits=inherits
+        coverage = DeclarationCoverage(
+            "partial", "Rust types, modules, impl blocks and functions",
+            "Syntactic inventory; macros are not expanded",
         )
+        if all(c.type in ("line_comment", "block_comment")
+               for c in tree.root_node.named_children):
+            coverage = DeclarationCoverage(
+                "verified_empty", coverage.scope, "Parsed file contains only trivia"
+            )
+        return ExtractionResult(
+            symbols=symbols, imports=imports, calls=calls, inherits=inherits,
+            occurrences=self._occurrences(source_code, symbol_nodes),
+            occurrence_coverage=coverage,
+        )
+
+    def _occurrences(self, source_code, nodes):
+        lines = split_lines(source_code)
+        entries: list[DeclarationOccurrence] = []
+        ordinals = {}
+        for node in nodes:
+            kind = _ITEM_KINDS.get(node.type)
+            if node.type == "impl_item":
+                kind = "IMPL"
+                target = _text(node.child_by_field_name("type"))
+                trait = _text(node.child_by_field_name("trait"))
+                name = f"impl {trait} for {target}" if trait else f"impl {target}"
+            else:
+                name = _text(node.child_by_field_name("name"))
+                if node.type == "mod_item":
+                    kind = "MODULE"
+                elif node.type == "function_signature_item":
+                    kind = "FUNCTION"
+            if not kind or not name:
+                continue
+            parent = node.parent
+            while parent is not None and parent.id not in ordinals:
+                parent = parent.parent
+            owner = ordinals[parent.id] if parent is not None else None
+            if owner is not None:
+                enclosing = entries[owner]
+                name = f"{enclosing.qualified_name}.{name}"
+                if kind == "FUNCTION" and enclosing.kind in ("TRAIT", "IMPL"):
+                    kind = "METHOD"
+            ordinals[node.id] = len(entries)
+            span = verified_range(lines, node.end_point.row + 1, _text(node))
+            entries.append(DeclarationOccurrence(name, kind, owner, span))
+        return entries
 
     def _parse(self, source_code: str):
         parser = parser_for_path(self.relative_path)
