@@ -20,6 +20,8 @@ from shared.models.document_node import DocumentNode
 from src.api.errors import register_error_handlers
 from src.api.v1 import source_navigation as api
 from src.core import source_navigation as source
+from src.core.declaration_navigation import read_declarations
+from src.core.extractors.treesitter.java import JavaExtractor
 from src.core.codebase.codebase_persistence import CodebaseGraphPersistence
 from src.core.config import get_settings
 from src.core.database_session import get_sessionmaker
@@ -63,7 +65,7 @@ def client(app):
     return TestClient(app)
 
 
-def publish(repo, files, status="completed", ranges=None):
+def publish(repo, files, status="completed", ranges=None, occurrences=None):
     gen = uuid.uuid4()
     with get_sessionmaker()() as session:
         manager = StatusManager(session)
@@ -86,12 +88,37 @@ def publish(repo, files, status="completed", ranges=None):
                     "ingestion_id": str(gen),
                 }
             )
-        CodebaseGraphPersistence(session=session).persist_graph(repo, nodes, [])
+        CodebaseGraphPersistence(session).persist_graph(repo, nodes, [], occurrences)
         if status == "completed":
             manager.mark_completed(gen)
         elif status == "failed":
             manager.mark_failed(gen)
     return str(gen)
+
+
+def test_declaration_pages_and_generation_fence(repos):
+    repo, _ = repos
+    path = "Sample.java"
+    methods = [f"  void f{i}() {{}}" for i in range(66)]
+    content = "\n".join(["class Sample {", *methods, "}"])
+    items = JavaExtractor(path).extract(content).occurrences
+    files = [(path, content, "java source")]
+    gen = publish(repo, files, occurrences={path: items})
+    first = read_declarations(repo, gen, path, limit=63)
+    assert len(first["occurrences"]) == 63
+    page = read_declarations(repo, gen, path, cursor=first["next_cursor"])
+    assert [o["ordinal"] for o in page["occurrences"]] == [63, 64, 65, 66]
+    assert page["occurrences"][-1]["owner_ordinal"] == 0
+    assert page["occurrences"][-1]["end_line"] == 67
+    assert page["coverage"] == "partial" and page["next_cursor"] is None
+    with pytest.raises(source.NavigationError) as exc:
+        read_declarations(repo, gen, "Other.java", cursor=first["next_cursor"])
+    assert exc.value.status == 400
+    new_gen = publish(repo, files)
+    assert read_declarations(repo, new_gen, path)["coverage"] == "unavailable"
+    with pytest.raises(source.NavigationError) as exc:
+        read_declarations(repo, gen, path, cursor=first["next_cursor"])
+    assert exc.value.status == 409
 
 
 def read(client, repo, gen, path="a.py", **params):
