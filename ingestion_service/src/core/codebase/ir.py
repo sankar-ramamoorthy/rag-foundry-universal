@@ -67,9 +67,19 @@ class InheritRecord:
 
 
 @dataclass(frozen=True)
+class DeclarationOccurrence:
+    qualified_name: str
+    kind: str
+    owner_ordinal: int | None
+    verified_span: tuple[int, int] | None
+
+
+@dataclass(frozen=True)
 class ExtractionResult:
     """Everything one extractor produces for one file."""
     symbols: List[SymbolRecord]
     imports: List[ImportRecord] = field(default_factory=list)
     calls: List[CallSite] = field(default_factory=list)
     inherits: List[InheritRecord] = field(default_factory=list)
+    # None means this extractor supplied no occurrence inventory.
+    occurrences: list[DeclarationOccurrence] | None = None
