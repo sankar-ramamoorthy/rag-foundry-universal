@@ -29,6 +29,10 @@ Alternate baseline/candidate order and repeat paired trials. Retain raw per-tria
 
 ## Owner decision to record before execution
 
+The [stage runner](/scripts/measure_occurrence_ingestion.py) uses the same worker and counting embedder at the selected implementation checkout. Invoke it once per stage in a fresh Linux process. Set `DATABASE_URL` to a dedicated loopback database named `occurrence_baseline_test` or `occurrence_candidate_test`. Apply that checkout's migrations, and start its local vector service with the same database URL. Supply the implementation checkout, exported corpus directory, stage and local vector service URL. Use the same corpus directory across stages of a trial because its path determines the repository identifier. The runner preserves the database for the next stage and rejects mismatched repository lineage. Exported trees should contain regular files and directories.
+
+Compare the recorded corpus digests between paired implementations and verify that the full and unchanged stages have identical digests. The final JSON record contains per-table before/after sizes, WAL, worker-process peak RSS, elapsed time, embedded artifact count, generation, source file counts and persisted occurrence count where available. Sample database and vector-service memory separately if they are part of the deployment ceiling. This runner covers ingestion stages; the late-page query plan and vacuum observations remain separate measurements.
+
 | Measure | Acceptance basis |
 | --- | --- |
 | Full, unchanged and changed-file wall time | Owner-approved absolute or relative increase for each stage, including the minimum meaningful absolute change for short runs. |
