@@ -170,6 +170,67 @@ def test_dense_inventory_late_page_reads_one_block(repos):
     assert 0 < budget.scanned < 64
 
 
+@pytest.mark.parametrize("terminal_status", ["completed", "failed"])
+def test_block_replacement_during_late_page_read(monkeypatch, repos, terminal_status):
+    repo, other = repos
+    path = "Worker.java"
+
+    def inventory(target, label, count, status="completed"):
+        items = [DeclarationOccurrence(f"{label}{i}", "METHOD", None, None)
+                 for i in range(count)]
+        profile = {"scope": "test methods", "reason": label, "status": "partial"}
+        return publish(target, [(path, "class Worker {}", "java source")],
+                       status=status, occurrences={path: items},
+                       ranges={path: {"occurrence_coverage": profile}})
+
+    old = inventory(repo, "old", 640)
+    independent = inventory(other, "independent", 1)
+    cursor = None
+    for _ in range(9):
+        cursor = read_declarations(repo, old, path, 64, cursor)["next_cursor"]
+    assert cursor is not None
+    entered, resume = Event(), Event()
+    original = source.Budget.execute
+
+    def pause_after_size(budget, session, statement):
+        result = original(budget, session, statement)
+        if "sum(payload_bytes)" in str(statement):
+            entered.set()
+            assert resume.wait(4)
+        return result
+
+    with monkeypatch.context() as patch, ThreadPoolExecutor() as executor:
+        patch.setattr(source.Budget, "execute", pause_after_size)
+        future = executor.submit(read_declarations, repo, old, path, 64, cursor)
+        try:
+            assert entered.wait(4)
+            current = inventory(repo, "new", 512, terminal_status)
+        finally:
+            resume.set()
+        page = future.result(timeout=5)
+    assert page["generation_id"] == old and page["reason"] == "old"
+    assert [o["qualified_name"] for o in page["occurrences"]] == [
+        f"old{i}" for i in range(576, 640)
+    ]
+    with pytest.raises(source.NavigationError) as exc:
+        read_declarations(repo, old, path, 64, cursor)
+    assert exc.value.status == (409 if terminal_status == "completed" else 404)
+    if terminal_status == "completed":
+        assert read_declarations(repo, current, path)["reason"] == "new"
+    else:
+        with pytest.raises(source.NavigationError) as exc:
+            read_declarations(repo, current, path)
+        assert exc.value.body["error_code"] == "GENERATION_UNAVAILABLE"
+    assert read_declarations(other, independent, path)["reason"] == "independent"
+    with get_sessionmaker()() as session:
+        blocks = session.execute(text("""
+            SELECT b.block_no FROM ingestion_service.declaration_blocks b
+            JOIN ingestion_service.document_nodes n USING (document_id)
+            WHERE n.repo_id = :repo AND n.canonical_id = :path ORDER BY b.block_no
+        """), {"repo": repo, "path": path}).scalars().all()
+        assert blocks == list(range(8))
+
+
 def read(client, repo, gen, path="a.py", **params):
     return client.get(
         f"/v1/repos/{repo}/source/read",
