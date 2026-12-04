@@ -744,3 +744,102 @@ and an owner decision).
 head of the #476 branch is a later commit that changes only the runbook. Baseline `c296ad9`.
 Linux preparation, the pre-flight and the run are separate steps and are not authorised.
 
+
+## 13. Linux pre-flight defects, the corrected pin and the declaration API assessment (2026-12-04)
+
+**Pre-flight result (reported by the Linux session).** The Python pre-flight completed in 30
+seconds with equivalence and UUID stability passing. C1 and C2 built, and the C2 digest matches the
+Windows manifest. Two driver defects blocked the rest.
+
+**Defect 1: the Java edit added two occurrences.** The Java snippet declared a class and a method.
+The driver requires the edited stage to hold exactly one more occurrence than the full stage, so every
+Java trial was rejected: C2 (its edit target is Gson's `RawCollectionsExample.java`) and the dense
+corpus (`Dense.java`). Reproduced against the real extractors (Java +2; Python, TypeScript and Rust +1).
+The snippet is now one empty class. A regression test in the ingestion suite pins every language's edit
+to the extractors, and the fixed edit adds exactly one occurrence to the generated 10,000-declaration
+dense file. The test fails on the old snippet. Not run: the real Gson file (only on the Linux host); its
+shape is represented by a packaged, imported public class.
+
+**Defect 2: stale-vector cleanup ignored `--vector-url`.** Confirmed in code.
+`_background_ingest_repo` builds the post-completion cleanup store from
+`settings.VECTOR_STORE_SERVICE_URL` (`codebase_ingest.py`, #166), not from the injected pipeline, so it
+used the default `http://vector_store_service:8002`. The runner now sets `VECTOR_STORE_SERVICE_URL`
+for every stage process, and the stage worker patches the setting in process and refuses to run unless
+it equals `--vector-url` and is loopback. Tests cover both. What the leak could do: send
+`delete_by_ingestion_id` for generations read from the benchmark database to whatever host the name
+resolved to. Those ids exist only in the benchmark database, so it breached isolation but could not
+name a production generation.
+
+**Scope: harness-only trigger, with a latent application seam.** The product path is consistent: the
+pipeline and the cleanup both resolve `settings.VECTOR_STORE_SERVICE_URL`, so a deployment cannot
+split them. The divergence appears only where something injects a pipeline without setting it, which is
+what the harness and the test helpers do. Evidence of how far that reaches:
+
+- Only `test_incremental_equivalence.py` patches the setting (its comment records the same finding).
+  `test_incremental_ingest.py`, `test_incremental_deletes.py`, `test_repo_generation_lineage.py` and
+  `test_incremental_performance.py` inject a store and do not, so their cleanup goes to the default host
+  and, where that name does not resolve, is silently skipped (best effort, non-fatal). They are not
+  checking real cleanup, and on a host where the name resolves they would call that service.
+- The other scripts that build a store (`benchmark_bounded_ingestion.py`) do not run the background
+  ingest, so they are unaffected.
+- Separate configuration drift, not a leak: `shared/config/service_urls.py`, which CLAUDE.md names as
+  the source of service URLs, is imported by nothing. Each service hardcodes its own Docker hostname
+  default, and the same dependency has two names (`VECTOR_STORE_SERVICE_URL` in ingestion,
+  `VECTOR_STORE_URL` in the orchestrator and the shared module).
+
+Not changed here: making the cleanup use the pipeline's own store would remove the seam, but it is
+ingestion product code in an open stack, so it needs its own issue first. The harness fix does not
+depend on it.
+
+**Pin (supersedes section 12).** Candidate `79e27ade5a80012d9bf81956b2cf7e7908311972` (PR #476).
+`bf03b6b3761ed190b411f509c3141126cd2e0f8e` must not be used: its Java edit invalidates C2 and dense.
+The head of the #476 branch is a later commit that changes only the runbook. Baseline `c296ad9`
+unchanged. Linux repeats the Java and Python pre-flights on the new candidate; neither the pre-flight
+nor the run has been executed on it.
+
+### Declaration navigation: product API or a separate endpoint (assessment only)
+
+Read at the owner's instruction: `communication-folder/from-lab.md`, SHA-256
+`3CCD2A7A554FF12D2B7437D4A79B0D03A1B22086ABB7B5FE4DCB4CB789A55000` as read 2026-12-04, entry of
+2026-12-04T09:55. Used for this assessment only; not copied here. The LAB states a requirement and
+leaves the route to Foundry.
+
+**Recommendation: external agents consume the existing product API,
+`GET /v1/product/repos/{repo_id}/declarations`. A separate repository navigation endpoint is not
+justified for per-file declarations.**
+
+1. **The surface already exists and meets the stated requirements.** It is generation-fenced (the
+   generation is required), returns `ProductError` with the same closed codes as the product source
+   read, carries the evidence envelope, is bounded and paged, and reports `partial`, `verified_empty`
+   and `unavailable` with a nullable `reason_code`. It is in the published OpenAPI artifact (product
+   API 0.5.0, #474) with contract fixtures.
+2. **A parallel endpoint would duplicate that contract.** Two namespaces would carry the same
+   generation, error and paging rules, and every later change would be made twice. The legacy
+   `/v1/repos/{id}/...` family returns untyped bodies and passes ingestion error bodies through; the
+   spec for the product API chose additive product routes precisely so existing callers keep their
+   contracts. The candidate correctly added nothing to the legacy family.
+3. **The cost to the LAB is an allowlist entry, not a new capability.** Its client permits four GETs
+   by pattern (the legacy `orient`, `source/files`, `source/read`, `locate`). Product routes need one
+   addition on its side, which is its decision. The generation id the product route requires is
+   already in the `files` and `orient` responses.
+4. **"Browser-facing" is a description, not a restriction.** The product API's own wording ties it to
+   the browser, and the plan marks external exposure pending a review of caller-access enforcement. That
+   review concerns exposure through a browser gateway; neither family authenticates callers today, so a
+   server-side agent gains nothing from the legacy family. It does argue for one sentence in the
+   product API documentation stating that it is the supported typed contract for programmatic consumers.
+
+**What the LAB raised that this does not settle.** Two needs are not per-file declarations, and a new
+endpoint is justified only if they cannot be met additively:
+
+- *Which files have an inventory, and why not* (requirement 6). The files listing could carry the
+  persisted `occurrence_count` and `occurrence_coverage` per file, additively (product API 0.6.0). That
+  answers "indexed, with or without a verified inventory", but not "skipped by an extractor failure":
+  such files are absent from the graph altogether (the 404 ambiguity of #478; section 8.3). That needs
+  an ingestion-time record of skipped files and is a separate decision.
+- *Call count.* A path-scoped read needs one call per file after a listing, against a default budget of
+  8 tool calls and a maximum of 30. Folding coverage into the listing removes the need to probe files
+  that have none; a repository-wide inventory read would be a new, larger contract and should be
+  decided only after the acceptance results show what bounded reads cost.
+
+Neither is started. Both would need an issue with a roadmap phase, and the first a product API version
+bump and regenerated contract artifacts. Linux operational acceptance remains the priority.
