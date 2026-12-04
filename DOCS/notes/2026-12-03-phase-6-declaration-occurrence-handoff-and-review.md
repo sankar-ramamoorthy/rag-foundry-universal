@@ -719,3 +719,28 @@ edit and safety properties, but its first real execution is the authorised run.
 **Handoff.** The preconditions, the run, the comparison, the stop conditions and the known limits
 are in [operational-acceptance.md](/DOCS/evaluations/declaration-survival/operational-acceptance.md).
 The representative benchmark is not authorised until the owner has reviewed that handoff.
+
+## 12. Methodology review decisions of 2026-12-04 and the pinned handoff
+
+**Decisions.** (1) A noise criterion with bounded repetition and explicit `inconclusive` outcomes:
+a measure needs five paired trials and is inconclusive when its paired values straddle the bound
+with a spread larger than the bound; up to ten trials per corpus, after which it stays
+inconclusive for the owner. One clarification was added and is open to rejection: values all on one
+side of the bound are decided however wide their spread. (2) The churn criterion is
+`declaration_blocks` alone (heap, indexes and TOAST), at most 1.5x its own fresh size, taken from
+the churn lifecycle's own fresh load. (3) The runbook's description of incremental regeneration was
+wrong and has been corrected.
+
+**Correction.** The first handoff draft said an edit rewrites only the changed file's blocks and that
+an unchanged ingest costs nothing for untouched files. The implementation does the opposite, as
+finding C6 of this note already recorded: `_replace_occurrences` deletes and re-inserts every block
+of the repository on every ingest. The runbook now says so. Consequences: `unchanged` and `edited`
+WAL are the cost of rewriting the whole inventory and are normalised by all occurrences (an earlier
+remark that this was lenient is withdrawn); churn accumulates dead space on every corpus; and per-file
+replacement is the remedy to consider only if the WAL tolerance fails (not implemented, a new issue
+and an owner decision).
+
+**Pin.** Candidate `bf03b6b3761ed190b411f509c3141126cd2e0f8e` (PR #476, all five jobs green); the
+head of the #476 branch is a later commit that changes only the runbook. Baseline `c296ad9`.
+Linux preparation, the pre-flight and the run are separate steps and are not authorised.
+

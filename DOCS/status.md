@@ -41,7 +41,7 @@ run of the combined stack (draft PR #479, not for merge) is the check that the p
 together. The existing Python request-time inventory still serves customers (WP4 deferred).
 
 **Release gate: #471.** Tolerances were agreed on 2026-12-03 (recorded on #471) and the
-paired benchmark driver is ready, but the representative Linux benchmark has **not been
+paired benchmark driver, noise criterion and pinned candidate (`bf03b6b`) are ready, but the representative Linux benchmark has **not been
 run** and needs the owner's go-ahead after reviewing the
 [handoff](/DOCS/evaluations/declaration-survival/operational-acceptance.md). Owner
 decisions of 2026-12-03/04 are implemented: TypeScript abstract classes, overloads and
