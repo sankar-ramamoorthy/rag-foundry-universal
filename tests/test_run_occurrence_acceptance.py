@@ -98,3 +98,14 @@ def test_corpus_names_are_restricted_to_safe_identifiers(tmp_path):
     args[args.index("--corpus") + 1] = f'bad"name={tmp_path / "c"}'
     with pytest.raises(SystemExit):
         driver.main(args)
+
+
+def test_every_planned_database_name_passes_the_runner_guard(tmp_path, capsys):
+    import re
+
+    from scripts import occurrence_cost_lib as lib
+
+    driver.main(_args(tmp_path, "--trials", "2", "--churn-edits", "2"))
+    names = re.findall(r'CREATE DATABASE "([^"]+)"', capsys.readouterr().out)
+    assert len(names) == 5 and len(set(names)) == 5
+    assert all(len(n) <= 63 and lib.is_benchmark_database(n) for n in names)

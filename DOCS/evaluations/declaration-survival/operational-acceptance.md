@@ -59,6 +59,52 @@ The question is the **declaration-specific overhead** (candidate minus baseline)
 - **Phase timings** split each stage into graph build, graph persist, embedding and other (`phase_seconds`), so the declaration cost can be read against the whole ingest.
 - **Identity.** After each stage the runner digests canonical IDs, relationships and vector rows from the database. `--identity-state` carries the canonical-ID-to-UUID map between the stages of one database for the UUID survival check.
 
+## Experimental design
+
+**Question.** What does Phase 6 add to ingestion, in time, worker memory, storage and WAL, and does it leave identity, vectors and bounded reads intact? Baseline `c296ad9` is ingestion without occurrences; the candidate is #476's head. The only intended difference between the arms is the occurrence layer.
+
+**A lifecycle** is one fresh database at one arm's migration head, one vector service, and one private copy of one corpus, used by successive stages and then dropped. There are 33:
+
+| Corpus | Purpose | Paired lifecycles (5 trials x 2 arms) | Churn lifecycle (candidate) |
+| --- | --- | --- | --- |
+| `foundry` (C1) | Real Python-heavy workload (this repository at `3fcdb07`) | 10 | 1 |
+| `c2` | TypeScript, Java and Rust (zod, gson, tracing; [corpus-c2.json](corpus-c2.json)) | 10 | 1 |
+| `dense` | One synthetic file with 10,000 declarations: late-page reads, and the only corpus where one file dominates the occurrence data | 10 | 1 |
+
+That is 90 stage processes in paired lifecycles (30 x 3) and 63 in churn lifecycles (3 x 21), 153 ingests in all.
+
+**Inside a paired lifecycle** each stage is a fresh process (so peak RSS is per stage) preceded by `CHECKPOINT`:
+
+| Stage | Operation | What it shows |
+| --- | --- | --- |
+| `full` | Ingest the tree into an empty database. | Cold cost of extraction and persistence; storage per occurrence; embedded artifact count. |
+| *(reads, trial 1, candidate only)* | Page the densest file first, middle, last, then warm repeats; EXPLAIN. | Bounded retrieval: queries, bytes scanned, first versus late page, p95. |
+| `unchanged` | Ingest the identical tree again. | Reuse: no new embeddings, no cost from occurrences of untouched files, document UUIDs unchanged within this database. |
+| `edited` | Append one declaration to the first source file in sorted order, then ingest. | Incremental cost of changing one file: only that file's blocks should be rewritten. |
+
+Trial 1 runs the baseline arm first and trial 2 the candidate first, alternating, so ordering and cache effects cancel in the paired medians. Both arms ingest byte-identical corpus copies with the same mock embedder; the driver stops if the candidate's occurrence count does not rise by exactly one after the edit.
+
+**Churn lifecycle** (candidate only): `full`, then 20 `edited` stages alternating add and restore on the same file, `VACUUM` after the last. It shows whether repeated replacement of one file's blocks bloats storage.
+
+## How results are compared and read
+
+1. **Pairing.** Trial N of the baseline pairs with trial N of the candidate, per corpus and stage. The statistic is the **median of the five paired deltas** (candidate minus baseline), compared with the bound in the tolerance table; the bound is the larger of a relative and an absolute allowance.
+2. **Verdicts** are `pass`, `fail`, `diagnostic` (reported, never gating: RSS per occurrence) or `missing` (no data, exit 2). A `fail` goes to the owner as a decision; it is not an automatic block and not a reason to adjust a bound after seeing the data.
+3. **Equivalence is mandatory.** Canonical IDs, relationships, vector rows and the embedded artifact count must be identical between the arms in every pair. A difference is a correctness finding, not noise.
+4. **UUIDs** are compared only within one database (unchanged re-ingest keeps all of them), never across the two arms.
+5. **Reading the numbers.** Storage and WAL are read together with allocation overhead and full-page images (see above). A per-occurrence figure from a small corpus is dominated by page granularity. Ranges and absolute deltas are reported beside the median. Wall-time deltas are the declaration-specific overhead under a mock embedder, not production ingest cost.
+6. **What the run cannot conclude:** production latency with a real embedder; behaviour under concurrent load; Python equivalence with the legacy parser (WP4); anything about corpora not run.
+
+## Known weaknesses to decide before the run
+
+These are properties of the current tooling, stated so the owner can accept or change them first.
+
+1. **No noise criterion.** The verdict uses the median of five paired deltas; ranges are reported but do not affect it. With sub-second stages a 500 ms bound can be dominated by noise. Proposal: mark a measure `inconclusive` when the spread of its paired deltas exceeds the bound itself, and repeat with more trials rather than read the median.
+2. **The churn ratio is insensitive.** It divides `declaration_blocks` plus the **whole** `document_nodes` table after churn by the same before churn. `document_nodes` holds file text and dwarfs the blocks, so the ratio sits near 1.0 even if the blocks bloat tenfold. Proposal: use `declaration_blocks` alone (and report its dead tuples and size per edit); judge the `dense` corpus, where one file is the whole occurrence mass, as the meaningful churn result.
+3. **Per-occurrence WAL is lenient for `unchanged` and `edited`.** It divides by all occurrences in the corpus although one file changes, so the `max(5%, 64 KiB)` bound is the real check for those stages; the 200 B per occurrence bound is meaningful for `full`.
+4. **The baseline arm has not yet run through the runner.** CI exercised the runner only on the candidate. A one-file pre-flight of the driver (both arms, `--trials 1`, tiny corpus) on the Linux host would expose a baseline-path or environment problem cheaply before the 33 lifecycles; it needs the owner's go-ahead like any execution.
+5. **One edit location per corpus** (first sorted source file) and five trials per corpus; no warm-up trial, so the first lifecycle is cold. Alternation and the median absorb this, not remove it.
+
 ## Runbook (Linux host, after the owner authorises the run)
 
 **Preconditions (check, do not assume).**
