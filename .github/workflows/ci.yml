@@ -111,7 +111,7 @@ jobs:
         run: ../.venv/bin/python -m pytest tests/codebase/test_atomic_graph_persistence.py -q
 
       - name: Smoke-test the occurrence cost runner on one synthetic module
-        if: github.head_ref == 'diagnostic/471-occurrence-costs'
+        if: github.head_ref == 'diagnostic/471-occurrence-costs' || github.head_ref == 'integration/phase6-occurrences'
         shell: bash
         run: |
           set -eu
