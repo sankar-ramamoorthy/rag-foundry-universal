@@ -68,7 +68,11 @@ def churn_rows(corpus_dir, paired):
 
 def report(results):
     out = {}
-    for corpus_dir in sorted(p for p in results.iterdir() if p.is_dir()):
+    for corpus_dir in sorted(
+        p
+        for p in results.iterdir()
+        if p.is_dir() and ((p / "baseline").is_dir() or (p / "candidate").is_dir())
+    ):
         paired = load_trials(corpus_dir)
         entry = lib.evaluate_corpus(paired)
         reads = corpus_dir / "candidate" / "reads.json"
