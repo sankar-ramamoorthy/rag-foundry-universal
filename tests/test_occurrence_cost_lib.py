@@ -1,0 +1,211 @@
+"""Tolerance logic and identity digests of the Phase 6 cost tools (#471).
+
+Pure functions only: no database, network or Linux-only call.
+"""
+
+import pytest
+
+from scripts import occurrence_cost_lib as lib
+
+MIB = lib.MIB
+
+
+def sample(
+    seconds=10.0,
+    rss=400 * MIB,
+    wal=1_000_000,
+    occurrences=3000,
+    blocks=100_000,
+    nodes=1_000_000,
+    **extra,
+):
+    return {
+        "elapsed_seconds": seconds,
+        "worker_peak_rss_bytes": rss,
+        "wal_bytes": wal,
+        "occurrences": occurrences,
+        "relations_before": {"document_nodes": 0, "declaration_blocks": 0},
+        "relations_after": {
+            "document_nodes": nodes,
+            "declaration_blocks": blocks,
+            "vectors": 50_000_000,
+        },
+        **extra,
+    }
+
+
+def verdicts(rows):
+    return {r["measure"]: r["verdict"] for r in rows}
+
+
+def test_wall_time_bound_is_the_larger_of_relative_and_absolute():
+    # 0.4 s on a 2 s baseline exceeds 10% (0.2 s) but is inside the 500 ms floor.
+    rows = lib.evaluate_stage("full", [sample(2.0)], [sample(2.4)])
+    assert verdicts(rows)["wall_seconds"] == "pass"
+    # 0.7 s on a 2 s baseline exceeds both allowances.
+    rows = lib.evaluate_stage("full", [sample(2.0)], [sample(2.7)])
+    assert verdicts(rows)["wall_seconds"] == "fail"
+    # On a long ingest the relative allowance grows: 50 s on 600 s is 8%.
+    rows = lib.evaluate_stage("full", [sample(600.0)], [sample(650.0)])
+    assert verdicts(rows)["wall_seconds"] == "pass"
+
+
+def test_rss_per_occurrence_is_diagnostic_and_never_fails_a_run():
+    baseline = [sample(rss=400 * MIB)]
+    candidate = [sample(rss=400 * MIB + 40 * MIB, occurrences=3000)]
+    rows = {r["measure"]: r for r in lib.evaluate_stage("full", baseline, candidate)}
+    assert rows["peak_rss"]["verdict"] == "pass"
+    # 40 MiB / 3000 is about 13.98 KiB, far above 2 KiB, yet only diagnostic.
+    assert rows["peak_rss_per_occurrence"]["verdict"] == "diagnostic"
+    assert "not a hard limit" in rows["peak_rss_per_occurrence"]["note"]
+
+
+def test_rss_floor_protects_small_runs_and_relative_bound_scales():
+    rows = lib.evaluate_stage("full", [sample(rss=100 * MIB)], [sample(rss=140 * MIB)])
+    assert verdicts(rows)["peak_rss"] == "pass"
+    rows = lib.evaluate_stage("full", [sample(rss=100 * MIB)], [sample(rss=160 * MIB)])
+    assert verdicts(rows)["peak_rss"] == "fail"
+    rows = lib.evaluate_stage(
+        "full", [sample(rss=2000 * MIB)], [sample(rss=2090 * MIB)]
+    )
+    assert verdicts(rows)["peak_rss"] == "pass"  # 4.5% of 2000 MiB
+
+
+def test_wal_has_a_noise_floor_and_a_per_occurrence_guard():
+    base = [sample(wal=100_000)]
+    # +60 KiB is inside the 64 KiB floor; 3000 occurrences makes 20 B each.
+    ok = lib.evaluate_stage("unchanged", base, [sample(wal=100_000 + 60 * 1024)])
+    assert verdicts(ok)["wal"] == "pass"
+    assert verdicts(ok)["wal_per_occurrence"] == "pass"
+    # Within 5% of a large baseline but 600 B per occurrence: the guard fails.
+    big = lib.evaluate_stage(
+        "full", [sample(wal=100_000_000)], [sample(wal=101_800_000)]
+    )
+    assert verdicts(big)["wal"] == "pass"
+    assert verdicts(big)["wal_per_occurrence"] == "fail"
+
+
+def test_per_occurrence_wal_guard_is_skipped_for_tiny_corpora():
+    rows = lib.evaluate_stage(
+        "full", [sample(wal=0, occurrences=2)], [sample(wal=10_000, occurrences=2)]
+    )
+    assert "wal_per_occurrence" not in verdicts(rows)
+
+
+def test_storage_counts_blocks_plus_node_growth_per_occurrence():
+    baseline = [sample(nodes=1_000_000, blocks=0, occurrences=0)]
+    candidate = [sample(nodes=1_050_000, blocks=300_000, occurrences=3000)]
+    rows = {r["measure"]: r for r in lib.evaluate_stage("full", baseline, candidate)}
+    assert rows["storage_per_occurrence"]["delta"] == pytest.approx(350_000 / 3000)
+    assert rows["storage_per_occurrence"]["verdict"] == "pass"  # 116.7 B <= 150 B
+    heavy = [sample(nodes=1_050_000, blocks=500_000, occurrences=3000)]
+    rows = {r["measure"]: r for r in lib.evaluate_stage("full", baseline, heavy)}
+    assert rows["storage_per_occurrence"]["verdict"] == "fail"  # 183 B
+
+
+def test_storage_is_only_gated_on_the_full_stage():
+    rows = lib.evaluate_stage("unchanged", [sample()], [sample()])
+    assert "storage_per_occurrence" not in verdicts(rows)
+
+
+def identity(**overrides):
+    base = {
+        "node_count": 10,
+        "canonical_ids_sha256": "a",
+        "relationship_count": 5,
+        "relationships_sha256": "b",
+        "vector_row_count": 20,
+        "vector_rows_sha256": "c",
+        "identity_pairs_sha256": "d",
+    }
+    return {**base, **overrides}
+
+
+def test_equivalence_ignores_uuids_across_databases_but_not_ids_or_edges():
+    common = {"embedded_artifacts": 7, "corpus_sha256": "x"}
+    base = [{**common, "identity": identity(identity_pairs_sha256="uuid-set-1")}]
+    same_graph_new_uuids = [
+        {**common, "identity": identity(identity_pairs_sha256="uuid-set-2")}
+    ]
+    assert lib.evaluate_equivalence(base, same_graph_new_uuids)["verdict"] == "pass"
+    moved = [{**common, "identity": identity(canonical_ids_sha256="z")}]
+    result = lib.evaluate_equivalence(base, moved)
+    assert result["verdict"] == "fail"
+    assert "canonical_ids_sha256 differs" in result["problems"][0]
+    reembedded = [{**common, "embedded_artifacts": 8, "identity": identity()}]
+    assert lib.evaluate_equivalence(base, reembedded)["verdict"] == "fail"
+
+
+def test_uuid_stability_is_judged_within_one_database():
+    stable = {"document_id_survival": {"changed_count": 0, "removed": 0}}
+    churned = {"document_id_survival": {"changed_count": 2, "removed": 0}}
+    assert lib.uuid_stability([stable, stable])["verdict"] == "pass"
+    assert lib.uuid_stability([stable, churned])["verdict"] == "fail"
+    assert lib.uuid_stability([{}])["verdict"] == "missing"
+
+
+def test_document_id_survival_counts_preserved_changed_new_and_removed():
+    before = [("a", "1"), ("b", "2"), ("c", "3")]
+    after = [("a", "1"), ("b", "9"), ("d", "4")]
+    result = lib.document_id_survival(before, after)
+    assert result == {
+        "preserved": 1,
+        "changed": ["b"],
+        "changed_count": 1,
+        "new": 1,
+        "removed": 1,
+    }
+
+
+def test_identity_digests_are_order_independent_and_separate_uuids_from_ids():
+    nodes = [("b", "2"), ("a", "1")]
+    first = lib.identity_summary(nodes, [("a", "b", "CALL")], [("a", 0, "m")])
+    second = lib.identity_summary(
+        list(reversed(nodes)), [("a", "b", "CALL")], [("a", 0, "m")]
+    )
+    assert first == second
+    other_uuids = lib.identity_summary(
+        [("b", "7"), ("a", "8")], [("a", "b", "CALL")], [("a", 0, "m")]
+    )
+    assert other_uuids["canonical_ids_sha256"] == first["canonical_ids_sha256"]
+    assert other_uuids["identity_pairs_sha256"] != first["identity_pairs_sha256"]
+
+
+def test_wal_stat_delta_separates_full_page_images():
+    delta = lib.wal_stat_delta(
+        {"records": 10, "fpi": 1, "bytes": 1000},
+        {"records": 60, "fpi": 4, "bytes": 1000 + 3 * 8192 + 5000},
+    )
+    assert delta["records"] == 50 and delta["fpi"] == 3
+    assert delta["bytes_excluding_full_page_images"] == 5000
+    assert lib.wal_stat_delta(None, {"records": 1, "fpi": 0, "bytes": 1}) is None
+
+
+def test_allocation_overhead_is_allocated_over_live_payload():
+    assert lib.allocation_overhead(0, 8192) is None
+    assert lib.allocation_overhead(4096, 8192) == 2.0
+
+
+def test_churn_is_judged_against_a_fresh_load():
+    assert lib.churn_verdict(1_000_000, 1_400_000)["verdict"] == "pass"
+    assert lib.churn_verdict(1_000_000, 1_600_000)["verdict"] == "fail"
+
+
+def test_paired_trials_must_be_equal_and_non_empty():
+    with pytest.raises(ValueError):
+        lib.evaluate_stage("full", [sample()], [sample(), sample()])
+    with pytest.raises(ValueError):
+        lib.evaluate_stage("full", [], [])
+
+
+def test_corpus_digest_depends_on_paths_and_content_not_git_history(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n")
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "HEAD").write_text("ref")
+    first = lib.corpus_digest(tmp_path)
+    (tmp_path / ".git" / "HEAD").write_text("other")
+    assert lib.corpus_digest(tmp_path) == first
+    (tmp_path / "a.py").write_text("x = 2\n")
+    assert lib.corpus_digest(tmp_path) != first
+    (tmp_path / "a.py").rename(tmp_path / "b.py")
+    assert lib.corpus_digest(tmp_path) != first
