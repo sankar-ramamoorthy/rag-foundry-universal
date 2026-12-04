@@ -6,6 +6,10 @@ Routine content edits are tracked by `git log`, not here; this file is
 for changes that affect how the knowledge base itself is organized or
 governed.
 
+## 2026-12-03
+
+Added the [Phase 6 declaration-occurrence handoff and independent review](/DOCS/notes/2026-12-03-phase-6-declaration-occurrence-handoff-and-review.md) (#468, #471, #472) for the Codex-to-Claude handoff, with its [review evidence scripts](/DOCS/test_results/data/phase6-review-2026-12-03/) and a status entry. Documentation only; the proposed operational tolerances are not agreed.
+
 ## 2026-11-29
 
 Proposed [ADR-058](/DOCS/adr/ADR-058-route-registration-identity.md) after the [OpenWorker ingestion investigation](/DOCS/notes/2026-11-29-openworker-route-collision.md) traced duplicate database keys to route extraction.

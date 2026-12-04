@@ -30,6 +30,26 @@ document.
 
 The [OpenWorker ingestion defect #459](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/459) affects repositories with overlapping FastAPI routes under one directory. The fix scopes each route to its handler. A local graph replay found 68,580 distinct IDs for 68,580 OpenWorker nodes, and a PostgreSQL regression covers two successive builds. [Incident analysis and interview account](/DOCS/notes/2026-11-29-openworker-route-collision.md)
 
+## Phase 6 declaration occurrences (#468, #471, #472, #464)
+
+**In review, not merged, not deployed (2026-12-03).** Ingestion-owned, file-scoped
+declaration inventories (JSONB blocks under the file artifact, ADR-030 amendment) with
+Java, Python, Rust, TypeScript and JavaScript producers, and a typed product endpoint
+(`GET /v1/product/repos/{id}/declarations`). The stack is #469 (docs, ready) ← #470 ← #473,
+with #475 (API) and #476 (cost runner) as siblings on #473; all five jobs are green on each
+current head, but the integrated stack has not run together. The existing Python request-time
+inventory still serves customers (WP4 deferred).
+
+**Release gate: #471.** Operational-cost tolerances are proposed but **not agreed**, and the
+paired benchmark has **not been run**. An independent review (2026-12-03) confirmed identical
+graph output against the baseline on Foundry's own source and found one defect (TypeScript
+abstract classes and overload signatures dropped) plus contract concerns (the Python
+coverage reason conflates extraction completeness, source fidelity and product equivalence;
+skipped files are indistinguishable from missing ones; `unavailable` has two causes). Full
+detail, reproduction scripts and next steps:
+[handoff and review](/DOCS/notes/2026-12-03-phase-6-declaration-occurrence-handoff-and-review.md).
+The recurring ANN integration-test failure is tracked in #176, not here.
+
 ## Source navigation (Phase 6 / AG / AG0)
 
 For [issue #394](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/394),

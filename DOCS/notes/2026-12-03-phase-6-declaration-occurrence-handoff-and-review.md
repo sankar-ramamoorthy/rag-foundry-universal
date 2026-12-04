@@ -1,0 +1,619 @@
+---
+title: "Phase 6 declaration occurrences: handoff from Codex to Claude, independent review, and #471 benchmark plan"
+date: 2026-12-03
+type: note
+status: proposed
+summary: "Current state, independent review findings and proposed (not yet agreed) operational tolerances for the declaration-occurrence stack. Nothing is merged or deployed."
+tags: [handoff, phase-6, declaration-occurrences, source-navigation, issue-468, issue-471, issue-472, issue-464]
+related:
+  - "[Phase 6 declaration occurrence roadmap (accepted)](/DOCS/proposals/2026-12-02-phase-6-declaration-occurrence-roadmap.md)"
+  - "[ADR-030 amendment](/DOCS/adr/ADR-030-unified-artifact-graph.md)"
+  - "[ADR-031 canonical identity](/DOCS/adr/ADR-031-canonical-identity-model.md)"
+  - "[P1-P4 architecture discussion](/DOCS/notes/2026-12-02-structural-intelligence-architecture-discussion.md)"
+  - "[P5: preserve distinct declarations](/DOCS/notes/2026-12-02-preserving-distinct-declarations.md)"
+  - "[Storage layout benchmark](/DOCS/test_results/2026-12-02-postgresql-declaration-storage.md)"
+  - "[Python inventory equivalence report](/DOCS/test_results/2026-12-03-python-inventory-equivalence.md)"
+  - "[Operational acceptance protocol (#471)](/DOCS/evaluations/declaration-survival/operational-acceptance.md)"
+  - "[Review evidence scripts](/DOCS/test_results/data/phase6-review-2026-12-03/)"
+  - "[Agent execution and verification boundaries](/DOCS/deployment/agent-execution-and-verification.md)"
+---
+
+# Phase 6 declaration occurrences: handoff and independent review (2026-12-03)
+
+Written so that a person or another agent (Claude Code, Codex) can resume from the
+repository alone. Codex built the stack and ran out of tokens on 2026-12-03; Claude
+(Windows host) took over for review, methodology and PR/CI management. Facts below are
+labelled **verified** (I observed it, with the method stated) or **inferred/unverified**.
+If this note disagrees with `gh pr list` or the issues, those win; this will go stale.
+
+## 1. Where things stand
+
+**Nothing is merged to `main` and nothing is deployed.** A handoff message claimed the
+design was "merged"; that is wrong. #469 is still open.
+
+| PR | Base | Head (2026-12-03) | State | CI on that head |
+| --- | --- | --- | --- | --- |
+| #469 ADR-030 amendment + roadmap | `main` | `c296ad9` | ready for review | 5/5 green after one rerun (attempt 1 hit the #176 ANN flake) |
+| #470 occurrence storage, Java overloads (#468, #471) | #469 branch | `b7ffa7e` | draft | 5/5 green |
+| #473 multilingual producers (#472) | #470 branch | `bfbe991` | draft | 5/5 green |
+| #475 product navigation API | #473 branch | `79d0570` | draft | 5/5 green (handoff says one rerun of the vector-search test was needed) |
+| #476 operational acceptance (#471) | #473 branch | `86063b6` | draft | 5/5 green |
+
+**#475 and #476 are siblings on #473, not a linear stack.** They touch no common files
+(verified with `git diff --name-only` against `bfbe991`), but the integrated result
+(#469 + #470 + #473 + #475 + #476) has never run CI as one. Separate green results do not
+replace verifying the integrated release.
+
+The checkout used for this review was `diagnostic/471-occurrence-costs` (#476's branch).
+
+### Issue map
+
+- **#468** persist and page occurrences with Java overload evidence (foundation).
+- **#472** multilingual extraction (Java, Python, Rust, TypeScript, JavaScript).
+- **#471** lifecycle and operational cost verification. **This is the release gate for
+  public exposure.** Open, no comments, no tolerances recorded.
+- **#464** diagnostic that measured survival (15/20 in the original graph, 20/20 now, on
+  frozen fixtures only: not a claim of general extraction completeness).
+- **#176** post-delete ANN recall collapse. The intermittent integration failure lives
+  here (see section 3).
+- Inherited and relevant: **#286** (a failed re-ingest leaves no servable generation),
+  **#417** (same-line prefix source-span verification), **#309** (skipped directories).
+
+### What was built (verified by reading the diff `origin/main...origin/019-multilingual-declaration-extraction` and the #475 diff)
+
+- `declaration_blocks` table: JSONB blocks of at most 64 entries per file artifact,
+  `ON DELETE CASCADE` from `document_nodes`; `document_nodes.occurrence_count` and
+  `occurrence_coverage` (migration `20261202_occurrence_blocks`, down-revision
+  `20261121_node_source_span`, the only child of that revision).
+- Extractors (`ingestion_service/src/core/extractors/`) emit `DeclarationOccurrence`
+  (qualified name, kind, owner ordinal, verified span or None) plus a per-file
+  `DeclarationCoverage` (status `partial` or `verified_empty`, scope, reason) in the same
+  parse pass as the graph. `GraphAssembler` carries them on `RepoGraph.occurrences`.
+- `CodebaseGraphPersistence._replace_occurrences` deletes **all** of the repository's
+  blocks and re-inserts them inside the same advisory-locked transaction that upserts
+  nodes. There is no block reuse (the roadmap allows "regeneration first").
+- Reader: `ingestion_service/src/core/declaration_navigation.py` reads under the
+  ready-generation fence with the shared `Budget` (queries, scan bytes, deadline).
+  Page size is 1 to 64; the cursor encodes repo, generation, path and ordinal.
+- #475 adds ingestion `GET /v1/repos/{id}/source/declarations`, orchestrator
+  `GET /v1/product/repos/{id}/declarations` (product API 0.5.0), shared
+  `shared/declaration_navigation.py`, and the generated frontend contract.
+- The existing orchestrator Python inventory (`rag_orchestrator/src/core/execution_policy.py`
+  `inventory`) is **unchanged and still serves customers** (WP4 deliberately deferred).
+
+## 2. Rules and boundaries for whoever resumes
+
+- The owner decided: review first; **no fixes, merges, deploys or benchmark runs without
+  explicit authorization**; architecture and scope changes are discussed with the owner
+  first; **do not change coverage semantics yet** (record the conflation in section 4 as a
+  finding only).
+- Merge gate (CLAUDE.md): every required CI job green on the PR's current head. #469's red
+  integration job is the known flake, not a regression, but it must still be green on the
+  head being merged.
+- Production deployment is operator-owned. Linux host is a second dev machine
+  ([agent boundaries](/DOCS/deployment/agent-execution-and-verification.md)).
+- Division of labour agreed 2026-12-03: **Windows Claude** does implementation review,
+  benchmark methodology, acceptance criteria, PR and CI management. **Linux Claude** does
+  environment verification, benchmark execution after approval, raw measurement
+  collection and live operational verification. Both must follow one written protocol
+  (the operational-acceptance document plus the decisions recorded in #471). Isolate
+  benchmark data from the deployed corpus and services.
+- Raw benchmark captures go to the **main checkout's** `DOCS/test_results/_raw/`, never a
+  worktree, with an entry in `DOCS/test_results/raw-index.json`.
+- Do not `uv sync` in `ingestion_service`; use the root `.venv` for tests and probes.
+
+## 3. Step 1: the #469 integration failure (verified)
+
+The failure is the known intermittent
+`vector_store_service/tests/core/vectorstore/test_ann_index_usage.py` failure, tracked in
+**#176** (evidence comment:
+<https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/176#issuecomment-7395998809>).
+
+| Run | PR | Result | Observed |
+| --- | --- | --- | --- |
+| 45907121728, job 140206412507 | #456 | 3 failed, 9 passed | `assert 0 > 0`, `assert 3 == 5`, `assert 0 > 0` |
+| 47014910457, job 143941841056 | #465 | 3 failed, 9 passed | `assert 0 > 0`, `assert 0 == 5`, `assert 0 > 0` |
+| 47037410101 attempt 1, job 144016969354 | #469 | 3 failed, 9 passed | same as #465 |
+| 47037410101 attempt 2 | #469 | all 5 jobs passed | diagnostic rerun |
+
+Facts: the three failing tests are exactly the ones that run `similarity_search` with a
+`metadata_filter`; the nine EXPLAIN-only tests pass. In each failing run the existing
+"Diagnose post-delete ANN failures" CI step ran `VACUUM (ANALYZE)` and re-ran the file in
+the same job and it passed (12 passed). That step also re-executes the tests, so vacuum
+is not separated from re-execution. **The cause is not established.** The store already
+sets `hnsw.iterative_scan = relaxed_order` and `hnsw.max_scan_tuples = 20000` for
+filtered searches (issue #150), so a missing setting is not the explanation. Do not
+weaken the test. Append each future occurrence to #176 with its run ID.
+
+## 4. Step 2: independent review findings
+
+Scope of the review: the diffs of #470, #473 and #475 against the roadmap, spec 018, ADR-030
+and P1-P5; the extractors, persistence, reader and endpoint code; the tests that exist.
+**Not reviewed in depth:** `source_span.verified_range` internals, the frontend OpenAPI
+artifact, `scripts/compare_python_inventory.py`, specs 019 and 020 beyond headings, and the
+Python parity harness.
+
+### Verified directly
+
+1. **Graph compatibility.** The same exported tree (`3fcdb07` subset: `ingestion_service`,
+   `shared`, `rag_orchestrator`, `vector_store_service`, `scripts`, 398 `.py` files) was built with
+   baseline `c296ad9` code and candidate `3fcdb07` code (`RepoGraphBuilder.build()`).
+   Entities (selected fields plus text hash) and relationships are **identical**:
+   9,846 entities and 22,465 relationships in both. The candidate additionally produced
+   3,710 occurrences in 415 files. This was an in-memory build, not a database ingest.
+2. **Coverage histogram on that tree:** 362 files `partial | AST equivalence unverified`,
+   35 `verified_empty | Only trivia in module`, 8 `partial | Anonymous callbacks omitted`,
+   5 `partial | Syntactic inventory; macros are not expanded`, 4 `partial | Local and
+   anonymous types are outside extraction scope`, 1 `partial | Parser recovered from errors`.
+3. **Occurrences by language:** `.py` 3,647, `.rs` 34, `.java` 16, `.ts` 12, `.js` 1. The
+   largest file has 45. Only 9 occurrences (all TypeScript) have an unknown location.
+   **The corpus is about 98% Python**, so it says little about the other four languages.
+4. **P1 (parse once):** the new endpoint reads persisted blocks; no request-time
+   parsing is introduced.
+5. **Bounded work:** a page reads at most 2 blocks; the payload-size sum is checked
+   against `MAX_SCAN` (1 MiB) *before* the JSONB payload is selected; a page costs 4
+   queries (`MAX_QUERIES` is 32); tests assert the query count and that a late page
+   reads one block.
+6. **Lifecycle tests that exist and pass in CI:** 0/1/64/65 occurrence handling (65 in the
+   persistence test), owner-order validation with rollback, stale-cursor rejection
+   (400 for a cursor on another path, 409 after a new generation), an in-flight reader
+   keeping the old generation while a replacement publishes (`completed` and `failed`
+   terminal states), a 640 to 512 occurrence shrink leaving exactly 8 blocks, oversized
+   entries rejected with 413, and a Java worker lifecycle (unchanged, shrink, rename,
+   delete) plus a five-language readback through the real worker.
+
+### Confirmed defect
+
+**D1. TypeScript `abstract class` and overload signatures are dropped, and the members
+of an abstract class receive no owner.**
+Probe (`probe_extractors.py`, `probe_nodes.py`): tree-sitter parses `abstract class Ab {...}`
+as `abstract_class_declaration`, which `symbols_ts.scm` and `_classify` do not capture.
+`function_signature` (function overloads) and class `method_signature` (class overloads)
+are not captured either. Result: `Ab` is absent and its concrete method is emitted as
+top-level `overload` (no owner, no `Ab.` prefix). This is inherited from the existing
+graph extraction (the graph uses the same classifier) but the inventory now surfaces it,
+and its stated scope ("Named classes, functions, methods ...") over-claims. Severity:
+moderate; the frozen TypeScript fixture does not exercise it. Not fixed.
+
+### Architectural and contract concerns
+
+- **C1. Coverage conflates three different things** (owner asked this be recorded):
+  *extraction completeness* (what the producer's scope omits), *source fidelity*
+  (`verified_span`, checked against retained source) and *product equivalence* (whether
+  the ingestion inventory matches the request-time Python inventory, a WP4 release
+  gate). Both Python extractors set `partial` for every non-empty file with the reason
+  "Product equivalence unverified" (AST path, `python_extractor.py:134`) or "AST
+  equivalence unverified" (tree-sitter path, `treesitter/python.py:266`). Consequences:
+  a Python file can never read as complete; the customer-visible reason is an internal
+  gate note and differs by parser path for the same file; a module with only a
+  docstring or imports reads `partial` with zero declarations (`verified_empty` is only
+  for comment-only or empty modules). The Java/Rust/TypeScript reasons are genuine scope
+  statements but are also fixed strings applied to every non-empty file. Do not change
+  semantics until the owner decides.
+- **C2. Skipped files are invisible.** `repo_graph_builder.py` (`except Exception: continue`
+  around extraction) drops a file whose extractor raises. Java, TypeScript and Rust raise
+  `ValueError("tree-sitter parse errors ...")` on any syntax error, so such a file gets no
+  module node and no coverage, and navigation answers 404 `FILE_NOT_FOUND`, identical to a
+  file that does not exist. P3 lists "skipped files" as a distinct state. Tree-sitter
+  Python recovers instead (`partial | Parser recovered from errors`), so languages
+  differ. Pre-existing behaviour, newly visible through the product contract.
+- **C3. `unavailable` has two causes.** A legacy generation ("Inventory unavailable for
+  this generation") and a non-source node such as Markdown ("Unsupported language") share the
+  `unavailable` status and differ only in free-text `reason`; the orchestrator maps both
+  to envelope coverage `unknown`. A client cannot branch on it. Spec 018 requirement 3
+  asks that these be distinguishable. **Correction (see section 8):** a file with no
+  extractor at all (for example `.go`) never gets a node, so it returns 404, not
+  "Unsupported language"; that branch is reachable only for non-source nodes.
+- **C4. Python has two inventories with different completeness claims** until WP4:
+  locate returns the verified request-time inventory, the new endpoint returns `partial`.
+  Equivalence was shown on 489/489 parseable files (3,999 function rows) but tree-sitter
+  recovers declarations from malformed source that the reference rejects.
+- **C5. A failed re-ingest hides the previous generation's inventory** (404, test
+  parameter `failed`). This is inherited issue #286, not new.
+- **C6. Block regeneration on every ingest.** `_replace_occurrences` deletes and
+  re-inserts every block for the repository on every ingest, including an unchanged one.
+  The WAL and dead-tuple cost of "unchanged" is therefore about the same as "full" for
+  these tables. Expected, allowed by the roadmap, and the thing #471 should quantify.
+
+### Known limitations (documented behaviour or accepted scope)
+
+Unknown location when a declaration shares a line with preceding code (#417); TypeScript
+namespace members lose their owner; object-literal methods in JS/TS appear as owner-less
+`METHOD`; anonymous callbacks are omitted ("Anonymous callbacks omitted"; members of
+callbacks show no owner); Java enum-constant-body methods are attributed to the enum
+(inconsistent with "anonymous types out of scope"); Rust macro-generated items are
+omitted; Java anonymous and local types omitted; no write-side cap per file or per entry
+(one entry over 1 MiB persists but makes that file's pages permanently 413).
+
+### Unverified assumptions
+
+- No test found for repository deletion removing `declaration_blocks` (relies on the FK
+  cascade) and none for `verified_empty` end to end through PostgreSQL and the API (only
+  extractor unit tests and a mocked orchestrator mapping test).
+- The integrated stack has never run CI together (siblings #475/#476).
+- Memory growth of `RepoGraph.occurrences` on very large repositories is not covered by
+  the `bounded-memory` job; the #160 bounded-memory priority applies.
+- `ready_generation` runs `SELECT DISTINCT ingestion_id ... WHERE repo_id = ? LIMIT 2`
+  over a repository's nodes on every page; its cost on large repositories is unmeasured.
+- The graph-compatibility result is in memory only; edge sets, document UUIDs, vector
+  reuse and citation provenance through the database are covered by existing incremental
+  tests but were not diffed against a baseline by me.
+- The failure-after-graph-transaction-before-readiness case is covered by the
+  `failed` terminal-status variant of the concurrent-replacement test via a `publish()`
+  helper, not by crashing the real worker mid-ingest.
+
+### Optional improvements (should not block release)
+
+A write-side per-file occurrence and byte cap with an explicit coverage state; a
+machine-readable `unavailable` subtype; a distinct "extraction failed" state for skipped
+files; a `verified_empty` end-to-end test; a repository-delete orphan-block test; removing
+the branch-specific CI smoke step in #476 (`if: github.head_ref == 'diagnostic/471-occurrence-costs'`)
+before merge; a reusable-blocks optimisation only if #471 shows the regeneration cost is
+unacceptable.
+
+## 5. Benchmark plan for #471 (nothing has been run)
+
+Candidate revision `3fcdb07` is deliberate and sound: after it, the stack head differs
+only in CI workflow, two scripts and docs (verified: no change under `ingestion_service/src`,
+`shared` or `migrations`). The #475 head additionally changes the API layer
+(`source_navigation.py`, `product_routes.py`, `source_routes.py`,
+`shared/declaration_navigation.py`), which matters for query cost but not ingestion cost.
+Baseline is `c296ad9` (parent of the foundation). The runner is
+`scripts/measure_occurrence_ingestion.py`; it is **Linux-only** (`ru_maxrss`) and accepts only
+databases named `occurrence_baseline_test` / `occurrence_candidate_test` on loopback.
+
+Before representative benchmarking: run a **one-file dry run on each of baseline and
+candidate** (owner requirement). All four harness helpers the runner imports exist at
+`c296ad9` (verified by grep).
+
+Methodology points to settle:
+- **WAL requires a dedicated Postgres instance**, not only a dedicated database, or other
+  clients' WAL pollutes `pg_current_wal_insert_lsn()` deltas.
+- Foundry source is about 98% Python. Decide whether to add a second pinned corpus with a
+  real TypeScript/Java/Rust mix, or accept Foundry-only for the release decision.
+- The runner measures worker RSS only; sample database and vector-service memory
+  separately if they matter for the deployment ceiling.
+- The late-page EXPLAIN, vacuum-after-churn and bounded-read measurements are **not** in
+  the runner and need separate procedures.
+
+### Proposed operational tolerances, first draft (status: SUPERSEDED by section 8.7)
+
+This first draft is kept for traceability. Section 8.7 revises it after the owner's review
+(wall-time AND-combination, real payload size). The owner has not approved either version. Grounding: the layout benchmark measured **40.8 bytes
+per occurrence** stored and about **20 B of WAL per occurrence** for load (and 18 B per
+occurrence for the 10,000-entry file replacement); the graph already rewrites 22,465
+relationship rows each ingest against 3,710 occurrences. Rule: at least 5 alternating
+paired trials, compare medians, report ranges, retain raw per-trial data, ignore absolute
+deltas below the noise floor (250 ms, 5 MiB, 64 KiB).
+
+| Measure | Proposed tolerance | Justification |
+| --- | --- | --- |
+| Wall time per stage (full / unchanged / edited), mock embedder | <= +10% and <= +2 s | One extraction pass; the mock embedder removes provider latency so the relative overhead is overstated, i.e. conservative |
+| Peak worker RSS | <= +5% and <= +50 MiB; also report KiB per occurrence | Small frozen dataclasses; bounded memory is a red priority (#160) |
+| Occurrence storage | <= 100 B per live occurrence; <= 5% of the repository's relation growth | 2.5x the measured 40.8 B to allow longer real names |
+| Storage after 20 add/remove edits and ordinary vacuum | <= 1.5x a fresh load | Bounds bloat from delete-and-reinsert |
+| WAL per full, unchanged and edited ingest | <= 150 B per occurrence and <= +5% of total | About 7x the measured ~20 B |
+| Page read on the densest file | <= 4 queries, <= 2 blocks, <= 1 MiB scanned; warm p95 <= 50 ms; late page <= 2x first page; EXPLAIN of `ready_generation` recorded | Matches existing test assertions; tests the inherited DISTINCT scan |
+| Equivalence | Canonical IDs, edges, embedded-artifact counts and vector reuse identical to baseline; unchanged ingest embeds 0 artifacts in both | Already true in memory; repeat through the database |
+
+A failed tolerance is an owner decision, not an automatic release block. Record the agreed
+figures in #471 before any measured run.
+
+## 6. Next steps (in order; each needs explicit owner authorization where noted)
+
+1. Owner discussion: settle section 5 tolerances and the second-corpus question; record in #471.
+2. Linux Claude: environment verification, then the one-file baseline and candidate dry
+   runs; then the representative paired runs (full, unchanged, edited, bounded reads).
+3. Write up results against the agreed tolerances (`DOCS/test_results/`), comment on #471.
+4. Run the integrated stack once (merge #475 and #476 into one candidate and run CI).
+5. Merge in order only on green current heads and with owner authorization: #469, then
+   retarget and merge #470, #473, then #475 and #476. Retarget each after its base merges.
+6. Deploy (owner) and verify multilingual navigation over HTTP (read-only).
+7. Update `DOCS/status.md`, reconcile #464, #468, #471, #472 (check merged PRs, because
+   "Tracked by" wording has left issues open before), and decide the follow-ups C1-C3 and
+   D1 as separate issues.
+8. Python request-time inventory retirement (WP4) stays independent and deferred.
+
+## 7. Reproducing the review evidence
+
+Scripts are in [`DOCS/test_results/data/phase6-review-2026-12-03/`](/DOCS/test_results/data/phase6-review-2026-12-03/).
+They are read-only diagnostics, not product code, and were written for a Windows host with
+the root `.venv`.
+
+- `probe_extractors.py <repo-root>`: edge-case sources through the Java, TypeScript/JavaScript,
+  Rust and Python (tree-sitter and AST) extractors; prints each occurrence, owner and span.
+  Source of the D1, C1 and limitation observations.
+- `probe_nodes.py <repo-root>`: dumps the tree-sitter node types for an abstract class and
+  function overloads (D1).
+- `probe_ts_owners.py <repo-root>`: TypeScript constructs (abstract class, class expression,
+  namespace, object literal, overloads, callbacks) with occurrence names beside graph symbol
+  paths (section 8.1).
+- `probe_sizes.py <code-tree> <corpus>`: real payload bytes per occurrence, longest name and
+  largest block (section 8.5).
+- `graph_dump.py <code-tree> <corpus> <out.json>` and `spans.py <code-tree> <corpus>`:
+  graph comparison and unknown-span counts. To reproduce the baseline-versus-candidate graph
+  comparison: `git archive c296ad9 ingestion_service shared | tar -x -C base`,
+  the same for `3fcdb07` into `cand`, export the corpus the same way, then from inside
+  each tree's `ingestion_service` directory run `graph_dump.py` with
+  `DATABASE_URL=postgresql://u:p@127.0.0.1:1/none` set (a dummy; nothing connects) and
+  `PYTHONDONTWRITEBYTECODE=1`, and compare the two JSON files.
+
+Pitfall seen: running `cd` inside a shell call can leave the session in a subdirectory;
+use absolute paths.
+
+## 8. Classification assessment and revised protocol (owner request, later 2026-12-03)
+
+The owner reviewed section 4, did **not** authorize the benchmark or any merge, and asked for
+the smallest corrective option for five findings, a reconciliation of the test gaps against
+WP1b, and a revised measurement protocol. Nothing below is implemented or approved. The
+owner's guiding distinction: *incorrect answers* undermine trust; *incomplete but honestly
+qualified answers* are acceptable; *missing future capabilities* need not block release.
+No broad extractor rewrite or ingestion redesign is in scope.
+
+### 8.1 TypeScript ownership and omissions
+
+**Evidence** (`probe_ts_owners.py`; occurrence names and graph symbol paths are identical in
+every case, so the ownership error originates in the graph's `symbol_path`, not in the
+occurrence layer):
+
+| Construct | Occurrence emitted | Verdict |
+| --- | --- | --- |
+| `abstract class Ab { concrete() {} }` | `concrete`, owner None; `Ab` absent | **Incorrect** (named owner lost) |
+| `const K = class { m() {} }` | `m`, owner None | **Incorrect** |
+| `export default class { m() {} }` | `m`, owner None | Incorrect-ish (owner has no name to carry) |
+| `namespace N { export function nf() {} }` | `nf`, owner None (`N` absent; `N.NC.z` loses `N`) | **Incorrect** |
+| `const o = { m() {} }` | `m` as owner-less METHOD | **Incorrect** |
+| `abstract am(): void;` | nothing | Omission |
+| function overload signatures, class overload signatures | nothing (only the implementation) | Omission |
+| `declare module 'x' { ... }` | nothing | Omission |
+| callbacks, IIFEs (`forEach(() => { function cb() {} })`) | `cb`, owner None | Accurate under "nearest named captured declaration" (no name is lost); documented as "Anonymous callbacks omitted" |
+
+Rule that separates the cases: **harm occurs when a *named* container is not captured and its
+members are emitted as if top level.** Anonymous containers lose no name.
+Same family in Java: enum-constant-body methods are attributed to the enum (`A.E.f`) and the
+constant's name is lost. Python and Rust walk all scopes and are not affected.
+
+- *Violates an approved contract?* Not a literal acceptance criterion (the frozen TypeScript
+  fixture passes). It violates P5 (lexical ownership must survive) and P3 (the scope string
+  "Named classes, functions, methods..." over-claims). Treat as a correctness defect.
+- *Smallest correction, occurrence layer only (graph untouched):*
+  **A (needed to stop incorrect answers, a few lines):** in the TS/JS extractor, suppress an
+  occurrence that has a named, uncaptured container ancestor (`abstract_class_declaration`,
+  class expression, `internal_module`/namespace, object literal) and say so in the coverage
+  reason and scope ("members of abstract classes, class expressions, namespaces and object
+  literals are omitted; overload signatures are not captured"). Java: treat an enum-constant
+  body as a body marker (one condition in `_is_locally_nested`).
+  **B (optional coverage, about 20-30 lines plus a `.scm` line and tests):** capture
+  `abstract_class_declaration` (CLASS), `abstract_method_signature` (METHOD), class
+  `method_signature` and `function_signature` overloads (METHOD/FUNCTION) as occurrences,
+  using an occurrence-specific owner lookup that includes abstract classes. Occurrence names
+  would then be `Ab.concrete` while the graph path stays `concrete`; the divergence is the
+  point of the ADR-030 amendment (occurrences carry no graph authority) and must be documented.
+- *Effect on graph semantics:* none for A or B. **Do not** add abstract classes to the graph
+  classifier here: the canonical ID is `file#symbol_path` (ADR-031), so doing so changes the ID
+  of every abstract-class member.
+- *Issue / decision:* one Phase 6 follow-up issue under #472 for A (and B if the owner wants it).
+  The graph-level ownership defect (wrong `symbol_path` for abstract-class members) needs a
+  **separate** issue and an ADR-031 decision; not Phase 6.
+
+### 8.2 Python coverage semantics
+
+- *Contract:* the roadmap (WP1a) asks for "the reason for partial or unavailable results", and
+  spec 018 requirement 3 says parser recovery must not imply completeness. The current reason
+  ("Product equivalence unverified" on the AST path, "AST equivalence unverified" on the
+  tree-sitter path) is a release-gate note, not an extraction reason. **No test asserts the
+  string** (`git grep` finds it only in the two extractors), and the frontend fixture uses
+  different text.
+- *Mapping of the three dimensions:* **completeness** = `status` + `scope` + `reason`;
+  **fidelity** = per-occurrence `verified_span` (null means location unknown); **product
+  equivalence** = not part of the per-file contract; it belongs to the WP4 gate (the
+  [equivalence report](/DOCS/test_results/2026-12-03-python-inventory-equivalence.md) and #471/WP4).
+- *Smallest correction:* replace both literals with one shared, truthful reason, for example
+  "Static class and function statements only; definitions created at run time are not
+  represented", and keep `status = partial`. Do **not** introduce a verified-complete state:
+  P3 forbids completeness claims without an independent denominator. Optional and separate:
+  `verified_empty` is narrower than true emptiness (a module with only a docstring or imports
+  reads `partial` with zero declarations).
+- *Graph effect:* none. Nothing is deployed, so no stored coverage JSON needs migration.
+- *Issue / decision:* fold into the #472 follow-up; owner approves the wording; no ADR.
+
+### 8.3 Skipped files and unsupported files read as nonexistent
+
+**Verified** (reading `repo_graph_builder.py`, `source_navigation.py`; no database run):
+document nodes exist only for files whose suffix has an extractor *and* whose extraction
+succeeded (`_walk_repo` filters by `EXTRACTORS`; extraction exceptions are swallowed).
+Locate, read and declarations are all node-based. So three of the owner's states collapse into
+`404 FILE_NOT_FOUND` ("File not found in generation"): nonexistent, unsupported suffix
+(`.go`, `.vue`, `.kt`) and extraction failed (Java, TypeScript and Rust raise on any syntax
+error; Python tree-sitter recovers). The structural inventory is services and directories
+(ORIENT), not files. This is pre-existing for the whole navigation family, and the message
+says "in generation", i.e. not indexed, so no approved contract is violated; but the roadmap's
+WP3 criterion that "unsupported language" be distinguishable is not met for genuinely
+unsupported files.
+
+- *Smallest correction (no ingestion change):* state in the API documentation and error
+  `details` that 404 means "not indexed in this generation (absent, unsupported or failed
+  extraction)". Honest, and adds no new facts.
+- *Real distinction* needs ingestion to persist a per-generation record of skipped files with a
+  reason code. That is the file-level sibling of **#309** (skipped directories), must obey the
+  ADR-030 "no new per-artifact tables" rule, needs bounded size (counts by suffix plus a capped
+  list of failed paths) and an HTTP surface. **That is a lifecycle change plus an architectural
+  decision, not a contract tweak.** Creating nodes for failed files is rejected: it changes
+  graph semantics.
+- *Recommendation:* ship with the wording correction; open a separate issue (extend #309 or a
+  sibling) for the record; do not redesign ingestion for this release. Making Java/TypeScript/Rust
+  recover from syntax errors like Python is a separate, larger extractor change.
+
+### 8.4 Legacy versus unsupported, programmatically
+
+The `coverage` enum has three values (`partial`, `verified_empty`, `unavailable`). The reader
+returns `unavailable` for a source node without a profile (legacy/not inventoried) and for a
+non-source node (Markdown); only free-text `reason` differs; the orchestrator maps both to
+envelope `unknown`. Spec 018 requirement 3 (distinguishable) is met only in prose.
+- *Smallest correction:* add an optional nullable `reason_code` (for example
+  `legacy_generation`, `unsupported_input`) populated for `unavailable`. Additive, so it stays
+  safe after release and extends cleanly if 8.3's record later adds `extraction_failed` or
+  `unsupported_suffix`. A new `coverage` enum member would break exhaustive switches in the
+  generated TypeScript union; that is cheap only **before** the product API ships (it is still
+  0.5.0 and undeployed).
+- *Touches:* `shared/declaration_navigation.py`, the ingestion reader, the orchestrator
+  passthrough, the OpenAPI/`schema.d.ts`/fixtures (the frontend-contract CI drift check) and
+  tests. No graph effect. Lives on the #475 branch; needs the owner's decision on the field
+  shape. A test for the unsupported branch does not exist today.
+
+### 8.5 Oversized persisted occurrences
+
+**Measured** on the Foundry tree (`probe_sizes.py`): 3,710 occurrences, 232,431 JSON bytes
+(**62.6 B per occurrence**), longest qualified name **110 characters**, largest block
+**3,160 B** against the 1,048,576 B scan limit (about 330x headroom) and the 262,144 B
+response limit. Overflow needs an average name of about 8 KiB across a 64-entry block, or one
+name over 1 MiB: generated or adversarial source only.
+Today the file persists and any page touching that block returns 413 (`SCAN_LIMIT_EXCEEDED`
+or `RESPONSE_TOO_LARGE`) for that generation; pages that do not touch it still work, and the
+response-limit case can be avoided with a smaller `limit` while the scan-limit case cannot.
+Spec 018 requirement 5 ("bounded explicit outcome") **is satisfied** and tested.
+- *Smallest correction:* none for release; document the behaviour. Optional hardening: reject
+  at write time and store an explicit state (`unavailable`, reason code `size_limit`) rather
+  than a persistent 413. Needs the owner's size policy and the 8.4 `reason_code` decision.
+  Track as an issue; no graph effect.
+
+### 8.6 Reconciliation with WP1b / WP1a / WP3 acceptance criteria
+
+| Criterion (from the roadmap) | Status | Evidence or gap |
+| --- | --- | --- |
+| Normal ingestion and read paths on isolated PostgreSQL | Partial | Java lifecycle and five-language readback go through the real worker; most other lifecycle tests use the `publish()` helper |
+| Full, unchanged, changed ingest compared | Partial | Java test covers unchanged and changed; baseline comparison is #471 |
+| Shrink ten blocks to eight | Covered via helper | 640 to 512 occurrences leaves exactly 8 blocks; not through the worker |
+| Rename and delete files | Covered | Java worker lifecycle |
+| **Delete a repository** | **Gap** | No test; relies on `ON DELETE CASCADE` |
+| Identical paths in two repositories | Covered via helper | `repos` fixture with an independent repository |
+| Failure inside the graph transaction | Covered | owner-order `ValueError` rolls back (atomic persistence test) |
+| **Failure after the graph transaction, before readiness** | **Partial** | simulated by the `failed` status in `publish()`; no real-worker crash |
+| Race readers with competing ingests | Covered via helper | in-flight reader keeps the old generation; stale cursor 409/404 |
+| No cross-repo or orphan blocks | Partial | cross-repo covered; orphan after repo delete is the gap above |
+| Canonical IDs, UUIDs, edges, embedding reuse, citations vs a baseline | Partial | UUID stability and no re-embed asserted; graph identical in memory only; **no database-level baseline diff** |
+| Agree tolerances before measuring | Open | this section |
+| **Verified-empty survives persistence and API** | **Gap** | extractor unit test and a mocked orchestrator test only |
+| **Unsupported-language result** (WP3) | **Gap** | branch exists, no test; unsupported files 404 (8.3) |
+| 0/1/64/65 occurrences, duplicates, cross-block owners, missing range | Covered | persistence and Java tests |
+| Bounded first and late page, oversized entry, byte and time limits | Covered | 4 queries per page, one block on a late page, 413 cases |
+| **Integrated stack CI** | **Gap** | #475 and #476 never ran together |
+
+Proposed verification set (needs authorization): repo-delete orphan test; verified-empty
+end to end (DB, endpoint, orchestrator); unsupported-node test; a real-worker failure
+injection between graph persistence and readiness (and a competing ingest during it); a
+database-level baseline-versus-candidate graph and vector diff inside the benchmark; and a
+throwaway **integration branch/PR** merging #475 and #476 onto #473 (pushing it needs
+authorization) so CI runs on the combined head before any merge. Fixes to #473 or #475 force
+the sibling PR to be rebased and re-run; plan the order accordingly.
+
+### 8.7 Revised measurement protocol (not executed; runner changes need authorization)
+
+**Question:** the *declaration-specific* overhead (candidate minus baseline) of extraction and
+persistence under a mock embedder. It is **not** the cost of real production ingestion; do not
+quote it as such. If the owner wants the share of production time, add one calibration: either
+stage timings from the worker's progress stages, or one real-provider unchanged and edited run.
+
+1. **Corpora.** C1 Foundry at `3fcdb07` (Python-heavy: 3,647 of 3,710 occurrences). C2 a second
+   pinned multilingual corpus with real TypeScript, Java and Rust (the KB has no such corpus: the
+   pinned ones are Python plus Vue/TypeScript; the owner chooses, e.g. a composite of small pinned
+   subtrees, fixed by commit SHA and the runner's corpus digest; downloading sources needs the
+   owner's approval). C3 the frozen fixtures for correctness only. Add a **synthetic dense file**
+   (about 10,000 occurrences, as in the layout benchmark): Foundry's densest file has only 45, so it
+   cannot exercise a late page.
+2. **Isolation.** A dedicated Postgres **instance** (container or data directory, same major
+   version as the deployed stack, to be verified) on loopback with no other clients; one stage at
+   a time, never concurrent. A separate vector-service process per implementation on a non-default
+   loopback port, pointing at that instance, with `EMBEDDING_PROVIDER=mock`, `VECTOR_DIMENSION=1024`.
+   Checkouts exported outside the main checkout; raw output written to the main checkout's
+   `DOCS/test_results/_raw/` and indexed in `raw-index.json`.
+3. **Trials.** At least 5 alternating pairs per corpus (ABBA...); a fresh database per trial pair at
+   each implementation's migration head; baseline and candidate **one-file dry runs first**;
+   stages full, unchanged, then a fixed edit sequence, each in a **fresh process**; `CHECKPOINT`
+   before each stage; retain every raw trial; report medians and ranges.
+4. **Measures.**
+   - *Wall time:* the runner's `elapsed_seconds` around the worker call (extraction, graph
+     persistence, mock embedding, vector HTTP writes, readiness).
+   - *Peak RSS:* `ru_maxrss` of that stage's own fresh process, so it is **independent per trial
+     and per stage**. It includes harness and pytest imports (equal in both arms) and excludes the
+     vector service and PostgreSQL; sample those separately if they matter for the ceiling.
+   - *Storage:* declaration-specific storage = `pg_total_relation_size` (heap, indexes and TOAST)
+     of `ingestion_service.declaration_blocks` **plus** the candidate-minus-baseline difference in
+     `document_nodes` (the two new columns), and the all-tables difference as a cross-check; per
+     occurrence using the runner's `occurrences`; also dead tuples and size after 20 add/remove edits and
+     ordinary vacuum.
+   - *WAL:* **incremental** = candidate minus baseline for the same corpus and stage, from both
+     the LSN difference and `pg_stat_wal` (`wal_records`, `wal_fpi`, `wal_bytes`); total WAL is
+     reported separately. Full-page images dominate small tables, hence the `CHECKPOINT`, the noise
+     floor and the dedicated instance (`pg_stat_wal` is cluster-wide).
+   - *Bounded reads* (not in the runner): first, middle and late page on the densest real and the
+     synthetic file, query count and bytes from `Budget`, at least 200 warm reads for p95, and
+     `EXPLAIN (ANALYZE, BUFFERS)` of the block fetch **and** of the `ready_generation` DISTINCT query.
+   - *Equivalence:* database-level diff of canonical IDs, surviving document UUIDs, relationship
+     sets, vector counts and provenance; the unchanged stage embeds 0 artifacts in both arms.
+
+**Revised tolerances (PROPOSED, NOT AGREED).** Noise floors: 500 ms, 5 MiB, 64 KiB. The
+owner's correct point is that combining a percentage and an absolute cap with AND tightens as
+repositories grow (a 2 s cap is 0.33% of a ten-minute ingest), so each bound below is the
+**larger** of a relative and an absolute allowance. The same flaw affects the first draft's RSS
+and WAL rows, so those change too.
+
+| Measure | Tolerance | Justification |
+| --- | --- | --- |
+| Wall time per stage and corpus | delta <= max(10% of baseline median, 500 ms) | Owner's form; one extraction pass; mock embedder overstates the relative cost |
+| Peak worker RSS | delta <= max(5%, 50 MiB), and <= 2 KiB per occurrence | Relative plus floor for small runs, plus a guard that scales with occurrence count; #160 |
+| Occurrence storage | <= 150 B per live occurrence (declaration_blocks total plus `document_nodes` delta), and <= 5% of repository relation growth | Real JSON payload is 62.6 B (not the synthetic 40.8 B), so about 2.4x |
+| Storage after 20 edits and vacuum | <= 1.5x a fresh load | Accepted by the owner |
+| Incremental WAL per full, unchanged or edited ingest | delta <= max(5% of baseline WAL, 64 KiB), and <= 200 B per occurrence for corpora of at least 1,000 occurrences | Whole-repo block rewrite on every ingest; FPI noise dominates tiny corpora |
+| Database read work | <= 4 queries, <= 2 blocks, <= 1 MiB scanned | Hard limits for the tested path; owner accepted |
+| Warm page p95 | <= 50 ms (provisional) | Owner accepted provisionally |
+| Late page | <= max(2x first page, first page + 2 ms) | Owner accepted with a noise allowance |
+| Graph, UUID, edge and embedding equivalence | identical | Mandatory |
+
+A failed tolerance is an owner decision, not an automatic block. Record agreed figures in #471
+**before** any measured run.
+
+### 8.8 Classification summary and decisions the owner still owes
+
+Owner's proposed dispositions are accepted as the working basis except where noted.
+
+| Finding | Recommended disposition |
+| --- | --- |
+| TS incorrect ownership | **Release blocker**: correction A (omit uncaptured named-container members, honest scope). B optional |
+| TS overloads / abstract members omitted | Not a blocker once the scope text is honest; capture is optional (B) |
+| Python coverage reason | **Release blocker**, two-line wording fix, no new states |
+| Skipped files read as nonexistent | **Not a blocker** with the wording correction; real record is a separate lifecycle issue (with #309) |
+| `unavailable` ambiguity | **Narrow fix before the API ships**: `reason_code` |
+| Oversized entries | Not a blocker; document; optional write-side hardening |
+| Failed re-ingest hides inventory | Inherited (#286); matches the existing generation contract (404 `GENERATION_UNAVAILABLE`) |
+| Verification gaps in 8.6 | **Mandatory**, per WP1b |
+| Block rewrite on every ingest | Measure first (#471) |
+| Integrated stack | **Mandatory** before release |
+| Rust macros, namespaces, anonymous | Document; defer |
+
+Decisions needed: (1) TypeScript A only, or A plus B; (2) Python reason wording; (3) skipped
+files: wording-only now plus a separate issue, or a bigger change; (4) `reason_code` versus a new
+status value and its codes; (5) second corpus choice and permission to fetch it; (6) permission to
+extend the runner (stage timings, `pg_stat_wal`, DB-level graph diff) and to push an integration
+branch.
+
+## 9. Owner decisions (2026-12-03) and implementation tracking
+
+The owner answered the six decisions in 8.8. Implementation is authorised; the representative
+Linux benchmark is not (results are reviewed first).
+
+| # | Decision | Where it lands |
+| --- | --- | --- |
+| 1 | TypeScript **A + B**: omit uncaptured named-container members, and capture abstract classes, abstract methods and overload signatures as occurrence-only entries. Preserve graph semantics and canonical identities. | #477 (new), on the #473 branch |
+| 2 | Python stays `partial`. Reason text: "Completeness within the declared extraction scope has not been independently established." Keep specific parser-recovery reasons. Product equivalence stays a WP4 concern. | #472 (#473 branch) |
+| 3 | Skipped files: wording correction now (404 means "not indexed in this generation"). The per-generation file-coverage record is tracked separately, related to #309. | wording in #474 (#475 branch); record in #478 (new) |
+| 4 | Add a nullable `reason_code`. Prefer `inventory_not_available` over `legacy_generation` unless a legacy generation can be positively established. | #474 (#475 branch) |
+| 5 | Second corpus: a pinned composite of representative TypeScript, Java and Rust repositories, with revisions, licences and selection rationale recorded. Claude selects and fetches. | #471 |
+| 6 | Runner extension, the outstanding acceptance tests, and an integration branch (push allowed). | #471 (#476 branch) |
+
+Tolerances: section 8.7 stands with three adjustments. (a) 2 KiB per occurrence of peak memory
+is a **diagnostic** metric, not a hard limit. (b) Normalised storage and WAL figures must be read
+with PostgreSQL allocation overhead (page and TOAST granularity, full-page images after a
+checkpoint) accounted for. (c) UUID stability is judged **within incremental ingestion** (same
+database, unchanged files keep their UUIDs); UUID **equality across independently created
+databases** is a separate check and must not be assumed.
