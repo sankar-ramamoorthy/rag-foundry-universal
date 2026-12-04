@@ -843,3 +843,11 @@ endpoint is justified only if they cannot be met additively:
 
 Neither is started. Both would need an issue with a roadmap phase, and the first a product API version
 bump and regenerated contract artifacts. Linux operational acceptance remains the priority.
+
+**Owner decisions (2026-12-04).** (1) The cleanup dependency seam, with its four affected test helpers,
+is filed as #483. (2) Service URL configuration drift is filed as #484. Both sit in Phase 6 track O of
+the roadmap; neither is to be implemented now. (3) The product declaration API is accepted as the
+supported interface for external agents:
+[ADR-059](/DOCS/adr/ADR-059-product-api-is-the-supported-interface-for-external-agents.md). The decision
+was communicated to the LAB through the communication folder as information. The Linux pre-flight
+proceeds on candidate `79e27ade5a80012d9bf81956b2cf7e7908311972`.
