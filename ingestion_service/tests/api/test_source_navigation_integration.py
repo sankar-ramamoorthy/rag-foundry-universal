@@ -124,8 +124,19 @@ def test_declaration_pages_and_generation_fence(repos, client):
     with pytest.raises(source.NavigationError) as exc:
         read_declarations(repo, gen, "Other.java", cursor=first["next_cursor"])
     assert exc.value.status == 400
-    new_gen = publish(repo, files)
-    assert read_declarations(repo, new_gen, path)["coverage"] == "unavailable"
+    new_gen = publish(repo, files + [("README.md", "# notes\n", "markdown")])
+    unavailable = read_declarations(repo, new_gen, path)
+    assert unavailable["coverage"] == "unavailable"
+    assert unavailable["reason_code"] == "inventory_not_available"
+    assert "legacy" not in unavailable["reason"].lower()
+    unsupported = read_declarations(repo, new_gen, "README.md")
+    assert unsupported["coverage"] == "unavailable"
+    assert unsupported["reason_code"] == "unsupported_language"
+    assert page["reason_code"] is None
+    with pytest.raises(source.NavigationError) as missing:
+        read_declarations(repo, new_gen, "Missing.java")
+    assert missing.value.status == 404
+    assert "not indexed in this generation" in missing.value.body["message"]
     with pytest.raises(source.NavigationError) as exc:
         read_declarations(repo, gen, path, cursor=first["next_cursor"])
     assert exc.value.status == 409

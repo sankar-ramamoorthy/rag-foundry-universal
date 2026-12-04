@@ -510,6 +510,11 @@ export interface components {
             path: string;
             /** Reason */
             reason: string;
+            /**
+             * Reason Code
+             * @description Machine-readable reason when coverage is unavailable: 'inventory_not_available' (a source file has no recorded inventory in this generation; the cause is not established, and it is not asserted to be a legacy generation) or 'unsupported_language' (no inventory is produced for this file type). Null otherwise. Treat unknown codes as opaque.
+             */
+            reason_code?: string | null;
             /** Repo Id */
             repo_id: string;
             /** Scope */

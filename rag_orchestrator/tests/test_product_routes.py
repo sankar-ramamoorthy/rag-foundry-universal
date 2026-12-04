@@ -61,6 +61,37 @@ def test_declaration_final_page_keeps_producer_coverage(monkeypatch, status, exp
     assert response.json()["envelope"]["coverage"] == expected
 
 
+@pytest.mark.parametrize(("sent", "expected"), [
+    ("inventory_not_available", "inventory_not_available"),
+    ("unsupported_language", "unsupported_language"),
+    (None, None),
+    ("absent", None),
+])
+def test_declaration_reason_code_is_nullable_and_passed_through(
+    monkeypatch, sent, expected,
+):
+    body = {
+        "repo_id": REPO, "generation_id": GEN, "commit_sha": SHA, "path": "a.rs",
+        "coverage": "unavailable", "scope": None, "reason": "fixture",
+        "occurrences": [], "next_cursor": None,
+    }
+    if sent != "absent":
+        body["reason_code"] = sent
+
+    async def page(repo, suffix, params):
+        return httpx.Response(200, json=body)
+
+    monkeypatch.setattr(product_routes.source_routes, "_ingestion_get", page)
+    response = TestClient(app).get(
+        f"/v1/product/repos/{REPO}/declarations",
+        params={"generation_id": GEN, "path": "a.rs"},
+    )
+    assert response.status_code == 200
+    assert response.json()["reason_code"] == expected
+    assert response.json()["coverage"] == "unavailable"
+    assert response.json()["envelope"]["coverage"] == "unknown"
+
+
 @pytest.mark.parametrize(("status", "upstream", "product", "details"), [
     (409, "GENERATION_MISMATCH", "stale", {"generation_id": OTHER}),
     (413, "SCAN_LIMIT_EXCEEDED", "resource_limit", {"max_scan_bytes": 1048576}),
