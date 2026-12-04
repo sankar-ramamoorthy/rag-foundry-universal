@@ -40,7 +40,8 @@ SUFFIXES = (".py", ".ts", ".java", ".rs")
 SNIPPETS = {
     ".py": "\n\ndef acceptance_edit_%(n)d():\n    return %(n)d\n",
     ".ts": "\nexport function acceptanceEdit%(n)d(): number {\n  return %(n)d;\n}\n",
-    ".java": "\nclass AcceptanceEdit%(n)d {\n    int value() { return %(n)d; }\n}\n",
+    # An empty class is one occurrence; a class with a method is two (#471).
+    ".java": "\nclass AcceptanceEdit%(n)d {\n}\n",
     ".rs": "\npub fn acceptance_edit_%(n)d() -> u32 {\n    %(n)d\n}\n",
 }
 
@@ -181,6 +182,8 @@ class Executor:
             "PYTHON_DOTENV_DISABLED": "1",
             "EMBEDDING_PROVIDER": "mock",
             "VECTOR_DIMENSION": "1024",
+            # The stage's stale-vector cleanup reads this setting, not --vector-url.
+            "VECTOR_STORE_SERVICE_URL": f"http://127.0.0.1:{port}",
         }
         out = self.run(argv, env=env, capture=True)
         if not self.execute:

@@ -136,3 +136,25 @@ def test_driver_and_comparison_agree_on_the_trial_maximum():
     from scripts import occurrence_cost_lib as lib
 
     assert driver.MAX_TRIALS == lib.MAX_TRIALS
+
+
+def test_stage_pins_the_vector_setting_to_the_arms_own_service(tmp_path):
+    """The stale-vector cleanup reads the setting, not --vector-url (#471)."""
+    import argparse
+
+    seen = []
+    args = argparse.Namespace(
+        execute=False, python="python", results=tmp_path,
+        checkouts={"baseline": tmp_path / "b", "candidate": tmp_path / "n"},
+    )  # fmt: skip
+    ex = driver.Executor(args)
+    ex.run = lambda argv, env=None, **kw: seen.append((argv, env)) or ""
+    for role, port in (("baseline", "8121"), ("candidate", "8122")):
+        ex.stage(role, "postgresql://u:p@127.0.0.1/d_test", port, tmp_path, "full", "s")
+    assert [e["VECTOR_STORE_SERVICE_URL"] for _, e in seen] == [
+        "http://127.0.0.1:8121",
+        "http://127.0.0.1:8122",
+    ]
+    for argv, env in seen:
+        flag = argv[argv.index("--vector-url") + 1]
+        assert flag == env["VECTOR_STORE_SERVICE_URL"]

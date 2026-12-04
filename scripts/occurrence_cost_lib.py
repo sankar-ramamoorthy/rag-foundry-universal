@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 from statistics import median
+from urllib.parse import urlparse
 
 KIB = 1024
 MIB = 1024 * 1024
@@ -45,6 +46,22 @@ BENCHMARK_DATABASE = re.compile(r"occurrence_(baseline|candidate)(_[a-z0-9]+)*_t
 def is_benchmark_database(name):
     """The runner may only write to a database created for this benchmark."""
     return bool(name) and BENCHMARK_DATABASE.fullmatch(name) is not None
+
+
+def require_isolated_vector_store(configured, expected):
+    """Fail closed unless every vector-store call stays on the benchmark service.
+
+    The post-completion stale-vector cleanup reads `VECTOR_STORE_SERVICE_URL`
+    from settings instead of the injected pipeline's store, so it must be
+    pointed at the same loopback service or it reaches the default host.
+    """
+    if str(configured).rstrip("/") != str(expected).rstrip("/"):
+        raise ValueError(
+            f"Vector store setting {configured!r} is not the benchmark service "
+            f"{expected!r}"
+        )
+    if urlparse(str(configured)).hostname not in ("localhost", "127.0.0.1", "::1"):
+        raise ValueError("The benchmark vector service must be on loopback")
 
 
 def corpus_digest(corpus):

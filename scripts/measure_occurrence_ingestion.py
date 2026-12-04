@@ -25,6 +25,7 @@ from occurrence_cost_lib import (
     document_id_survival,
     is_benchmark_database,
     identity_summary,
+    require_isolated_vector_store,
     wal_stat_delta,
 )
 
@@ -302,7 +303,16 @@ def worker_stage(args):
         lsn = session.execute(text("SELECT pg_current_wal_insert_lsn()")).scalar_one()
     embedder, embedded = _counting_embedder()
     rss_before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
+    from src.api.v1 import codebase_ingest as ingest_api
+
     with pytest.MonkeyPatch.context() as patch:
+        # The injected pipeline covers embedding writes only; the stale-vector
+        # cleanup builds its own store from settings (codebase_ingest.py, #166).
+        settings = ingest_api.get_settings()
+        patch.setattr(settings, "VECTOR_STORE_SERVICE_URL", args.vector_url)
+        require_isolated_vector_store(
+            settings.VECTOR_STORE_SERVICE_URL, args.vector_url
+        )
         phases = stage_timers(patch)
         started = time.perf_counter()
         _run_ingestion(

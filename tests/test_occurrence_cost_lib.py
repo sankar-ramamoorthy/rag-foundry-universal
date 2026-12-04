@@ -307,3 +307,26 @@ def test_churn_is_judged_on_the_blocks_table_alone_with_its_bytes_reported():
     assert row["verdict"] == "pass" and row["fresh_bytes"] == 8 * MIB
     assert lib.churn_verdict(8 * MIB, 13 * MIB)["verdict"] == "fail"
     assert "pages" in lib.churn_verdict(100_000, 120_000)["note"]
+
+
+@pytest.mark.parametrize(
+    "configured,expected,ok",
+    [
+        ("http://127.0.0.1:8121", "http://127.0.0.1:8121", True),
+        ("http://127.0.0.1:8121/", "http://127.0.0.1:8121", True),
+        ("http://localhost:8121", "http://localhost:8121", True),
+        ("http://[::1]:8121", "http://[::1]:8121", True),
+        # The default the ingestion settings fall back to: the leak (#471).
+        ("http://vector_store_service:8002", "http://127.0.0.1:8121", False),
+        ("http://127.0.0.1:8002", "http://127.0.0.1:8121", False),
+        ("http://vector.example.com:8121", "http://vector.example.com:8121", False),
+    ],
+)
+def test_vector_store_setting_must_be_the_benchmark_loopback_service(
+    configured, expected, ok
+):
+    if ok:
+        lib.require_isolated_vector_store(configured, expected)
+    else:
+        with pytest.raises(ValueError):
+            lib.require_isolated_vector_store(configured, expected)
