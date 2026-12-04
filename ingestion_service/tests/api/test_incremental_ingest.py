@@ -946,3 +946,92 @@ def test_declarations_are_fenced_when_the_worker_fails_after_the_graph_commit(
             )
         ).scalar_one()
     assert orphans == 0
+
+
+def test_competing_ingest_and_delete_are_refused_while_a_failing_attempt_owns_the_repo(
+    monkeypatch, vector_http_url, repo_id, tmp_path,
+):
+    """#471: while an attempt holds ownership and fails after its graph commit,
+    a competing ingest and a competing delete are refused without side effects,
+    declarations stay fenced, and a recovery run is admitted once the failed
+    attempt has released ownership."""
+    from src.core.declaration_navigation import read_declarations
+    from src.core.ingestion_ownership import (
+        AdmissionBusy, RepositoryBusy, reserve_ingestion, reserve_repo_mutation,
+    )
+    from src.core.source_navigation import NavigationError
+
+    (tmp_path / "Sample.java").write_text("class Sample {\n void a() {}\n}\n")
+    (tmp_path / "keep.py").write_text("def keep(): pass\n")
+    id1 = uuid.uuid4()
+    _run_ingestion(monkeypatch, vector_http_url, tmp_path, repo_id, id1)
+    assert _request_row(id1).status == "completed"
+
+    (tmp_path / "Sample.java").write_text(
+        "class Sample {\n void a() {}\n void b() {}\n}\n"
+    )
+    engine = get_engine()
+    Session = get_sessionmaker()
+
+    def state():
+        with Session() as s:
+            return s.execute(
+                text(
+                    "SELECT "
+                    "(SELECT count(*) FROM ingestion_service.ingestion_requests "
+                    " WHERE repo_id = :r), "
+                    "(SELECT count(*) FROM ingestion_service.document_nodes "
+                    " WHERE repo_id = :r), "
+                    "(SELECT count(*) FROM ingestion_service.declaration_blocks b "
+                    " JOIN ingestion_service.document_nodes d USING (document_id) "
+                    " WHERE d.repo_id = :r)"
+                ),
+                {"r": repo_id},
+            ).one()
+
+    id2 = uuid.uuid4()
+    owner = reserve_ingestion(engine, id2, repo_id=repo_id)  # as the HTTP path does
+    seen = {}
+
+    def competitors_then_fail(self, *args, **kwargs):
+        before = state()
+        outcomes = {}
+        for label, attempt in (
+            ("ingest", lambda: reserve_ingestion(
+                engine, uuid.uuid4(), repo_id=repo_id)),
+            ("delete", lambda: reserve_repo_mutation(engine, repo_id)),
+        ):
+            try:
+                attempt().close()
+                outcomes[label] = "admitted"
+            except (AdmissionBusy, RepositoryBusy) as exc:
+                outcomes[label] = type(exc).__name__
+        seen["outcomes"] = outcomes
+        seen["unchanged"] = state() == before
+        raise requests.Timeout("injected failure after the graph commit")
+
+    original = HttpVectorStore._post_retag
+    monkeypatch.setattr(HttpVectorStore, "_post_retag", competitors_then_fail)
+    try:
+        _run_ingestion(monkeypatch, vector_http_url, tmp_path, repo_id, id2)
+    finally:
+        owner.close()
+
+    assert _request_row(id2).status == "failed"
+    assert seen["outcomes"] == {"ingest": "AdmissionBusy", "delete": "RepositoryBusy"}
+    assert seen["unchanged"], "a refused competitor must leave no rows behind"
+    for generation in (id1, id2):
+        with pytest.raises(NavigationError) as exc:
+            read_declarations(repo_id, str(generation), "Sample.java")
+        assert exc.value.body["error_code"] == "GENERATION_UNAVAILABLE"
+
+    # Ownership is released with the failed attempt: recovery is admitted.
+    monkeypatch.setattr(HttpVectorStore, "_post_retag", original)
+    id3 = uuid.uuid4()
+    with reserve_ingestion(engine, id3, repo_id=repo_id):
+        _run_ingestion(monkeypatch, vector_http_url, tmp_path, repo_id, id3)
+    assert _request_row(id3).status == "completed"
+    page = read_declarations(repo_id, str(id3), "Sample.java")
+    assert [o["qualified_name"] for o in page["occurrences"]] == [
+        "Sample", "Sample.a", "Sample.b",
+    ]
