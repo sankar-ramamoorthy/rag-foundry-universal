@@ -617,3 +617,73 @@ with PostgreSQL allocation overhead (page and TOAST granularity, full-page image
 checkpoint) accounted for. (c) UUID stability is judged **within incremental ingestion** (same
 database, unchanged files keep their UUIDs); UUID **equality across independently created
 databases** is a separate check and must not be assumed.
+
+## 10. Implementation results (2026-12-03/04)
+
+Done after the owner's decisions in section 9. Nothing is merged or deployed; the representative
+benchmark has not been run. All commits are local except the integration branch.
+
+**Issues filed:** #477 (TypeScript/Java ownership and abstract/overload capture, under #472) and
+#478 (per-generation record of skipped and unsupported files, related to #309).
+
+**Where each change sits**
+
+| Change | Commit | Belongs on |
+| --- | --- | --- |
+| TypeScript A+B, Java enum-constant bodies, Python reason (#477, #472) | `474e302` | #473 branch `019-multilingual-declaration-extraction` |
+| `reason_code`, 404 wording, OpenAPI, fixtures (#474) | `86c4cb4` (+ merge of 019) | #475 branch `020-file-declaration-navigation` |
+| Runner extension, reads measurement, comparison tool, C2 corpus, acceptance tests, acceptance doc (#471) | `integration/phase6-occurrences` | #476 branch `diagnostic/471-occurrence-costs` (the three new DB tests also relate to #470/#471) |
+
+None of the three PR branches has been pushed. Only `integration/phase6-occurrences` (draft PR #479,
+not for merge) is on GitHub. Its CI is green on every required job, which is the first run of the
+combined stack, including the extended runner and reads smoke on a one-file corpus.
+
+**Decisions as implemented**
+- TypeScript: members of class expressions, namespaces, `declare module`, enums and named object
+  literals are omitted (an object literal passed as an argument is not a named container). Abstract
+  classes, abstract methods, and function and method overload signatures are occurrence-only entries.
+  Graph classifier untouched. Consequence: occurrence names for members of an abstract class
+  (`Ab.concrete`) now differ from their graph symbol path (`concrete`), because the graph has no node
+  for abstract classes; that graph defect stays a separate ADR-031 question.
+- Java: members of enum-constant bodies are omitted from occurrences; the graph still groups them.
+- Python: one shared reason, `COMPLETENESS_NOT_ESTABLISHED`; `Parser recovered from errors` kept.
+- `reason_code`: optional nullable string on the declaration page (default null so an orchestrator
+  reading an older ingestion response still validates). Codes: `inventory_not_available`,
+  `unsupported_language`. No `legacy_generation`, because a legacy generation cannot be positively
+  established. The set is open; clients treat unknown codes as opaque. API version stays 0.5.0
+  (unreleased since 0.4.0).
+- 404 wording: "File is not indexed in this generation (not present, unsupported file type, or not
+  extractable)", shared by the read and declaration endpoints.
+
+**Graph invariance on real code (evidence, not only unit fixtures).**
+`DOCS/test_results/data/phase6-review-2026-12-03/graph_equiv.py` digests symbols, imports and calls per
+file (order-insensitive, because calls that start at the same byte come out in a nondeterministic
+order in the existing extractor). Over the 1,042 TypeScript, Java and Rust files of the C2 corpus, at
+`bfbe991` against `474e302`: **0 files differ** (two runs of the old code also differ in 0 files).
+Occurrences changed in 34 files: 11,398 to 11,340 (net -58, -0.5%): TypeScript -31, Java -27. The
+largest drops are namespace members (`standard-schema.ts` -13, `util.ts` -10) and Java enum-constant
+bodies (`FieldNamingPolicy.java` -7); `types.ts` +26 is overload and abstract capture. Open question
+for the owner: namespaces such as `StandardSchemaV1` hold many real interfaces; capturing a namespace
+as an occurrence container (a new kind) would restore them, but that is beyond A+B.
+
+**Acceptance tests added (WP1b gaps)**: repository deletion leaves no orphan block and spares a sibling
+repository; verified-empty survives the database and the HTTP API and differs from unavailable;
+unsupported-type and missing-file outcomes; the real worker failing after the graph commit leaves both
+generations unservable (`GENERATION_UNAVAILABLE`) and a recovery run serves the current inventory with
+no orphan blocks. Still open from 8.6: a competing ingest during that failure, and the database-level
+baseline-versus-candidate diff, which now exists as the runner's `identity` digests but has not been
+run on two real implementations.
+
+**Tooling for the benchmark** (all in `scripts/`; unit-tested pieces in `tests/`):
+`measure_occurrence_ingestion.py` (CHECKPOINT, phase timings, `pg_stat_wal` with full-page images,
+live payload and allocation breakdown, dead tuples, identity digests, UUID survival via
+`--identity-state`, `--vacuum`, cluster facts); `measure_occurrence_reads.py` (first, middle and last
+page, warm p95, EXPLAIN ANALYZE BUFFERS); `build_occurrence_corpus.py` (C1 Foundry, C2, dense);
+`compare_occurrence_runs.py` and `occurrence_cost_lib.py` (the agreed tolerances as code);
+`DOCS/evaluations/declaration-survival/corpus-c2.json`. The C2 composite is zod, gson and tracing
+(MIT, Apache-2.0, MIT), pinned by commit, 1,046 source files; its export digest was observed on
+Windows with `core.autocrlf=false` and the Linux host must reproduce it.
+
+**Not done:** a multi-trial driver that creates databases and vector services (the runbook in the
+acceptance document describes the sequence; the Linux side runs it); the churn edit sequence beyond
+the runner's `--vacuum` flag; the competing-ingest test; any representative run.
