@@ -5,6 +5,10 @@ import json
 
 from sqlalchemy import select, text
 
+from shared.declaration_navigation import (
+    INVENTORY_NOT_AVAILABLE,
+    UNSUPPORTED_LANGUAGE,
+)
 from shared.models.document_node import DocumentNode
 from src.core import source_navigation as source
 
@@ -56,18 +60,23 @@ def read_declarations(repo, generation, path, limit=50, cursor=None, *, budget=N
             ),
         ).one_or_none()
         if file is None:
-            raise source.NavigationError(404, "FILE_NOT_FOUND", "File unavailable")
+            raise source.NavigationError(
+                404, "FILE_NOT_FOUND", source.FILE_NOT_INDEXED
+            )
         count = file.occurrence_count
         profile = file.occurrence_coverage
         if profile is None and count is not None:
             raise source.NavigationError(503, "INCONSISTENT_SOURCE",
                                          "Declaration coverage is missing")
+        reason_code = None
         if profile is None:
-            profile = {"status": "unavailable", "scope": None, "reason": (
-                "Inventory unavailable for this generation"
-                if file.doc_type in source.SOURCE_TYPES
-                else "Unsupported language"
-            )}
+            if file.doc_type in source.SOURCE_TYPES:
+                reason_code = INVENTORY_NOT_AVAILABLE
+                reason = "No declaration inventory is recorded for this file"
+            else:
+                reason_code = UNSUPPORTED_LANGUAGE
+                reason = "Declaration inventories are not produced for this file type"
+            profile = {"status": "unavailable", "scope": None, "reason": reason}
         if start and (count is None or start >= count):
             source.invalid("Declaration cursor exceeds file inventory")
         stop = min(start + limit, count or 0)
@@ -88,6 +97,7 @@ def read_declarations(repo, generation, path, limit=50, cursor=None, *, budget=N
             "coverage": profile["status"],
             "scope": profile["scope"],
             "reason": profile["reason"],
+            "reason_code": reason_code,
             "occurrences": entries,
             "next_cursor": token,
         }

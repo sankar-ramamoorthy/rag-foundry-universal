@@ -98,7 +98,7 @@ def publish(repo, files, status="completed", ranges=None, occurrences=None):
     return str(gen)
 
 
-def test_declaration_pages_and_generation_fence(repos):
+def test_declaration_pages_and_generation_fence(repos, client):
     repo, _ = repos
     path = "Sample.java"
     methods = [f"  void f{i}() {{}}" for i in range(66)]
@@ -109,7 +109,12 @@ def test_declaration_pages_and_generation_fence(repos):
         repo, files, occurrences={path: extracted.occurrences},
         ranges={path: {"occurrence_coverage": asdict(extracted.occurrence_coverage)}},
     )
-    first = read_declarations(repo, gen, path, limit=63)
+    response = client.get(
+        f"/v1/repos/{repo}/source/declarations",
+        params={"generation_id": gen, "path": path, "limit": 63},
+    )
+    assert response.status_code == 200
+    first = response.json()
     assert len(first["occurrences"]) == 63
     page = read_declarations(repo, gen, path, cursor=first["next_cursor"])
     assert [o["ordinal"] for o in page["occurrences"]] == [63, 64, 65, 66]
@@ -119,8 +124,19 @@ def test_declaration_pages_and_generation_fence(repos):
     with pytest.raises(source.NavigationError) as exc:
         read_declarations(repo, gen, "Other.java", cursor=first["next_cursor"])
     assert exc.value.status == 400
-    new_gen = publish(repo, files)
-    assert read_declarations(repo, new_gen, path)["coverage"] == "unavailable"
+    new_gen = publish(repo, files + [("README.md", "# notes\n", "markdown")])
+    unavailable = read_declarations(repo, new_gen, path)
+    assert unavailable["coverage"] == "unavailable"
+    assert unavailable["reason_code"] == "inventory_not_available"
+    assert "legacy" not in unavailable["reason"].lower()
+    unsupported = read_declarations(repo, new_gen, "README.md")
+    assert unsupported["coverage"] == "unavailable"
+    assert unsupported["reason_code"] == "unsupported_language"
+    assert page["reason_code"] is None
+    with pytest.raises(source.NavigationError) as missing:
+        read_declarations(repo, new_gen, "Missing.java")
+    assert missing.value.status == 404
+    assert "not indexed in this generation" in missing.value.body["message"]
     with pytest.raises(source.NavigationError) as exc:
         read_declarations(repo, gen, path, cursor=first["next_cursor"])
     assert exc.value.status == 409

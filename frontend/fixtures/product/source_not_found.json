@@ -3,10 +3,10 @@
     "error": {
       "code": "not_found",
       "details": {},
-      "message": "File not found in generation"
+      "message": "File is not indexed in this generation (not present, unsupported file type, or not extractable)"
     }
   },
-  "description": "Path not in this generation.",
+  "description": "Path has no indexed document in this generation.",
   "request": {
     "method": "GET",
     "path": "/v1/product/repos/{repo_id}/source"
