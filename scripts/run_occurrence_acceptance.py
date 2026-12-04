@@ -32,6 +32,7 @@ from urllib.parse import urlparse, urlunparse
 from urllib.request import urlopen
 from uuid import uuid4
 
+MAX_TRIALS = 10  # keep equal to occurrence_cost_lib.MAX_TRIALS
 ROLES = ("baseline", "candidate")
 STAGES = ("full", "unchanged", "edited")
 LOOPBACK = ("localhost", "127.0.0.1", "::1")
@@ -261,7 +262,8 @@ def churn_sequence(ex, corpus, source, port):
         target = ex.args.targets[corpus]
         original = (corpus_dir / target).read_bytes() if ex.execute else b""
         state = (work / "ids.json") if work else Path("<identity state>")
-        ex.stage("candidate", url, port, corpus_dir, "full", state)
+        fresh = ex.stage("candidate", url, port, corpus_dir, "full", state)
+        ex.save(fresh, corpus, "candidate", "churn-00-full.json")
         for n in range(1, n_edits + 1):
             ex.say(f"churn edit {n}/{n_edits}: {'add' if n % 2 else 'restore'}")
             if ex.execute:
@@ -303,7 +305,14 @@ def parse_args(argv=None):
     )  # fmt: skip
     parser.add_argument("--admin-url", required=True)
     parser.add_argument("--results", required=True, type=Path)
-    parser.add_argument("--trials", type=int, default=5)
+    parser.add_argument("--trials", type=int, default=5, help="trials to run now")
+    parser.add_argument(
+        "--first-trial",
+        type=int,
+        default=1,
+        help="number of the first trial; use 6 to repeat inconclusive measures "
+        "(churn and reads are taken only when this is 1)",
+    )
     parser.add_argument("--churn-edits", type=int, default=20)
     parser.add_argument("--base-port", type=int, default=18100)
     parser.add_argument("--python", default=sys.executable)
@@ -311,8 +320,14 @@ def parse_args(argv=None):
     args = parser.parse_args(argv)
     if urlparse(args.admin_url).hostname not in LOOPBACK:
         parser.error("Use a dedicated loopback PostgreSQL instance")
-    if args.trials < 1 or args.trials > 99 or args.churn_edits < 2:
-        parser.error("--trials must be 1-99 and --churn-edits at least 2")
+    last = args.first_trial + args.trials - 1
+    if args.trials < 1 or args.first_trial < 1 or args.churn_edits < 2:
+        parser.error("--trials and --first-trial must be at least 1, --churn-edits 2")
+    if last > MAX_TRIALS:
+        parser.error(
+            f"trials may not go beyond trial {MAX_TRIALS} (the bounded maximum)"
+        )
+    args.last_trial = last
     args.corpora = {}
     for item in args.corpus:
         name, _, directory = item.partition("=")
@@ -335,7 +350,8 @@ def main(argv=None):
     manifest = {
         "baseline_revision": revision(args.baseline),
         "candidate_revision": revision(args.candidate),
-        "trials": args.trials,
+        "first_trial": args.first_trial,
+        "last_trial": args.last_trial,
         "churn_edits": args.churn_edits,
         "edit_targets": {n: str(t) for n, t in args.targets.items()},
         "corpora": {n: str(d) for n, d in args.corpora.items()},
@@ -343,19 +359,30 @@ def main(argv=None):
     ex.say("manifest " + json.dumps(manifest, sort_keys=True))
     if args.execute:
         args.results.mkdir(parents=True, exist_ok=True)
+        for earlier in sorted(args.results.glob("run-manifest-*.json")):
+            before = json.loads(earlier.read_text())
+            same = all(
+                before.get(k) == manifest[k]
+                for k in ("baseline_revision", "candidate_revision", "edit_targets")
+            )
+            if not same:
+                raise SystemExit(
+                    f"{earlier.name} used different revisions or edit targets; "
+                    "trials from different builds must not be mixed"
+                )
         manifest["postgres"] = ex.psql("SELECT version()")
-        (args.results / "run-manifest.json").write_text(
-            json.dumps(manifest, sort_keys=True, indent=1)
-        )
+        name = f"run-manifest-{args.first_trial:02d}-{args.last_trial:02d}.json"
+        (args.results / name).write_text(json.dumps(manifest, sort_keys=True, indent=1))
     port = args.base_port
     for corpus, source in args.corpora.items():
-        for trial in range(1, args.trials + 1):
+        for trial in range(args.first_trial, args.last_trial + 1):
             for role in trial_order(trial):
                 stage_sequence(
                     ex, role, corpus, source, trial, port,
                     reads=(trial == 1),
                 )  # fmt: skip
-        churn_sequence(ex, corpus, source, port)
+        if args.first_trial == 1:
+            churn_sequence(ex, corpus, source, port)
     compare = Path(__file__).with_name("compare_occurrence_runs.py")
     ex.say(f"next: {args.python} {compare} {args.results} --json verdicts.json")
     return 0

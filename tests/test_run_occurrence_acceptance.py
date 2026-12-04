@@ -109,3 +109,30 @@ def test_every_planned_database_name_passes_the_runner_guard(tmp_path, capsys):
     names = re.findall(r'CREATE DATABASE "([^"]+)"', capsys.readouterr().out)
     assert len(names) == 5 and len(set(names)) == 5
     assert all(len(n) <= 63 and lib.is_benchmark_database(n) for n in names)
+
+
+def test_repeating_trials_continues_numbering_and_skips_reads_and_churn(
+    tmp_path, capsys
+):
+    driver.main(_args(tmp_path, "--first-trial", "6", "--trials", "5"))
+    out = capsys.readouterr().out
+    assert "trial6-full.json" in out and "trial10-edited.json" in out
+    assert "trial5-" not in out and "trial11" not in out
+    assert "measure_occurrence_reads.py" not in out and "churn edit" not in out
+    assert out.count("CREATE DATABASE") == 10
+
+
+def test_trials_beyond_the_bounded_maximum_are_refused(tmp_path):
+    with pytest.raises(SystemExit):
+        driver.main(_args(tmp_path, "--first-trial", "6", "--trials", "6"))
+
+
+def test_the_fresh_churn_load_is_saved_for_the_comparison(tmp_path, capsys):
+    driver.main(_args(tmp_path, "--trials", "1", "--churn-edits", "2"))
+    assert "churn-00-full.json" in capsys.readouterr().out
+
+
+def test_driver_and_comparison_agree_on_the_trial_maximum():
+    from scripts import occurrence_cost_lib as lib
+
+    assert driver.MAX_TRIALS == lib.MAX_TRIALS
