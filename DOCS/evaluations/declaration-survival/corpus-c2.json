@@ -1,0 +1,66 @@
+{
+  "name": "C2 multilingual composite",
+  "purpose": "Second pinned corpus for the Phase 6 occurrence cost benchmark (#471): real TypeScript, Java and Rust source, so the cost is not measured on Python alone.",
+  "selected": "2026-12-03",
+  "selected_by": "Claude, under the owner's 2026-12-03 approval to select and fetch suitable open-source repositories",
+  "rationale": "Each repository is a mature, permissively licensed library with its default-branch head pinned by commit. Together they give about 1,050 source files across three languages with classes, interfaces, traits, generics and overloads. Heavily macro-generated Rust (serde) was passed over for tracing because macro expansion is outside the Rust inventory scope. Mealie-style Python plus Vue was not used because Vue single-file components are not extracted.",
+  "include_suffixes": {
+    "typescript": [
+      ".ts",
+      ".tsx"
+    ],
+    "java": [
+      ".java"
+    ],
+    "rust": [
+      ".rs"
+    ]
+  },
+  "exclude_path_fragments": [
+    "node_modules/",
+    "/dist/",
+    "/build/",
+    "/target/",
+    ".d.ts"
+  ],
+  "repositories": [
+    {
+      "name": "zod",
+      "url": "https://github.com/colinhacks/zod",
+      "commit": "9758cb66f47e82328f80ca59974dad0707f9ed48",
+      "committed": "2026-12-02T17:10:10Z",
+      "license": "MIT",
+      "language": "typescript",
+      "source_files_in_tree": 513
+    },
+    {
+      "name": "gson",
+      "url": "https://github.com/google/gson",
+      "commit": "ed271aa1fd9948f24e0b68f0db2cf9ed7fa52400",
+      "committed": "2026-11-30T22:11:57Z",
+      "license": "Apache-2.0",
+      "language": "java",
+      "source_files_in_tree": 271
+    },
+    {
+      "name": "tracing",
+      "url": "https://github.com/tokio-rs/tracing",
+      "commit": "8d4d4d6ceaba222a1fcf94d98f030d2970a26611",
+      "committed": "2026-11-12T15:04:18Z",
+      "license": "MIT",
+      "language": "rust",
+      "source_files_in_tree": 262
+    }
+  ],
+  "export": {
+    "command": "python scripts/build_occurrence_corpus.py c2 --out DIR",
+    "line_endings": "git core.autocrlf=false, so the bytes match on every host",
+    "observed_sha256": "2287daaed60480393abd563c003a80f66c34ea3a64574750396fbcd315bbd466",
+    "observed_on": "2026-12-03, Windows; the Linux host must reproduce it or the difference must be explained before any run",
+    "exported_source_files": {
+      "zod": 513,
+      "gson": 271,
+      "tracing": 262
+    }
+  }
+}

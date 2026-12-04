@@ -209,3 +209,31 @@ def test_corpus_digest_depends_on_paths_and_content_not_git_history(tmp_path):
     assert lib.corpus_digest(tmp_path) != first
     (tmp_path / "a.py").rename(tmp_path / "b.py")
     assert lib.corpus_digest(tmp_path) != first
+
+
+def reads(**overrides):
+    base = {
+        "max_queries_any_page": 4,
+        "max_bytes_scanned_any_page": 3000,
+        "first_page": {"milliseconds": 1.0},
+        "last_page": {"milliseconds": 2.5},
+        "warm": {"first": {"p95_ms": 3.0}, "last": {"p95_ms": 4.0}},
+    }
+    return {**base, **overrides}
+
+
+def test_bounded_read_limits_and_late_page_allowance():
+    assert {r["verdict"] for r in lib.evaluate_reads(reads())} == {"pass"}
+    # 2.9 ms late vs 1 ms first: over 2x but inside first + 2 ms.
+    ok = lib.evaluate_reads(reads(last_page={"milliseconds": 2.9}))
+    assert verdicts(ok)["late_page_vs_first"] == "pass"
+    slow = lib.evaluate_reads(reads(last_page={"milliseconds": 3.5}))
+    assert verdicts(slow)["late_page_vs_first"] == "fail"
+    five = lib.evaluate_reads(reads(max_queries_any_page=5))
+    assert verdicts(five)["read_queries_per_page"] == "fail"
+    big = lib.evaluate_reads(reads(max_bytes_scanned_any_page=lib.MIB + 1))
+    assert verdicts(big)["read_bytes_scanned"] == "fail"
+    p95 = lib.evaluate_reads(
+        reads(warm={"first": {"p95_ms": 60}, "last": {"p95_ms": 1}})
+    )
+    assert verdicts(p95)["warm_p95_first_page"] == "fail"

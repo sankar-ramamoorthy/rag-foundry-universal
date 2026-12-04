@@ -289,3 +289,44 @@ def evaluate_corpus(trials):
     if unchanged and "unchanged" in report:
         report["unchanged"].append(uuid_stability(unchanged))
     return report
+
+
+READ_MAX_QUERIES, READ_MAX_BYTES_SCANNED = 4, MIB
+READ_WARM_P95_MS = 50.0
+READ_LATE_FACTOR, READ_LATE_FLOOR_MS = 2.0, 2.0
+
+
+def evaluate_reads(reads):
+    """Verdicts for one candidate `measure_occurrence_reads` record."""
+    first = reads["first_page"]["milliseconds"]
+    late = reads["last_page"]["milliseconds"]
+    allowed_late = max(first * READ_LATE_FACTOR, first + READ_LATE_FLOOR_MS)
+    return [
+        _verdict(
+            "read_queries_per_page",
+            reads["max_queries_any_page"],
+            READ_MAX_QUERIES,
+            "queries",
+        ),
+        _verdict(
+            "read_bytes_scanned",
+            reads["max_bytes_scanned_any_page"],
+            READ_MAX_BYTES_SCANNED,
+            "B",
+        ),
+        _verdict(
+            "warm_p95_first_page",
+            reads["warm"]["first"]["p95_ms"],
+            READ_WARM_P95_MS,
+            "ms",
+            note="provisional",
+        ),
+        _verdict(
+            "warm_p95_last_page",
+            reads["warm"]["last"]["p95_ms"],
+            READ_WARM_P95_MS,
+            "ms",
+            note="provisional",
+        ),
+        _verdict("late_page_vs_first", late, allowed_late, "ms"),
+    ]
