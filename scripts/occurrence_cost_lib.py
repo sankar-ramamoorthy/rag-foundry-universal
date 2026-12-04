@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 from statistics import median
 
 KIB = 1024
@@ -30,6 +31,14 @@ WAL_BYTES_PER_OCCURRENCE, WAL_PER_OCCURRENCE_MIN_OCCURRENCES = 200, 1000
 CHURN_RATIO = 1.5
 # Diagnostic only (owner decision 2026-12-03): reported, never a verdict.
 RSS_DIAGNOSTIC_BYTES_PER_OCCURRENCE = 2 * KIB
+
+
+BENCHMARK_DATABASE = re.compile(r"occurrence_(baseline|candidate)(_[a-z0-9]+)*_test")
+
+
+def is_benchmark_database(name):
+    """The runner may only write to a database created for this benchmark."""
+    return bool(name) and BENCHMARK_DATABASE.fullmatch(name) is not None
 
 
 def corpus_digest(corpus):

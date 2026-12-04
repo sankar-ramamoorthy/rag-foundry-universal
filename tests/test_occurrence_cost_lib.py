@@ -237,3 +237,21 @@ def test_bounded_read_limits_and_late_page_allowance():
         reads(warm={"first": {"p95_ms": 60}, "last": {"p95_ms": 1}})
     )
     assert verdicts(p95)["warm_p95_first_page"] == "fail"
+
+
+def test_only_benchmark_databases_are_writable():
+    ok = [
+        "occurrence_baseline_test",
+        "occurrence_candidate_test",
+        "occurrence_candidate_c2_t3_a1b2c3_test",
+    ]
+    bad = [
+        "ingestion_test",
+        "postgres",
+        "occurrence_other_test",
+        "occurrence_candidate",
+        "",
+        None,
+    ]
+    assert all(lib.is_benchmark_database(n) for n in ok)
+    assert not any(lib.is_benchmark_database(n) for n in bad)

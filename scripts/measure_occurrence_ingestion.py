@@ -23,6 +23,7 @@ from sqlalchemy import text
 from occurrence_cost_lib import (
     corpus_digest,
     document_id_survival,
+    is_benchmark_database,
     identity_summary,
     wal_stat_delta,
 )
@@ -271,9 +272,8 @@ def worker_stage(args):
 
     engine = get_engine()
     url = engine.url
-    if url.host not in ("localhost", "127.0.0.1", "::1") or url.database not in (
-        "occurrence_baseline_test",
-        "occurrence_candidate_test",
+    if url.host not in ("localhost", "127.0.0.1", "::1") or not is_benchmark_database(
+        url.database
     ):
         raise ValueError("Use a dedicated local occurrence benchmark database")
     fingerprint = corpus_digest(corpus)

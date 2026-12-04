@@ -17,6 +17,8 @@ import time
 
 from sqlalchemy import text
 
+from occurrence_cost_lib import is_benchmark_database
+
 BLOCK_SQL = (
     "SELECT block_no, entries FROM ingestion_service.declaration_blocks "
     "WHERE document_id = :doc AND block_no BETWEEN :first AND :last "
@@ -71,9 +73,8 @@ def measure(args):
     from src.core.declaration_navigation import read_declarations
 
     url = get_engine().url
-    if url.host not in ("localhost", "127.0.0.1", "::1") or url.database not in (
-        "occurrence_baseline_test",
-        "occurrence_candidate_test",
+    if url.host not in ("localhost", "127.0.0.1", "::1") or not is_benchmark_database(
+        url.database
     ):
         raise ValueError("Use a dedicated local occurrence benchmark database")
     repo = str(build_repo_id(str(args.corpus.resolve(strict=True))))

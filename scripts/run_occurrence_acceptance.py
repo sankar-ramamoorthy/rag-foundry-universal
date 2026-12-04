@@ -112,7 +112,7 @@ class Executor:
         ).strip()
 
     def database(self, role, corpus, trial):
-        name = f"occ_{role}_{corpus}_t{trial}_{uuid4().hex[:6]}_test"
+        name = f"occurrence_{role}_{corpus}_t{trial}_{uuid4().hex[:6]}_test"
         self.psql(f'CREATE DATABASE "{name}"')
         url = db_url(self.args.admin_url, name)
         env = {"DATABASE_URL": url}
@@ -252,7 +252,7 @@ def churn_sequence(ex, corpus, source, port):
     """Candidate only: N add/remove edits, the last with VACUUM -> churn.json."""
     n_edits = ex.args.churn_edits
     work = Path(tempfile.mkdtemp(prefix="occurrence-churn-")) if ex.execute else None
-    name, url = ex.database("candidate", f"{corpus}-churn", 0)
+    name, url = ex.database("candidate", f"{corpus}churn", 0)
     service = ex.start_service("candidate", url, port)
     try:
         if ex.execute:
@@ -316,10 +316,13 @@ def parse_args(argv=None):
     args.corpora = {}
     for item in args.corpus:
         name, _, directory = item.partition("=")
-        if not re.fullmatch(r"[A-Za-z0-9_]+", name) or not Path(directory).is_dir():
+        if not re.fullmatch(r"[a-z0-9]{1,16}", name) or not Path(directory).is_dir():
             parser.error(f"--corpus {item!r}: expected NAME=EXISTING_DIRECTORY")
-        args.corpora[name] = Path(directory)
-    args.checkouts = {"baseline": args.baseline, "candidate": args.candidate}
+        args.corpora[name] = Path(directory).resolve()
+    args.checkouts = {
+        "baseline": args.baseline.resolve(),
+        "candidate": args.candidate.resolve(),
+    }
     args.targets = {n: edit_target(d) for n, d in args.corpora.items()}
     return args
 
