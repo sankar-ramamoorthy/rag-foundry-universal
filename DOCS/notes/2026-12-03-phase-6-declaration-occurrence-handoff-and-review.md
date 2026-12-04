@@ -684,7 +684,7 @@ page, warm p95, EXPLAIN ANALYZE BUFFERS); `build_occurrence_corpus.py` (C1 Found
 (MIT, Apache-2.0, MIT), pinned by commit, 1,046 source files; its export digest was observed on
 Windows with `core.autocrlf=false` and the Linux host must reproduce it.
 
-**Not done:** a multi-trial driver that creates databases and vector services (the runbook in the
+**Not done at the time of writing (superseded by section 11):** a multi-trial driver that creates databases and vector services (the runbook in the
 acceptance document describes the sequence; the Linux side runs it); the churn edit sequence beyond
 the runner's `--vacuum` flag; the competing-ingest test; any representative run.
 
