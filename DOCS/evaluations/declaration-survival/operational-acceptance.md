@@ -117,7 +117,7 @@ Trial 1 runs the baseline arm first and trial 2 the candidate first, alternating
 ## Pinned revisions
 
 - **Baseline:** `c296ad9` (head of PR #469, ingestion without occurrences).
-- **Candidate:** `__CANDIDATE__` (PR #476). Any later commit on the #476 branch changes only this document; confirm with `git diff __CANDIDATE__ origin/diagnostic/471-occurrence-costs --stat` and check out `__CANDIDATE__` itself for the run. The driver records `git rev-parse HEAD` of both checkouts in `run-manifest-*.json`, and refuses to mix trials from different revisions.
+- **Candidate:** `bf03b6b3761ed190b411f509c3141126cd2e0f8e` (PR #476). Any later commit on the #476 branch changes only this document; confirm with `git diff bf03b6b3761ed190b411f509c3141126cd2e0f8e origin/diagnostic/471-occurrence-costs --stat` and check out `bf03b6b3761ed190b411f509c3141126cd2e0f8e` itself for the run. The driver records `git rev-parse HEAD` of both checkouts in `run-manifest-*.json`, and refuses to mix trials from different revisions.
 - **Input corpora:** C1 Foundry at `3fcdb07`; C2 per [corpus-c2.json](corpus-c2.json); dense synthetic file with 10,000 declarations.
 
 ## Runbook (Linux host, after the owner authorises the run)
