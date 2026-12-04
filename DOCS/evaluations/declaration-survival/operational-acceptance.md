@@ -68,7 +68,7 @@ The question is the **declaration-specific overhead** (candidate minus baseline)
 3. A dedicated PostgreSQL instance with the pgvector extension, the same major version as the deployed stack, no other clients, loopback only, and a role allowed to create and drop databases. Record `SELECT version()` (the driver does).
 4. Corpora built outside the checkouts and digests noted:
    `python scripts/build_occurrence_corpus.py foundry --out /work/c1`, `... c2 --out /work/c2`, `... dense --out /work/dense`. The C2 digest must equal `export.observed_sha256` in [corpus-c2.json](corpus-c2.json), or the difference is explained first. The C2 fetch needs network access to GitHub; nothing else does.
-5. Disk, memory and time: the five-trial schedule is about 66 database lifecycles (5 trials x 2 arms x 3 corpora, plus 3 churn runs). C2 is about 1,000 source files and Foundry about 1,000; allow a long wall time and keep the host otherwise idle.
+5. Time: the five-trial schedule is 33 database lifecycles (5 trials x 2 arms x 3 corpora, plus 3 churn runs), each with a full ingest, an unchanged re-ingest and an edit. Keep the host otherwise idle and expect a long wall time; run the plan once with `--trials 1` first if a time estimate is wanted (that run is also not authorised until the owner says so).
 
 **Run.** The driver prints the schedule and touches nothing unless `--execute` is given. Print it first and attach it to the report.
 
