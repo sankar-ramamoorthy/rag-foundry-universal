@@ -687,3 +687,35 @@ Windows with `core.autocrlf=false` and the Linux host must reproduce it.
 **Not done:** a multi-trial driver that creates databases and vector services (the runbook in the
 acceptance document describes the sequence; the Linux side runs it); the churn edit sequence beyond
 the runner's `--vacuum` flag; the competing-ingest test; any representative run.
+
+## 11. Owner decisions of 2026-12-04 and the Linux handoff
+
+**Decisions.** (1) Namespace capture is deferred and tracked as #480 (net -58 occurrences on C2 is
+the measured cost). (2) The occurrence-versus-graph divergence for abstract-class members
+(`Ab.concrete` against graph path `concrete`) is accepted; the graph ownership defect is tracked as
+#481 and needs an ADR-031 decision. (3) PR branches may be pushed and the remaining work ported to
+#476. (4) A documentation PR is approved. (5) The C2 corpus selection is accepted.
+
+**Done.** #473 and #475 are pushed. #476 now sits on #475 instead of #473, because the bounded-read
+measurement uses the navigation reader and the acceptance tests exercise the API, so the cost
+tooling has to be stacked on the API branch. It carries the runner, the comparison tool, the C2
+corpus builder, the acceptance tests, the agreed tolerances and the runbook. Integration PR #479
+merges the same content for the combined CI run.
+
+**Competing-ingest test.** `test_competing_ingest_and_delete_are_refused_while_a_failing_attempt_owns_the_repository`
+holds ownership as the HTTP path does, makes the worker fail after the graph commit, and from inside
+that window checks that a competing ingest is refused with `AdmissionBusy`, a competing delete with
+`RepositoryBusy`, neither leaves rows behind, both generations stay `GENERATION_UNAVAILABLE`, and a
+recovery run is admitted once ownership is released and serves the current inventory.
+
+**Driver decision.** A multi-trial driver is worth having: the schedule is 33 database lifecycles
+with a vector service, alternating order and a fixed edit sequence, which is error-prone by hand
+and where a slip silently invalidates a trial. `scripts/run_occurrence_acceptance.py` only
+sequences the measurement scripts and decides nothing; without `--execute` it prints the plan and
+touches nothing (plan and run share one control flow, so the plan is what will run). It checks
+that the edit added exactly one occurrence and stops otherwise. It is unit-tested for schedule,
+edit and safety properties, but its first real execution is the authorised run.
+
+**Handoff.** The preconditions, the run, the comparison, the stop conditions and the known limits
+are in [operational-acceptance.md](/DOCS/evaluations/declaration-survival/operational-acceptance.md).
+The representative benchmark is not authorised until the owner has reviewed that handoff.

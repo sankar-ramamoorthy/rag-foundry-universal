@@ -32,21 +32,24 @@ The [OpenWorker ingestion defect #459](https://github.com/sankar-ramamoorthy/rag
 
 ## Phase 6 declaration occurrences (#468, #471, #472, #464)
 
-**In review, not merged, not deployed (2026-12-03).** Ingestion-owned, file-scoped
+**In review, not merged, not deployed (2026-12-04).** Ingestion-owned, file-scoped
 declaration inventories (JSONB blocks under the file artifact, ADR-030 amendment) with
 Java, Python, Rust, TypeScript and JavaScript producers, and a typed product endpoint
-(`GET /v1/product/repos/{id}/declarations`). The stack is #469 (docs, ready) ← #470 ← #473,
-with #475 (API) and #476 (cost runner) as siblings on #473; all five jobs are green on each
-current head, but the integrated stack has not run together. The existing Python request-time
-inventory still serves customers (WP4 deferred).
+(`GET /v1/product/repos/{id}/declarations`). The stack is #469 (docs, ready) ← #470 ← #473
+← #475 (API) ← #476 (cost runner, acceptance tests and benchmark tooling). An integration
+run of the combined stack (draft PR #479, not for merge) is the check that the pieces work
+together. The existing Python request-time inventory still serves customers (WP4 deferred).
 
-**Release gate: #471.** Operational-cost tolerances are proposed but **not agreed**, and the
-paired benchmark has **not been run**. An independent review (2026-12-03) confirmed identical
-graph output against the baseline on Foundry's own source and found one defect (TypeScript
-abstract classes and overload signatures dropped) plus contract concerns (the Python
-coverage reason conflates extraction completeness, source fidelity and product equivalence;
-skipped files are indistinguishable from missing ones; `unavailable` has two causes). Full
-detail, reproduction scripts and next steps:
+**Release gate: #471.** Tolerances were agreed on 2026-12-03 (recorded on #471) and the
+paired benchmark driver is ready, but the representative Linux benchmark has **not been
+run** and needs the owner's go-ahead after reviewing the
+[handoff](/DOCS/evaluations/declaration-survival/operational-acceptance.md). Owner
+decisions of 2026-12-03/04 are implemented: TypeScript abstract classes, overloads and
+member ownership (#477), a nullable `reason_code` on unavailable pages, corrected 404
+wording, and a new Python coverage reason. Deferred and tracked: TypeScript namespace
+capture (#480), the graph-level ownership defect for abstract classes, class expressions,
+namespaces and object literals (#481, ADR-031), and a per-generation skipped-file record
+(#478). Full detail, reproduction scripts and results:
 [handoff and review](/DOCS/notes/2026-12-03-phase-6-declaration-occurrence-handoff-and-review.md).
 The recurring ANN integration-test failure is tracked in #176, not here.
 

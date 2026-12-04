@@ -6,6 +6,10 @@ Routine content edits are tracked by `git log`, not here; this file is
 for changes that affect how the knowledge base itself is organized or
 governed.
 
+## 2026-12-04
+
+Recorded the Phase 6 implementation results, deferred items (#480 namespace capture, #481 graph ownership of uncaptured TypeScript containers) and the Linux benchmark handoff, with the paired acceptance driver, in the [handoff and review](/DOCS/notes/2026-12-03-phase-6-declaration-occurrence-handoff-and-review.md) and the [operational acceptance runbook](/DOCS/evaluations/declaration-survival/operational-acceptance.md). Documentation only; the representative benchmark has not run.
+
 ## 2026-12-03
 
 Added the [Phase 6 declaration-occurrence handoff and independent review](/DOCS/notes/2026-12-03-phase-6-declaration-occurrence-handoff-and-review.md) (#468, #471, #472) for the Codex-to-Claude handoff, with its [review evidence scripts](/DOCS/test_results/data/phase6-review-2026-12-03/) and a status entry. Documentation only; the proposed operational tolerances are not agreed.
