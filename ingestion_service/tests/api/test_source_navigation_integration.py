@@ -568,3 +568,99 @@ def test_new_and_missing_repositories_have_distinct_explicit_failures(client, re
     assert pending.status_code == 404
     assert pending.json()["error_code"] == "GENERATION_UNAVAILABLE"
     assert pending.json()["details"]["generation_status"] == "building"
+
+
+def _java_inventory(path, content):
+    extracted = JavaExtractor(path).extract(content)
+    return {
+        "files": [(path, content, "java source")],
+        "occurrences": {path: extracted.occurrences},
+        "ranges": {
+            path: {"occurrence_coverage": asdict(extracted.occurrence_coverage)}
+        },
+    }
+
+
+def _block_counts(session, repo):
+    rows = session.execute(
+        text(
+            "SELECT count(*) FROM ingestion_service.declaration_blocks b "
+            "JOIN ingestion_service.document_nodes d USING (document_id) "
+            "WHERE d.repo_id = :repo"
+        ),
+        {"repo": repo},
+    ).scalar_one()
+    orphans = session.execute(
+        text(
+            "SELECT count(*) FROM ingestion_service.declaration_blocks b "
+            "LEFT JOIN ingestion_service.document_nodes d USING (document_id) "
+            "WHERE d.document_id IS NULL"
+        )
+    ).scalar_one()
+    return rows, orphans
+
+
+def test_repository_deletion_removes_its_declaration_blocks_and_nothing_else(repos):
+    """WP1b: deleting a repository leaves no orphan block and spares a sibling
+    repository that has the same file path."""
+    doomed, survivor = repos
+    inventory = _java_inventory(
+        "Sample.java", "class Sample {\n  void a() {}\n  void b() {}\n}\n"
+    )
+    doomed_gen = publish(doomed, **inventory)
+    survivor_gen = publish(survivor, **inventory)
+    with get_sessionmaker()() as session:
+        assert _block_counts(session, doomed)[0] == 1
+        assert _block_counts(session, survivor)[0] == 1
+        deleted = CodebaseGraphPersistence(session).delete_repo_nodes(doomed)
+        assert deleted > 0
+        assert _block_counts(session, doomed)[0] == 0
+        assert _block_counts(session, survivor)[0] == 1
+        assert _block_counts(session, survivor)[1] == 0
+    page = read_declarations(survivor, survivor_gen, "Sample.java")
+    assert [o["qualified_name"] for o in page["occurrences"]] == [
+        "Sample", "Sample.a", "Sample.b",
+    ]
+    with pytest.raises(source.NavigationError) as exc:
+        read_declarations(doomed, doomed_gen, "Sample.java")
+    assert exc.value.status == 404
+
+
+def test_verified_empty_inventory_survives_persistence_and_the_http_api(repos, client):
+    """WP1b: a positively verified empty inventory is stored as such (count 0,
+    no block) and read back as verified_empty, distinct from an unavailable one."""
+    repo, _ = repos
+    inventory = _java_inventory("Empty.java", "// no declarations\n")
+    assert inventory["occurrences"]["Empty.java"] == []
+    gen = publish(
+        repo,
+        inventory["files"] + [("Legacy.java", "class Legacy {}", "java source")],
+        occurrences=inventory["occurrences"],
+        ranges=inventory["ranges"],
+    )
+    with get_sessionmaker()() as session:
+        row = session.execute(
+            select(DocumentNode.occurrence_count, DocumentNode.occurrence_coverage)
+            .where(
+                DocumentNode.repo_id == repo,
+                DocumentNode.canonical_id == "Empty.java",
+            )
+        ).one()
+        assert row.occurrence_count == 0
+        assert row.occurrence_coverage["status"] == "verified_empty"
+        assert _block_counts(session, repo)[0] == 0
+    empty = client.get(
+        f"/v1/repos/{repo}/source/declarations",
+        params={"generation_id": gen, "path": "Empty.java"},
+    )
+    assert empty.status_code == 200
+    body = empty.json()
+    assert body["coverage"] == "verified_empty"
+    assert body["occurrences"] == [] and body["next_cursor"] is None
+    assert body["reason_code"] is None
+    unavailable = client.get(
+        f"/v1/repos/{repo}/source/declarations",
+        params={"generation_id": gen, "path": "Legacy.java"},
+    ).json()
+    assert unavailable["coverage"] == "unavailable"
+    assert unavailable["reason_code"] == "inventory_not_available"

@@ -882,3 +882,67 @@ def test_failure_between_retag_requests_is_never_servable_and_recovers_by_full_r
         current = [r for r in _vector_rows(d) if r[4] == str(id3)]
         assert len(current) == first_counts[d]
         assert len({r[0] for r in current}) == len(current)  # no duplicate ordinals
+
+
+def test_declarations_are_fenced_when_the_worker_fails_after_the_graph_commit(
+    monkeypatch, vector_http_url, repo_id, tmp_path,
+):
+    """WP1b: the real worker commits the new graph and its occurrence blocks,
+    then fails before readiness. Neither generation may serve declarations;
+    a full recovery run serves the current inventory with no orphan blocks."""
+    from src.core.declaration_navigation import read_declarations
+    from src.core.source_navigation import NavigationError
+
+    java = tmp_path / "Sample.java"
+    java.write_text("class Sample {\n void a() {}\n}\n")
+    (tmp_path / "keep.py").write_text("def keep(): pass\n")
+    id1 = uuid.uuid4()
+    _run_ingestion(monkeypatch, vector_http_url, tmp_path, repo_id, id1)
+    assert _request_row(id1).status == "completed"
+    assert len(read_declarations(repo_id, str(id1), "Sample.java")["occurrences"]) == 2
+
+    java.write_text("class Sample {\n void a() {}\n void b() {}\n}\n")
+    original = HttpVectorStore._post_retag
+
+    def fail_before_readiness(self, *args, **kwargs):
+        raise requests.Timeout("injected failure after the graph commit")
+
+    monkeypatch.setattr(HttpVectorStore, "_post_retag", fail_before_readiness)
+    id2 = uuid.uuid4()
+    _run_ingestion(monkeypatch, vector_http_url, tmp_path, repo_id, id2)
+    assert _request_row(id2).status == "failed"
+
+    # The graph transaction committed, so the new generation's blocks exist ...
+    Session = get_sessionmaker()
+    with Session() as s:
+        stored = s.execute(
+            text(
+                "SELECT occurrence_count FROM ingestion_service.document_nodes "
+                "WHERE repo_id = :repo AND canonical_id = 'Sample.java'"
+            ),
+            {"repo": repo_id},
+        ).scalar_one()
+    assert stored == 3
+    # ... but neither generation is servable.
+    for generation in (id1, id2):
+        with pytest.raises(NavigationError) as exc:
+            read_declarations(repo_id, str(generation), "Sample.java")
+        assert exc.value.body["error_code"] == "GENERATION_UNAVAILABLE"
+
+    monkeypatch.setattr(HttpVectorStore, "_post_retag", original)
+    id3 = uuid.uuid4()
+    _run_ingestion(monkeypatch, vector_http_url, tmp_path, repo_id, id3)
+    assert _request_row(id3).status == "completed"
+    page = read_declarations(repo_id, str(id3), "Sample.java")
+    assert [o["qualified_name"] for o in page["occurrences"]] == [
+        "Sample", "Sample.a", "Sample.b",
+    ]
+    with Session() as s:
+        orphans = s.execute(
+            text(
+                "SELECT count(*) FROM ingestion_service.declaration_blocks b "
+                "LEFT JOIN ingestion_service.document_nodes d USING (document_id) "
+                "WHERE d.document_id IS NULL"
+            )
+        ).scalar_one()
+    assert orphans == 0
