@@ -10,6 +10,11 @@ from scripts import occurrence_cost_lib as lib
 MIB = lib.MIB
 
 
+def stage_rows(stage, baseline, candidate):
+    """Single-sample tests exercise the bounds, not the noise criterion."""
+    return lib.evaluate_stage(stage, baseline, candidate, min_trials=1)
+
+
 def sample(
     seconds=10.0,
     rss=400 * MIB,
@@ -40,20 +45,20 @@ def verdicts(rows):
 
 def test_wall_time_bound_is_the_larger_of_relative_and_absolute():
     # 0.4 s on a 2 s baseline exceeds 10% (0.2 s) but is inside the 500 ms floor.
-    rows = lib.evaluate_stage("full", [sample(2.0)], [sample(2.4)])
+    rows = stage_rows("full", [sample(2.0)], [sample(2.4)])
     assert verdicts(rows)["wall_seconds"] == "pass"
     # 0.7 s on a 2 s baseline exceeds both allowances.
-    rows = lib.evaluate_stage("full", [sample(2.0)], [sample(2.7)])
+    rows = stage_rows("full", [sample(2.0)], [sample(2.7)])
     assert verdicts(rows)["wall_seconds"] == "fail"
     # On a long ingest the relative allowance grows: 50 s on 600 s is 8%.
-    rows = lib.evaluate_stage("full", [sample(600.0)], [sample(650.0)])
+    rows = stage_rows("full", [sample(600.0)], [sample(650.0)])
     assert verdicts(rows)["wall_seconds"] == "pass"
 
 
 def test_rss_per_occurrence_is_diagnostic_and_never_fails_a_run():
     baseline = [sample(rss=400 * MIB)]
     candidate = [sample(rss=400 * MIB + 40 * MIB, occurrences=3000)]
-    rows = {r["measure"]: r for r in lib.evaluate_stage("full", baseline, candidate)}
+    rows = {r["measure"]: r for r in stage_rows("full", baseline, candidate)}
     assert rows["peak_rss"]["verdict"] == "pass"
     # 40 MiB / 3000 is about 13.98 KiB, far above 2 KiB, yet only diagnostic.
     assert rows["peak_rss_per_occurrence"]["verdict"] == "diagnostic"
@@ -61,32 +66,28 @@ def test_rss_per_occurrence_is_diagnostic_and_never_fails_a_run():
 
 
 def test_rss_floor_protects_small_runs_and_relative_bound_scales():
-    rows = lib.evaluate_stage("full", [sample(rss=100 * MIB)], [sample(rss=140 * MIB)])
+    rows = stage_rows("full", [sample(rss=100 * MIB)], [sample(rss=140 * MIB)])
     assert verdicts(rows)["peak_rss"] == "pass"
-    rows = lib.evaluate_stage("full", [sample(rss=100 * MIB)], [sample(rss=160 * MIB)])
+    rows = stage_rows("full", [sample(rss=100 * MIB)], [sample(rss=160 * MIB)])
     assert verdicts(rows)["peak_rss"] == "fail"
-    rows = lib.evaluate_stage(
-        "full", [sample(rss=2000 * MIB)], [sample(rss=2090 * MIB)]
-    )
+    rows = stage_rows("full", [sample(rss=2000 * MIB)], [sample(rss=2090 * MIB)])
     assert verdicts(rows)["peak_rss"] == "pass"  # 4.5% of 2000 MiB
 
 
 def test_wal_has_a_noise_floor_and_a_per_occurrence_guard():
     base = [sample(wal=100_000)]
     # +60 KiB is inside the 64 KiB floor; 3000 occurrences makes 20 B each.
-    ok = lib.evaluate_stage("unchanged", base, [sample(wal=100_000 + 60 * 1024)])
+    ok = stage_rows("unchanged", base, [sample(wal=100_000 + 60 * 1024)])
     assert verdicts(ok)["wal"] == "pass"
     assert verdicts(ok)["wal_per_occurrence"] == "pass"
     # Within 5% of a large baseline but 600 B per occurrence: the guard fails.
-    big = lib.evaluate_stage(
-        "full", [sample(wal=100_000_000)], [sample(wal=101_800_000)]
-    )
+    big = stage_rows("full", [sample(wal=100_000_000)], [sample(wal=101_800_000)])
     assert verdicts(big)["wal"] == "pass"
     assert verdicts(big)["wal_per_occurrence"] == "fail"
 
 
 def test_per_occurrence_wal_guard_is_skipped_for_tiny_corpora():
-    rows = lib.evaluate_stage(
+    rows = stage_rows(
         "full", [sample(wal=0, occurrences=2)], [sample(wal=10_000, occurrences=2)]
     )
     assert "wal_per_occurrence" not in verdicts(rows)
@@ -95,16 +96,16 @@ def test_per_occurrence_wal_guard_is_skipped_for_tiny_corpora():
 def test_storage_counts_blocks_plus_node_growth_per_occurrence():
     baseline = [sample(nodes=1_000_000, blocks=0, occurrences=0)]
     candidate = [sample(nodes=1_050_000, blocks=300_000, occurrences=3000)]
-    rows = {r["measure"]: r for r in lib.evaluate_stage("full", baseline, candidate)}
+    rows = {r["measure"]: r for r in stage_rows("full", baseline, candidate)}
     assert rows["storage_per_occurrence"]["delta"] == pytest.approx(350_000 / 3000)
     assert rows["storage_per_occurrence"]["verdict"] == "pass"  # 116.7 B <= 150 B
     heavy = [sample(nodes=1_050_000, blocks=500_000, occurrences=3000)]
-    rows = {r["measure"]: r for r in lib.evaluate_stage("full", baseline, heavy)}
+    rows = {r["measure"]: r for r in stage_rows("full", baseline, heavy)}
     assert rows["storage_per_occurrence"]["verdict"] == "fail"  # 183 B
 
 
 def test_storage_is_only_gated_on_the_full_stage():
-    rows = lib.evaluate_stage("unchanged", [sample()], [sample()])
+    rows = stage_rows("unchanged", [sample()], [sample()])
     assert "storage_per_occurrence" not in verdicts(rows)
 
 
@@ -193,9 +194,9 @@ def test_churn_is_judged_against_a_fresh_load():
 
 def test_paired_trials_must_be_equal_and_non_empty():
     with pytest.raises(ValueError):
-        lib.evaluate_stage("full", [sample()], [sample(), sample()])
+        stage_rows("full", [sample()], [sample(), sample()])
     with pytest.raises(ValueError):
-        lib.evaluate_stage("full", [], [])
+        stage_rows("full", [], [])
 
 
 def test_corpus_digest_depends_on_paths_and_content_not_git_history(tmp_path):
@@ -255,3 +256,54 @@ def test_only_benchmark_databases_are_writable():
     ]
     assert all(lib.is_benchmark_database(n) for n in ok)
     assert not any(lib.is_benchmark_database(n) for n in bad)
+
+
+def wall(candidate_seconds):
+    """Baseline 10 s each trial: the wall bound is max(10%, 0.5 s) = 1.0 s."""
+    base = [sample(10.0) for _ in candidate_seconds]
+    cand = [sample(s) for s in candidate_seconds]
+    row = {
+        r["measure"]: r
+        for r in lib.evaluate_stage("unchanged", base, cand)  # default 5 trials
+    }
+    return row["wall_seconds"]
+
+
+def test_values_on_one_side_of_the_bound_are_decided_however_wide_the_spread():
+    assert wall([10.0, 10.1, 10.2, 10.3, 10.4])["verdict"] == "pass"
+    assert wall([14.0, 15.0, 16.0, 12.0, 20.0])["verdict"] == "fail"
+    assert wall([10.0, 10.2, 10.1, 10.0, 10.9])["verdict"] == "pass"
+
+
+def test_values_straddling_the_bound_with_a_wide_spread_are_inconclusive():
+    row = wall([10.0, 10.0, 11.5, 12.5, 10.2])  # deltas 0 .. 2.5 around a 1.0 s bound
+    assert row["verdict"] == "inconclusive"
+    assert row["trials"] == 5 and row["range"] == [0.0, 2.5]
+    assert "straddle" in row["reason"]
+
+
+def test_values_straddling_the_bound_within_a_narrow_spread_follow_the_median():
+    narrow = wall([10.8, 10.9, 11.1, 11.2, 10.95])  # deltas 0.8 .. 1.2, spread 0.4
+    assert narrow["verdict"] == "pass" and narrow["range"][1] > 1.0
+
+
+def test_fewer_than_the_minimum_trials_cannot_give_a_verdict():
+    row = wall([10.0, 10.0, 10.0])
+    assert row["verdict"] == "inconclusive" and "3 paired trials" in row["reason"]
+    rows = lib.evaluate_stage("unchanged", [sample()] * 3, [sample()] * 3, min_trials=3)
+    assert {r["verdict"] for r in rows} <= {"pass", "diagnostic"}
+
+
+def test_diagnostics_are_never_made_inconclusive():
+    base = [sample(10.0, rss=100 * MIB)] * 5
+    cand = [sample(10.0, rss=r * MIB) for r in (100, 200, 400, 150, 90)]
+    rows = {r["measure"]: r for r in lib.evaluate_stage("full", base, cand)}
+    assert rows["peak_rss_per_occurrence"]["verdict"] == "diagnostic"
+    assert rows["peak_rss"]["verdict"] in ("pass", "fail", "inconclusive")
+
+
+def test_churn_is_judged_on_the_blocks_table_alone_with_its_bytes_reported():
+    row = lib.churn_verdict(8 * MIB, 12 * MIB)
+    assert row["verdict"] == "pass" and row["fresh_bytes"] == 8 * MIB
+    assert lib.churn_verdict(8 * MIB, 13 * MIB)["verdict"] == "fail"
+    assert "pages" in lib.churn_verdict(100_000, 120_000)["note"]

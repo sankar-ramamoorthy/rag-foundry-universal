@@ -29,6 +29,12 @@ STORAGE_BYTES_PER_OCCURRENCE = 150
 STORAGE_SHARE_OF_GROWTH = 0.05
 WAL_BYTES_PER_OCCURRENCE, WAL_PER_OCCURRENCE_MIN_OCCURRENCES = 200, 1000
 CHURN_RATIO = 1.5
+# Noise criterion (owner decision 2026-12-04). Five paired trials are the
+# minimum for a verdict; a measure whose paired values straddle its bound with
+# a spread larger than the bound itself is `inconclusive` and is repeated, up
+# to MAX_TRIALS paired trials in all. After that it stays inconclusive and is
+# the owner's decision.
+MIN_TRIALS, MAX_TRIALS = 5, 10
 # Diagnostic only (owner decision 2026-12-03): reported, never a verdict.
 RSS_DIAGNOSTIC_BYTES_PER_OCCURRENCE = 2 * KIB
 
@@ -153,10 +159,39 @@ def _paired(baseline, candidate, getter):
     pairs = list(zip(baseline, candidate, strict=True))
     base = [getter(b) for b, _ in pairs]
     cand = [getter(c) for _, c in pairs]
-    return median(base), median(c - b for b, c in zip(base, cand, strict=True))
+    deltas = [c - b for b, c in zip(base, cand, strict=True)]
+    return median(base), deltas
 
 
-def evaluate_stage(stage, baseline, candidate):
+def _noisy_verdict(name, values, allowed, unit, min_trials, *, gate=True, note=None):
+    """Verdict on the median of per-trial values, with the noise criterion.
+
+    The median decides pass or fail. The measure is `inconclusive` instead when
+    fewer than `min_trials` trials exist (noise cannot be assessed), or when the
+    values straddle the bound (some within it, some beyond it) and their spread
+    exceeds the bound itself. Values that all fall on one side of the bound are
+    decided however large their spread is.
+    """
+    row = _verdict(name, median(values), allowed, unit, gate=gate, note=note)
+    row["range"] = [min(values), max(values)]
+    row["trials"] = len(values)
+    if not gate:
+        return row
+    straddles = min(values) <= allowed < max(values)
+    spread = max(values) - min(values)
+    if len(values) < min_trials:
+        row["verdict"] = "inconclusive"
+        row["reason"] = f"{len(values)} paired trials, {min_trials} required"
+    elif straddles and spread > abs(allowed):
+        row["verdict"] = "inconclusive"
+        row["reason"] = (
+            f"paired values straddle the bound with a spread of {spread:.4g} "
+            f"{unit} over a bound of {allowed:.4g} {unit}"
+        )
+    return row
+
+
+def evaluate_stage(stage, baseline, candidate, min_trials=MIN_TRIALS):
     """Verdicts for one corpus and stage from alternating paired trials.
 
     baseline and candidate are equal-length lists of runner samples, paired by
@@ -166,32 +201,45 @@ def evaluate_stage(stage, baseline, candidate):
         raise ValueError("Paired trials require equal, non-empty sample lists")
     occurrences = max((c.get("occurrences") or 0) for c in candidate)
     rows = []
-    base, delta = _paired(baseline, candidate, lambda s: s["elapsed_seconds"])
+    base, deltas = _paired(baseline, candidate, lambda s: s["elapsed_seconds"])
     rows.append(
-        _verdict(
+        _noisy_verdict(
             "wall_seconds",
-            delta,
+            deltas,
             _allowed(base, WALL_RELATIVE, WALL_FLOOR_SECONDS),
             "s",
+            min_trials,
         )
     )
-    base, delta = _paired(baseline, candidate, lambda s: s["worker_peak_rss_bytes"])
+    base, deltas = _paired(baseline, candidate, lambda s: s["worker_peak_rss_bytes"])
     rows.append(
-        _verdict("peak_rss", delta, _allowed(base, RSS_RELATIVE, RSS_FLOOR_BYTES), "B")
+        _noisy_verdict(
+            "peak_rss",
+            deltas,
+            _allowed(base, RSS_RELATIVE, RSS_FLOOR_BYTES),
+            "B",
+            min_trials,
+        )
     )
     if occurrences:
         rows.append(
             _verdict(
                 "peak_rss_per_occurrence",
-                delta / occurrences,
+                median(deltas) / occurrences,
                 RSS_DIAGNOSTIC_BYTES_PER_OCCURRENCE,
                 "B",
                 gate=False,
                 note="diagnostic only, not a hard limit",
             )
         )
-    base, delta = _paired(baseline, candidate, lambda s: s["wal_bytes"])
-    wal = _verdict("wal", delta, _allowed(base, WAL_RELATIVE, WAL_FLOOR_BYTES), "B")
+    base, deltas = _paired(baseline, candidate, lambda s: s["wal_bytes"])
+    wal = _noisy_verdict(
+        "wal",
+        deltas,
+        _allowed(base, WAL_RELATIVE, WAL_FLOOR_BYTES),
+        "B",
+        min_trials,
+    )
     stats = [c.get("wal_stat") for c in candidate]
     if all(stats):
         wal["note"] = (
@@ -200,12 +248,15 @@ def evaluate_stage(stage, baseline, candidate):
         )
     rows.append(wal)
     if occurrences >= WAL_PER_OCCURRENCE_MIN_OCCURRENCES:
+        # Every ingest replaces the whole repository inventory, so the cost is
+        # normalised by all occurrences, not by the changed file's.
         rows.append(
-            _verdict(
+            _noisy_verdict(
                 "wal_per_occurrence",
-                delta / occurrences,
+                [d / occurrences for d in deltas],
                 WAL_BYTES_PER_OCCURRENCE,
                 "B",
+                min_trials,
             )
         )
     if stage == "full" and occurrences:
@@ -214,20 +265,21 @@ def evaluate_stage(stage, baseline, candidate):
         ]
         growth = [relation_growth(c) for c in candidate]
         rows.append(
-            _verdict(
+            _noisy_verdict(
                 "storage_per_occurrence",
-                median(per_trial) / occurrences,
+                [p / occurrences for p in per_trial],
                 STORAGE_BYTES_PER_OCCURRENCE,
                 "B",
+                min_trials,
             )
         )
-        share = median(p / g for p, g in zip(per_trial, growth) if g > 0)
         rows.append(
-            _verdict(
+            _noisy_verdict(
                 "storage_share_of_growth",
-                share,
+                [p / g for p, g in zip(per_trial, growth) if g > 0],
                 STORAGE_SHARE_OF_GROWTH,
                 "ratio",
+                min_trials,
                 gate=occurrences >= WAL_PER_OCCURRENCE_MIN_OCCURRENCES,
                 note="informational below 1,000 occurrences",
             )
@@ -277,12 +329,24 @@ def uuid_stability(unchanged_samples):
     }
 
 
-def churn_verdict(fresh_total_bytes, churned_total_bytes):
-    ratio = churned_total_bytes / fresh_total_bytes
-    return _verdict("storage_after_churn", ratio, CHURN_RATIO, "ratio")
+def churn_verdict(fresh_blocks_bytes, churned_blocks_bytes):
+    """declaration_blocks alone (heap, indexes and TOAST) after churn and VACUUM.
+
+    The table is judged by itself (owner decision 2026-12-04): the whole of
+    `document_nodes` holds file text and would hide any bloat of the blocks.
+    """
+    ratio = churned_blocks_bytes / fresh_blocks_bytes
+    row = _verdict("storage_after_churn", ratio, CHURN_RATIO, "ratio")
+    row["fresh_bytes"], row["churned_bytes"] = fresh_blocks_bytes, churned_blocks_bytes
+    if fresh_blocks_bytes < MIB:
+        row["note"] = (
+            "fresh table under 1 MiB: relation sizes move in 8 KiB pages, "
+            "read the ratio with the absolute bytes"
+        )
+    return row
 
 
-def evaluate_corpus(trials):
+def evaluate_corpus(trials, min_trials=MIN_TRIALS):
     """trials: {"baseline": {stage: [sample]}, "candidate": {stage: [sample]}}."""
     report = {}
     for stage in ("full", "unchanged", "edited"):
@@ -291,7 +355,7 @@ def evaluate_corpus(trials):
         if not base or not cand:
             report[stage] = [{"measure": "missing", "verdict": "missing"}]
             continue
-        report[stage] = evaluate_stage(stage, base, cand) + [
+        report[stage] = evaluate_stage(stage, base, cand, min_trials) + [
             evaluate_equivalence(base, cand)
         ]
     unchanged = trials["candidate"].get("unchanged")
