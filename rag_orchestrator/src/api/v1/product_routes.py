@@ -25,6 +25,8 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from shared.declaration_navigation import DeclarationPage
+
 from src.api.v1 import source_routes
 from src.api.v1.models import RAGQuery, RAGResponse
 from src.core import envelope
@@ -37,7 +39,7 @@ from src.core.evidence_service import fetch_orient_response
 logger = logging.getLogger(__name__)
 # Version of the browser-facing contract in the published OpenAPI artifact
 # (frontend/openapi/product.openapi.json). Bump it with any schema change.
-PRODUCT_API_VERSION = "0.4.0"
+PRODUCT_API_VERSION = "0.5.0"
 
 router = APIRouter(prefix="/product", tags=["product"])
 
@@ -379,6 +381,41 @@ async def files(
             source_routes.source_files(repo_id, generation_id, pattern, limit, cursor)
         )
         return ProductFiles(**body)
+    except ProductFailure as exc:
+        return failure_response(exc)
+    except Exception:
+        return unexpected_failure_response()
+
+
+class ProductDeclarations(DeclarationPage):
+    envelope: EvidenceEnvelope
+
+
+@router.get(
+    "/repos/{repo_id}/declarations",
+    response_model=ProductDeclarations,
+    responses=ERRORS,
+)
+async def declarations(
+    repo_id: str,
+    generation_id: str,
+    path: str,
+    limit: int = 50,
+    cursor: Optional[str] = None,
+):
+    """Read a page of source declarations in a known file and ready generation."""
+    try:
+        _uuid_or_fail(repo_id=repo_id, generation_id=generation_id)
+        body = await _unwrap(
+            source_routes.declaration_page(
+                repo_id,
+                generation_id,
+                path,
+                limit,
+                cursor,
+            )
+        )
+        return ProductDeclarations(**body)
     except ProductFailure as exc:
         return failure_response(exc)
     except Exception:

@@ -9,6 +9,7 @@ import askNoRange from "../../fixtures/product/ask_no_range_citations.json";
 import askOk from "../../fixtures/product/ask_ok.json";
 import askStale from "../../fixtures/product/ask_stale.json";
 import filesOk from "../../fixtures/product/files_ok.json";
+import declarationsPartial from "../../fixtures/product/declarations_partial.json";
 import capabilitiesOk from "../../fixtures/product/capabilities_ok.json";
 import investigationCitation from "../../fixtures/product/investigation_citation_ok.json";
 import investigationNone from "../../fixtures/product/investigation_finished_none.json";
@@ -46,6 +47,7 @@ export const checked = {
   ],
   orient: conforms<Schemas["ProductOrient"]>(orientOk.body),
   files: conforms<Schemas["ProductFiles"]>(filesOk.body),
+  declarations: conforms<Schemas["ProductDeclarations"]>(declarationsPartial.body),
   locate: conforms<Schemas["ProductLocate"]>(locateOk.body),
   source: [
     conforms<Schemas["ProductSource"]>(sourcePartial.body),

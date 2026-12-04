@@ -32,6 +32,13 @@ SOURCE_TYPES = frozenset(
         "java source",
     }
 )
+# A 404 for a file means "no indexed document for this path in this generation".
+# It does not distinguish a path that never existed from a file with an
+# unsupported type or one whose extraction failed (see #478).
+FILE_NOT_INDEXED = (
+    "File is not indexed in this generation (not present, unsupported file "
+    "type, or not extractable)"
+)
 MAX_LINES = 500
 MAX_TEXT = 128 * 1024
 MAX_RESPONSE = 256 * 1024
@@ -440,7 +447,7 @@ def read_source(
             .limit(2),
         ).all()
         if not rows:
-            raise NavigationError(404, "FILE_NOT_FOUND", "File not found in generation")
+            raise NavigationError(404, "FILE_NOT_FOUND", FILE_NOT_INDEXED)
         if len(rows) != 1:
             raise NavigationError(
                 409, "AMBIGUOUS_PATH", "Multiple exact file identities"
