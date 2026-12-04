@@ -31,8 +31,8 @@ import re
 from typing import List, Optional
 
 from src.core.codebase.ir import (
-    CallSite, DeclarationCoverage, DeclarationOccurrence, ExtractionResult,
-    ImportRecord, SymbolRecord,
+    COMPLETENESS_NOT_ESTABLISHED, CallSite, DeclarationCoverage,
+    DeclarationOccurrence, ExtractionResult, ImportRecord, SymbolRecord,
 )
 from src.core.codebase.source_span import split_lines, verified_range
 
@@ -132,7 +132,7 @@ class PythonASTExtractor(ast.NodeVisitor):
         self.visit(tree)
         scope = "Python class, function and async function declarations"
         coverage = DeclarationCoverage(
-            "partial", scope, "Product equivalence unverified"
+            "partial", scope, COMPLETENESS_NOT_ESTABLISHED
         )
         if not tree.body:
             coverage = DeclarationCoverage(

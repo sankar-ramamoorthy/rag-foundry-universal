@@ -55,6 +55,18 @@ _ALL_SUFFIXES = _TS_SUFFIXES + _JS_SUFFIXES
 _FIELD_DEFINITION_TYPES = ("public_field_definition", "field_definition")
 _FUNCTION_VALUE_TYPES = ("arrow_function", "function_expression")
 
+# Declaration occurrences (#477) are lexically owned and independent of the
+# graph. A container the occurrence layer does not capture (class expression,
+# namespace, `declare module`, enum, named object literal) must not leave its
+# members owner-less or attached to a more distant declaration, so those
+# members are omitted and the coverage reason says so.
+_UNCAPTURED_CONTAINER_TYPES = ("class", "internal_module", "module", "enum_declaration")
+# An object literal is an anonymous argument-like value only in these
+# positions; anywhere else (binding, property, assignment, export, `as const`)
+# it names a container the inventory does not capture.
+_ANONYMOUS_OBJECT_PARENTS = ("arguments", "array", "return_statement")
+_OCCURRENCE_ONLY_METHODS = ("method_signature", "abstract_method_signature")
+
 
 def _classify(node: Node) -> Optional[Tuple[str, Node]]:
     """Return (kind, name_node) if `node` is symbol-bearing, else None.
@@ -99,6 +111,39 @@ def _classify(node: Node) -> Optional[Tuple[str, Node]]:
             return ("FUNCTION", name)
         return None
     return None
+
+
+def _occurrence_kind(node: Node) -> Optional[Tuple[str, Node]]:
+    """(kind, name_node) for a declaration that belongs in the occurrence
+    inventory. A superset of `_classify`: abstract classes and abstract or
+    overload signatures are occurrences without being graph symbols, so the
+    graph classifier (ADR-031 canonical IDs) stays untouched."""
+    classified = _classify(node)
+    if classified is not None:
+        return classified
+    t = node.type
+    name = node.child_by_field_name("name")
+    if name is None:
+        return None
+    if t == "abstract_class_declaration":
+        return ("CLASS", name)
+    if t == "function_signature":
+        return ("FUNCTION", name)
+    if t in _OCCURRENCE_ONLY_METHODS:
+        return ("METHOD", name)
+    return None
+
+
+def _is_uncaptured_container(node: Node) -> bool:
+    t = node.type
+    if t in _UNCAPTURED_CONTAINER_TYPES:
+        return True
+    if t == "class_declaration":
+        return node.child_by_field_name("name") is None
+    if t == "object":
+        parent = node.parent
+        return parent is None or parent.type not in _ANONYMOUS_OBJECT_PARENTS
+    return False
 
 
 def _enclosing_symbol_node(node: Node) -> Optional[Node]:
@@ -190,8 +235,15 @@ class TypeScriptExtractor:
 
         scope = "Named classes, functions, methods and function bindings"
         if self.doc_type == "typescript source":
-            scope += ", interfaces and interface method signatures"
-        coverage = DeclarationCoverage("partial", scope, "Anonymous callbacks omitted")
+            scope += (
+                ", abstract classes and members, function and method overload"
+                " signatures, interfaces and interface method signatures"
+            )
+        reason = (
+            "Anonymous callbacks omitted; members of class expressions, "
+            "namespaces, object literals and enums are not reported"
+        )
+        coverage = DeclarationCoverage("partial", scope, reason)
         if all(c.type == "comment" for c in tree.root_node.named_children):
             coverage = DeclarationCoverage(
                 "verified_empty", scope, "Parsed file contains only trivia"
@@ -226,22 +278,25 @@ class TypeScriptExtractor:
     ) -> tuple[List[SymbolRecord], list[DeclarationOccurrence]]:
         symbols: List[SymbolRecord] = [self._module_symbol(source_code)]
         occurrences: list[DeclarationOccurrence] = []
-        ordinals = {}
+        ordinals: Dict[int, int] = {}
+        omitted: set[int] = set()
         lines = split_lines(source_code)
         for node in symbol_nodes:
             if node.type in _FUNCTION_VALUE_TYPES:
                 continue
             classification = _classify(node)
             if classification is not None:
-                kind, name_node = classification
-                symbols.append(self._lower_symbol(node, kind, name_node))
-            elif node.type == "method_signature":
-                kind, name_node = "METHOD", node.child_by_field_name("name")
-            else:
+                symbols.append(self._lower_symbol(node, *classification))
+            occurrence = _occurrence_kind(node)
+            if occurrence is None:
                 continue
-            enclosing = _enclosing_symbol_node(node)
-            owner = ordinals[enclosing.id] if enclosing is not None else None
+            kind, name_node = occurrence
+            drop, owner_node = self._occurrence_owner(node, ordinals, omitted)
+            if drop:
+                omitted.add(node.id)
+                continue
             name = _text(name_node)
+            owner = ordinals[owner_node.id] if owner_node is not None else None
             if owner is not None:
                 name = f"{occurrences[owner].qualified_name}.{name}"
             candidate = node
@@ -253,6 +308,24 @@ class TypeScriptExtractor:
             ordinals[node.id] = len(occurrences)
             occurrences.append(DeclarationOccurrence(name, kind, owner, span))
         return symbols, occurrences
+
+    @staticmethod
+    def _occurrence_owner(
+        node: Node, ordinals: Dict[int, int], omitted: set[int]
+    ) -> Tuple[bool, Optional[Node]]:
+        """(drop, owner): the nearest captured declaration around `node`, or
+        drop=True when an uncaptured container (or an omitted owner) lies
+        between `node` and the file, so no honest owner exists."""
+        current = node.parent
+        while current is not None:
+            if _is_uncaptured_container(current):
+                return True, None
+            if _occurrence_kind(current) is not None:
+                if current.id in omitted or current.id not in ordinals:
+                    return True, None
+                return False, current
+            current = current.parent
+        return False, None
 
     def _build_imports(
         self, call_nodes: List[Node], import_nodes: List[Node]

@@ -326,3 +326,152 @@ def test_module_convention_leaves_bare_specifier_unchanged():
 def test_module_convention_dotted_path_none_for_non_ts_file():
     convention = TypeScriptModuleConvention()
     assert convention.dotted_path("src/main.py") is None
+
+
+# ---------------------------------------------------------------------
+# Declaration occurrences (#477): lexical ownership and overload capture
+# ---------------------------------------------------------------------
+
+OWNERSHIP_SOURCE = """abstract class Ab {
+  abstract am(): void;
+  concrete() {}
+}
+function f(a: string): void;
+function f(a: number): void;
+function f(a: any) { function inner() {} }
+class C {
+  m(a: string): void;
+  m(a: any) {}
+}
+const K = class {
+  km() {}
+};
+namespace N {
+  export function nf() {}
+}
+const o = {
+  om() {},
+};
+interface Port { send(): void; }
+export default class Def { dm() { [1].forEach(() => { function cb() {} }); } }
+"""
+
+# Captured from the extractor BEFORE #477 changed it. The graph must not move:
+# abstract members keep their owner-less graph paths, and no new symbol appears.
+GRAPH_BASELINE = {
+    "symbols": [
+        ["MODULE", "a", None, None, None],
+        ["METHOD", "concrete", "concrete", None, (3, 3)],
+        ["FUNCTION", "f", "f", None, (7, 7)],
+        ["FUNCTION", "inner", "f.inner", "f", (7, 7)],
+        ["CLASS", "C", "C", None, (8, 11)],
+        ["METHOD", "m", "C.m", "C", (10, 10)],
+        ["METHOD", "km", "km", None, (13, 13)],
+        ["FUNCTION", "nf", "nf", None, (16, 16)],
+        ["METHOD", "om", "om", None, (19, 19)],
+        ["INTERFACE", "Port", "Port", None, (21, 21)],
+        ["CLASS", "default", "default", None, (22, 22)],
+        ["METHOD", "dm", "default.dm", "default", (22, 22)],
+        ["FUNCTION", "cb", "default.dm.cb", "default.dm", (22, 22)],
+    ],
+    "calls": [["forEach", "default.dm", (22, 22)]],
+}
+
+
+def _graph_view(result):
+    return {
+        "symbols": [
+            [s.kind, s.name, s.symbol_path, s.parent_symbol_path, s.span]
+            for s in result.symbols
+        ],
+        "calls": [[c.callee_name, c.caller_symbol_path, c.span] for c in result.calls],
+    }
+
+
+def _inventory(result):
+    return [
+        (o.qualified_name, o.kind, o.owner_ordinal, o.verified_span)
+        for o in result.occurrences
+    ]
+
+
+def test_ownership_source_leaves_the_graph_untouched():
+    result = _extract(OWNERSHIP_SOURCE, "src/a.ts")
+    assert _graph_view(result) == GRAPH_BASELINE
+    assert result.imports == []
+
+
+def test_abstract_classes_and_members_are_owned_occurrences():
+    result = _extract(OWNERSHIP_SOURCE, "src/a.ts")
+    assert _inventory(result)[:3] == [
+        ("Ab", "CLASS", None, (1, 4)),
+        ("Ab.am", "METHOD", 0, (2, 2)),
+        ("Ab.concrete", "METHOD", 0, (3, 3)),
+    ]
+
+
+def test_function_and_method_overload_signatures_are_distinct_occurrences():
+    result = _extract(OWNERSHIP_SOURCE, "src/a.ts")
+    inventory = _inventory(result)
+    assert [i[:3] for i in inventory[3:7]] == [
+        ("f", "FUNCTION", None),
+        ("f", "FUNCTION", None),
+        ("f", "FUNCTION", None),
+        ("f.inner", "FUNCTION", 5),
+    ]
+    assert [i[3] for i in inventory[3:6]] == [(5, 5), (6, 6), (7, 7)]
+    assert [i[:3] for i in inventory[7:10]] == [
+        ("C", "CLASS", None),
+        ("C.m", "METHOD", 7),
+        ("C.m", "METHOD", 7),
+    ]
+    assert [i[3] for i in inventory[8:10]] == [(9, 9), (10, 10)]
+
+
+def test_members_of_uncaptured_named_containers_are_omitted_not_misowned():
+    names = [i[0] for i in _inventory(_extract(OWNERSHIP_SOURCE, "src/a.ts"))]
+    for omitted in ("km", "nf", "om"):
+        assert not any(n == omitted or n.endswith("." + omitted) for n in names)
+    # Anonymous callbacks lose no name, so their inner declarations stay.
+    assert "Def.dm.cb" in names
+    assert names[-5:] == ["Port", "Port.send", "Def", "Def.dm", "Def.dm.cb"]
+
+
+@pytest.mark.parametrize(
+    "source, omitted",
+    [
+        ("const K = class {\n  m() {}\n};\n", "m"),
+        ("export default class {\n  m() {}\n}\n", "m"),
+        ("namespace N {\n  export function nf() {}\n}\n", "nf"),
+        ("declare module 'x' {\n  export function dm(): void;\n}\n", "dm"),
+        ("const o = {\n  m() {},\n  n: function () {},\n};\n", "m"),
+        ("const o = {\n  m() { function deep() {} },\n};\n", "deep"),
+        ("enum E { A }\nfunction after() {}\n", "A"),
+    ],
+)
+def test_each_uncaptured_container_form_omits_its_members(source, omitted):
+    result = _extract(source, "src/a.ts")
+    names = [o.qualified_name for o in result.occurrences]
+    assert not any(n == omitted or n.endswith("." + omitted) for n in names)
+    owners = [o.owner_ordinal for o in result.occurrences]
+    assert all(o is None or o < len(names) for o in owners)
+
+
+def test_anonymous_object_argument_is_not_a_named_container():
+    result = _extract("foo({\n  m() {},\n});\n", "src/a.ts")
+    assert [o.qualified_name for o in result.occurrences] == ["m"]
+
+
+def test_scope_and_reason_state_what_the_inventory_leaves_out():
+    result = _extract(OWNERSHIP_SOURCE, "src/a.ts")
+    coverage = result.occurrence_coverage
+    assert coverage.status == "partial"
+    assert "abstract" in coverage.scope and "overload" in coverage.scope
+    for omitted in ("class expressions", "namespaces", "object literals", "enums"):
+        assert omitted in coverage.reason
+    assert "Anonymous callbacks" in coverage.reason
+
+
+def test_javascript_class_expression_members_are_omitted_too():
+    result = _extract("const K = class {\n  m() {}\n};\nfunction g() {}\n", "src/a.js")
+    assert [o.qualified_name for o in result.occurrences] == ["g"]
