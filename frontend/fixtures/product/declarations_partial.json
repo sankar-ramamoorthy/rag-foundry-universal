@@ -1,0 +1,27 @@
+{
+  "description": "Final page of a partial Rust inventory with an unknown source location.",
+  "request": {"method": "GET", "path": "/v1/product/repos/{repo_id}/declarations"},
+  "status": 200,
+  "body": {
+    "repo_id": "00000000-0000-4000-8000-000000000001",
+    "generation_id": "00000000-0000-4000-8000-000000000002",
+    "commit_sha": null,
+    "path": "src/lib.rs",
+    "coverage": "partial",
+    "scope": "Rust functions and methods",
+    "reason": "Macro expansion is outside scope",
+    "occurrences": [
+      {"ordinal": 0, "qualified_name": "open", "kind": "FUNCTION", "owner_ordinal": null,
+       "start_line": null, "end_line": null}
+    ],
+    "next_cursor": null,
+    "envelope": {
+      "schema_version": "1",
+      "repo_id": "00000000-0000-4000-8000-000000000001",
+      "generation_id": "00000000-0000-4000-8000-000000000002",
+      "commit_sha": null,
+      "coverage": "partial",
+      "limitations": ["Macro expansion is outside scope"]
+    }
+  }
+}

@@ -19,6 +19,8 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
+from shared.declaration_navigation import DeclarationPage
+
 from src.core import envelope, execution_policy, service
 from src.core.config import get_settings
 
@@ -88,6 +90,35 @@ async def source_files(
         commit_known=True,
     )
     return {**body, "envelope": env.model_dump()}
+
+
+async def declaration_page(repo_id, generation_id, path, limit, cursor):
+    response = await _ingestion_get(repo_id, "declarations", {
+        "generation_id": generation_id, "path": path, "limit": limit, "cursor": cursor,
+    })
+    if response.is_error:
+        return _passthrough_error(response)
+    page = DeclarationPage.model_validate(response.json())
+    if (UUID(page.repo_id), UUID(page.generation_id), page.path) != (
+        UUID(repo_id), UUID(generation_id), path,
+    ):
+        raise HTTPException(502, "Declaration page identity mismatch")
+    coverage: envelope.Coverage = "partial"
+    limitations = [page.reason]
+    if page.coverage == "unavailable":
+        coverage = "unknown"
+    elif page.coverage == "verified_empty":
+        if page.occurrences or page.next_cursor:
+            raise HTTPException(502, "Invalid empty inventory")
+        coverage = "complete"
+        limitations = []
+    if page.next_cursor:
+        limitations.append("more pages available; pass next_cursor")
+    env = await envelope.build(
+        repo_id, page.generation_id, coverage, limitations,
+        commit_sha=page.commit_sha, commit_known=True,
+    )
+    return {**page.model_dump(), "envelope": env.model_dump()}
 
 
 @router.get("/repos/{repo_id}/source/read")

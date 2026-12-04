@@ -54,7 +54,11 @@ from typing import Dict, List, Optional
 
 from tree_sitter import Node
 
-from src.core.codebase.ir import CallSite, ExtractionResult, ImportRecord, SymbolRecord
+from src.core.codebase.ir import (
+    COMPLETENESS_NOT_ESTABLISHED, CallSite, DeclarationCoverage,
+    DeclarationOccurrence, ExtractionResult, ImportRecord, SymbolRecord,
+)
+from src.core.codebase.source_span import split_lines, verified_range
 from src.core.extractors.treesitter.base import (
     language_for_path,
     parser_for_path,
@@ -233,11 +237,50 @@ class PythonTreeSitterExtractor:
         call_nodes = self._sorted_captures(language, CALLS_QUERY, tree.root_node)
 
         symbols = [self._module_symbol(source_code)]
-        symbols.extend(self._build_symbol(node) for node in symbol_nodes)
+        lines = split_lines(source_code)
+        ordinals = {}
+        occurrences: list[DeclarationOccurrence] = []
+        for node in symbol_nodes:
+            symbol = self._build_symbol(node)
+            symbols.append(symbol)
+            parent = self._enclosing_def.get(node.id)
+            owner = ordinals.get(parent.id) if parent is not None else None
+            name = symbol.name
+            kind = "CLASS" if node.type == "class_definition" else "FUNCTION"
+            if owner is not None:
+                enclosing = occurrences[owner]
+                name = f"{enclosing.qualified_name}.{name}"
+                if kind == "FUNCTION" and enclosing.kind == "CLASS":
+                    kind = "METHOD"
+            if symbol.metadata.get("is_async"):
+                kind = f"ASYNC_{kind}"
+            end, point = _effective_end(node)
+            declaration = self._source_bytes[node.start_byte:end].decode("utf-8")
+            span = verified_range(lines, point.row + 1, declaration)
+            ordinals[node.id] = len(occurrences)
+            occurrences.append(DeclarationOccurrence(name, kind, owner, span))
         imports = self._build_imports(import_nodes)
         calls = [c for node in call_nodes if (c := self._build_call(node)) is not None]
 
-        return ExtractionResult(symbols=symbols, imports=imports, calls=calls)
+        scope = "Python class, function and async function declarations"
+        coverage = DeclarationCoverage(
+            "partial", scope, COMPLETENESS_NOT_ESTABLISHED
+        )
+        if tree.root_node.has_error:
+            coverage = DeclarationCoverage(
+                "partial", scope, "Parser recovered from errors"
+            )
+        elif all(c.type == "comment" for c in tree.root_node.named_children):
+            coverage = DeclarationCoverage(
+                "verified_empty", scope, "Only trivia in module"
+            )
+        return ExtractionResult(
+            symbols=symbols,
+            imports=imports,
+            calls=calls,
+            occurrences=occurrences,
+            occurrence_coverage=coverage,
+        )
 
     def _sorted_captures(self, language, query_source: str, root: Node) -> List[Node]:
         captures = run_query(language, query_source, root)

@@ -5,6 +5,7 @@ Only run against an explicitly local *_test database. Never write to production.
 
 import hashlib
 import uuid
+from dataclasses import asdict
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from urllib.parse import urlparse
@@ -20,6 +21,9 @@ from shared.models.document_node import DocumentNode
 from src.api.errors import register_error_handlers
 from src.api.v1 import source_navigation as api
 from src.core import source_navigation as source
+from src.core.declaration_navigation import read_declarations
+from src.core.codebase.ir import DeclarationOccurrence
+from src.core.extractors.treesitter.java import JavaExtractor
 from src.core.codebase.codebase_persistence import CodebaseGraphPersistence
 from src.core.config import get_settings
 from src.core.database_session import get_sessionmaker
@@ -63,7 +67,7 @@ def client(app):
     return TestClient(app)
 
 
-def publish(repo, files, status="completed", ranges=None):
+def publish(repo, files, status="completed", ranges=None, occurrences=None):
     gen = uuid.uuid4()
     with get_sessionmaker()() as session:
         manager = StatusManager(session)
@@ -86,12 +90,161 @@ def publish(repo, files, status="completed", ranges=None):
                     "ingestion_id": str(gen),
                 }
             )
-        CodebaseGraphPersistence(session=session).persist_graph(repo, nodes, [])
+        CodebaseGraphPersistence(session).persist_graph(repo, nodes, [], occurrences)
         if status == "completed":
             manager.mark_completed(gen)
         elif status == "failed":
             manager.mark_failed(gen)
     return str(gen)
+
+
+def test_declaration_pages_and_generation_fence(repos, client):
+    repo, _ = repos
+    path = "Sample.java"
+    methods = [f"  void f{i}() {{}}" for i in range(66)]
+    content = "\n".join(["class Sample {", *methods, "}"])
+    extracted = JavaExtractor(path).extract(content)
+    files = [(path, content, "java source")]
+    gen = publish(
+        repo, files, occurrences={path: extracted.occurrences},
+        ranges={path: {"occurrence_coverage": asdict(extracted.occurrence_coverage)}},
+    )
+    response = client.get(
+        f"/v1/repos/{repo}/source/declarations",
+        params={"generation_id": gen, "path": path, "limit": 63},
+    )
+    assert response.status_code == 200
+    first = response.json()
+    assert len(first["occurrences"]) == 63
+    page = read_declarations(repo, gen, path, cursor=first["next_cursor"])
+    assert [o["ordinal"] for o in page["occurrences"]] == [63, 64, 65, 66]
+    assert page["occurrences"][-1]["owner_ordinal"] == 0
+    assert page["occurrences"][-1]["end_line"] == 67
+    assert page["coverage"] == "partial" and page["next_cursor"] is None
+    with pytest.raises(source.NavigationError) as exc:
+        read_declarations(repo, gen, "Other.java", cursor=first["next_cursor"])
+    assert exc.value.status == 400
+    new_gen = publish(repo, files + [("README.md", "# notes\n", "markdown")])
+    unavailable = read_declarations(repo, new_gen, path)
+    assert unavailable["coverage"] == "unavailable"
+    assert unavailable["reason_code"] == "inventory_not_available"
+    assert "legacy" not in unavailable["reason"].lower()
+    unsupported = read_declarations(repo, new_gen, "README.md")
+    assert unsupported["coverage"] == "unavailable"
+    assert unsupported["reason_code"] == "unsupported_language"
+    assert page["reason_code"] is None
+    with pytest.raises(source.NavigationError) as missing:
+        read_declarations(repo, new_gen, "Missing.java")
+    assert missing.value.status == 404
+    assert "not indexed in this generation" in missing.value.body["message"]
+    with pytest.raises(source.NavigationError) as exc:
+        read_declarations(repo, gen, path, cursor=first["next_cursor"])
+    assert exc.value.status == 409
+
+
+@pytest.mark.parametrize(
+    ("name_bytes", "error_code", "query_count"),
+    [(source.MAX_SCAN + 1, "SCAN_LIMIT_EXCEEDED", 3),
+     (source.MAX_RESPONSE + 1, "RESPONSE_TOO_LARGE", 4)],
+)
+def test_declaration_page_byte_limits(repos, name_bytes, error_code, query_count):
+    repo, _ = repos
+    path = "Large.java"
+    profile = {"scope": "test methods", "reason": "synthetic", "status": "partial"}
+    items = [DeclarationOccurrence("x" * name_bytes, "METHOD", None, None)]
+    gen = publish(
+        repo, [(path, "class Large {}", "java source")],
+        occurrences={path: items}, ranges={path: {"occurrence_coverage": profile}},
+    )
+    budget = source.Budget()
+    with pytest.raises(source.NavigationError) as exc:
+        read_declarations(repo, gen, path, budget=budget)
+    assert exc.value.status == 413
+    assert exc.value.body["error_code"] == error_code
+    # The scan-size rejection must precede selecting the JSONB payload.
+    assert budget.queries == query_count
+
+
+def test_dense_inventory_late_page_reads_one_block(repos):
+    repo, _ = repos
+    path = "Dense.java"
+    profile = {"scope": "test methods", "reason": "synthetic", "status": "partial"}
+    items = [DeclarationOccurrence(f"m{i}", "METHOD", None, None)
+             for i in range(1025)]
+    gen = publish(
+        repo, [(path, "class Dense {}", "java source")],
+        occurrences={path: items}, ranges={path: {"occurrence_coverage": profile}},
+    )
+    cursor = None
+    for start in range(0, len(items), 64):
+        budget = source.Budget()
+        page = read_declarations(repo, gen, path, 64, cursor, budget=budget)
+        assert page["occurrences"][0]["ordinal"] == start
+        assert budget.queries == 4
+        cursor = page["next_cursor"]
+    assert cursor is None and len(page["occurrences"]) == 1
+    assert 0 < budget.scanned < 64
+
+
+@pytest.mark.parametrize("terminal_status", ["completed", "failed"])
+def test_block_replacement_during_late_page_read(monkeypatch, repos, terminal_status):
+    repo, other = repos
+    path = "Worker.java"
+
+    def inventory(target, label, count, status="completed"):
+        items = [DeclarationOccurrence(f"{label}{i}", "METHOD", None, None)
+                 for i in range(count)]
+        profile = {"scope": "test methods", "reason": label, "status": "partial"}
+        return publish(target, [(path, "class Worker {}", "java source")],
+                       status=status, occurrences={path: items},
+                       ranges={path: {"occurrence_coverage": profile}})
+
+    old = inventory(repo, "old", 640)
+    independent = inventory(other, "independent", 1)
+    cursor = None
+    for _ in range(9):
+        cursor = read_declarations(repo, old, path, 64, cursor)["next_cursor"]
+    assert cursor is not None
+    entered, resume = Event(), Event()
+    original = source.Budget.execute
+
+    def pause_after_size(budget, session, statement):
+        result = original(budget, session, statement)
+        if "sum(payload_bytes)" in str(statement):
+            entered.set()
+            assert resume.wait(4)
+        return result
+
+    with monkeypatch.context() as patch, ThreadPoolExecutor() as executor:
+        patch.setattr(source.Budget, "execute", pause_after_size)
+        future = executor.submit(read_declarations, repo, old, path, 64, cursor)
+        try:
+            assert entered.wait(4)
+            current = inventory(repo, "new", 512, terminal_status)
+        finally:
+            resume.set()
+        page = future.result(timeout=5)
+    assert page["generation_id"] == old and page["reason"] == "old"
+    assert [o["qualified_name"] for o in page["occurrences"]] == [
+        f"old{i}" for i in range(576, 640)
+    ]
+    with pytest.raises(source.NavigationError) as exc:
+        read_declarations(repo, old, path, 64, cursor)
+    assert exc.value.status == (409 if terminal_status == "completed" else 404)
+    if terminal_status == "completed":
+        assert read_declarations(repo, current, path)["reason"] == "new"
+    else:
+        with pytest.raises(source.NavigationError) as exc:
+            read_declarations(repo, current, path)
+        assert exc.value.body["error_code"] == "GENERATION_UNAVAILABLE"
+    assert read_declarations(other, independent, path)["reason"] == "independent"
+    with get_sessionmaker()() as session:
+        blocks = session.execute(text("""
+            SELECT b.block_no FROM ingestion_service.declaration_blocks b
+            JOIN ingestion_service.document_nodes n USING (document_id)
+            WHERE n.repo_id = :repo AND n.canonical_id = :path ORDER BY b.block_no
+        """), {"repo": repo, "path": path}).scalars().all()
+        assert blocks == list(range(8))
 
 
 def read(client, repo, gen, path="a.py", **params):
@@ -415,3 +568,99 @@ def test_new_and_missing_repositories_have_distinct_explicit_failures(client, re
     assert pending.status_code == 404
     assert pending.json()["error_code"] == "GENERATION_UNAVAILABLE"
     assert pending.json()["details"]["generation_status"] == "building"
+
+
+def _java_inventory(path, content):
+    extracted = JavaExtractor(path).extract(content)
+    return {
+        "files": [(path, content, "java source")],
+        "occurrences": {path: extracted.occurrences},
+        "ranges": {
+            path: {"occurrence_coverage": asdict(extracted.occurrence_coverage)}
+        },
+    }
+
+
+def _block_counts(session, repo):
+    rows = session.execute(
+        text(
+            "SELECT count(*) FROM ingestion_service.declaration_blocks b "
+            "JOIN ingestion_service.document_nodes d USING (document_id) "
+            "WHERE d.repo_id = :repo"
+        ),
+        {"repo": repo},
+    ).scalar_one()
+    orphans = session.execute(
+        text(
+            "SELECT count(*) FROM ingestion_service.declaration_blocks b "
+            "LEFT JOIN ingestion_service.document_nodes d USING (document_id) "
+            "WHERE d.document_id IS NULL"
+        )
+    ).scalar_one()
+    return rows, orphans
+
+
+def test_repository_deletion_removes_its_declaration_blocks_and_nothing_else(repos):
+    """WP1b: deleting a repository leaves no orphan block and spares a sibling
+    repository that has the same file path."""
+    doomed, survivor = repos
+    inventory = _java_inventory(
+        "Sample.java", "class Sample {\n  void a() {}\n  void b() {}\n}\n"
+    )
+    doomed_gen = publish(doomed, **inventory)
+    survivor_gen = publish(survivor, **inventory)
+    with get_sessionmaker()() as session:
+        assert _block_counts(session, doomed)[0] == 1
+        assert _block_counts(session, survivor)[0] == 1
+        deleted = CodebaseGraphPersistence(session).delete_repo_nodes(doomed)
+        assert deleted > 0
+        assert _block_counts(session, doomed)[0] == 0
+        assert _block_counts(session, survivor)[0] == 1
+        assert _block_counts(session, survivor)[1] == 0
+    page = read_declarations(survivor, survivor_gen, "Sample.java")
+    assert [o["qualified_name"] for o in page["occurrences"]] == [
+        "Sample", "Sample.a", "Sample.b",
+    ]
+    with pytest.raises(source.NavigationError) as exc:
+        read_declarations(doomed, doomed_gen, "Sample.java")
+    assert exc.value.status == 404
+
+
+def test_verified_empty_inventory_survives_persistence_and_the_http_api(repos, client):
+    """WP1b: a positively verified empty inventory is stored as such (count 0,
+    no block) and read back as verified_empty, distinct from an unavailable one."""
+    repo, _ = repos
+    inventory = _java_inventory("Empty.java", "// no declarations\n")
+    assert inventory["occurrences"]["Empty.java"] == []
+    gen = publish(
+        repo,
+        inventory["files"] + [("Legacy.java", "class Legacy {}", "java source")],
+        occurrences=inventory["occurrences"],
+        ranges=inventory["ranges"],
+    )
+    with get_sessionmaker()() as session:
+        row = session.execute(
+            select(DocumentNode.occurrence_count, DocumentNode.occurrence_coverage)
+            .where(
+                DocumentNode.repo_id == repo,
+                DocumentNode.canonical_id == "Empty.java",
+            )
+        ).one()
+        assert row.occurrence_count == 0
+        assert row.occurrence_coverage["status"] == "verified_empty"
+        assert _block_counts(session, repo)[0] == 0
+    empty = client.get(
+        f"/v1/repos/{repo}/source/declarations",
+        params={"generation_id": gen, "path": "Empty.java"},
+    )
+    assert empty.status_code == 200
+    body = empty.json()
+    assert body["coverage"] == "verified_empty"
+    assert body["occurrences"] == [] and body["next_cursor"] is None
+    assert body["reason_code"] is None
+    unavailable = client.get(
+        f"/v1/repos/{repo}/source/declarations",
+        params={"generation_id": gen, "path": "Legacy.java"},
+    ).json()
+    assert unavailable["coverage"] == "unavailable"
+    assert unavailable["reason_code"] == "inventory_not_available"

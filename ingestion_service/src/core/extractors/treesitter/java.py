@@ -67,7 +67,11 @@ from typing import Dict, List, Optional, Tuple
 
 from tree_sitter import Node
 
-from src.core.codebase.ir import CallSite, ExtractionResult, ImportRecord, SymbolRecord
+from src.core.codebase.ir import (
+    CallSite, DeclarationCoverage, DeclarationOccurrence, ExtractionResult,
+    ImportRecord, SymbolRecord,
+)
+from src.core.codebase.source_span import split_lines, verified_range
 from src.core.extractors.treesitter.base import (
     language_for_path,
     parser_for_path,
@@ -166,6 +170,20 @@ def _is_locally_nested(node: Node) -> bool:
     return False
 
 
+def _in_enum_constant_body(node: Node) -> bool:
+    """True when `node` sits in an enum constant's class body before reaching
+    its enclosing type. Such members belong to an anonymous subclass, not to
+    the enum, so the occurrence layer omits them (the graph is unchanged)."""
+    current = node.parent
+    while current is not None:
+        if current.type == "enum_constant":
+            return True
+        if _classify(current) is not None:
+            return False
+        current = current.parent
+    return False
+
+
 def _enclosing_symbol_node(node: Node) -> Optional[Node]:
     current = node.parent
     while current is not None:
@@ -201,11 +219,26 @@ class JavaExtractor:
         call_nodes = self._sorted_captures(language, CALLS_QUERY, tree.root_node)
         import_nodes = self._sorted_captures(language, IMPORTS_QUERY, tree.root_node)
 
-        symbols = self._build_symbols(source_code, symbol_nodes)
+        symbols, occurrences = self._build_symbols(source_code, symbol_nodes)
         imports = self._build_imports(import_nodes)
         calls = self._build_calls(call_nodes)
 
-        return ExtractionResult(symbols=symbols, imports=imports, calls=calls)
+        scope = "Java types, member types, methods and constructors"
+        coverage = DeclarationCoverage(
+            "partial",
+            scope,
+            "Local and anonymous types are outside extraction scope; "
+            "enum-constant bodies are not reported",
+        )
+        if all(child.type in {"line_comment", "block_comment"}
+               for child in tree.root_node.named_children):
+            coverage = DeclarationCoverage(
+                "verified_empty", scope, "Parsed compilation unit contains only trivia"
+            )
+        return ExtractionResult(
+            symbols=symbols, imports=imports, calls=calls,
+            occurrences=occurrences, occurrence_coverage=coverage,
+        )
 
     def _parse(self, source_code: str):
         parser = parser_for_path(self.relative_path)
@@ -261,9 +294,13 @@ class JavaExtractor:
 
     def _build_symbols(
         self, source_code: str, symbol_nodes: List[Node]
-    ) -> List[SymbolRecord]:
+    ) -> tuple[List[SymbolRecord], list[DeclarationOccurrence]]:
         symbols: List[SymbolRecord] = [self._module_symbol(source_code)]
         method_groups: Dict[Tuple[Optional[str], str], List[Node]] = {}
+        occurrences: list[DeclarationOccurrence] = []
+        ordinals: dict[int, int] = {}
+        omitted: set[int] = set()
+        lines = split_lines(source_code)
 
         for node in symbol_nodes:
             if _is_locally_nested(node):
@@ -279,19 +316,31 @@ class JavaExtractor:
                     bare_name = _text(node.child_by_field_name("name"))
                 key = (parent_path, bare_name)
                 method_groups.setdefault(key, []).append(node)
+                qualified_name = f"{parent_path}.{bare_name}"
+                kind = "METHOD"
+            else:
+                classification = _classify(node)
+                if classification is None:
+                    continue
+                kind, _ = classification
+                enclosing = _enclosing_symbol_node(node)
+                symbols.append(self._lower_type_symbol(node, kind, enclosing))
+                qualified_name = self._symbol_path_of(node)
+            if _in_enum_constant_body(node) or (
+                enclosing is not None and enclosing.id in omitted
+            ):
+                omitted.add(node.id)  # the graph above already took it
                 continue
-
-            classification = _classify(node)
-            if classification is None:
-                continue
-            kind, _ = classification
-            enclosing = _enclosing_symbol_node(node)
-            symbols.append(self._lower_type_symbol(node, kind, enclosing))
+            ordinals[node.id] = len(occurrences)
+            occurrences.append(DeclarationOccurrence(
+                qualified_name, kind, ordinals[enclosing.id] if enclosing else None,
+                verified_range(lines, node.end_point.row + 1, _text(node)),
+            ))
 
         for (parent_path, bare_name), nodes in method_groups.items():
             symbols.append(self._lower_method_group(parent_path, bare_name, nodes))
 
-        return symbols
+        return symbols, occurrences
 
     def _lower_type_symbol(
         self, node: Node, kind: str, enclosing: Optional[Node]

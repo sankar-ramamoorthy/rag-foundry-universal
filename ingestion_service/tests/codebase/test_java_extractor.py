@@ -6,6 +6,9 @@ asserting directly on the IR (SymbolRecord/ImportRecord/CallSite) this
 extractor emits — GraphAssembler resolution itself is covered separately
 in test_java_repo_graph_golden.py.
 """
+import json
+from pathlib import Path
+
 import pytest
 
 from src.core.extractors.treesitter.java import JavaExtractor
@@ -19,6 +22,34 @@ def _extract(source: str, relative_path: str = "src/main/java/com/acme/Sample.ja
 
 def _by_kind(result, kind):
     return [s for s in result.symbols if s.kind == kind]
+
+
+def test_occurrences_preserve_each_frozen_overload_and_owner():
+    root = Path(__file__).resolve().parents[3]
+    fixture = root / "DOCS/evaluations/declaration-survival/fixture.json"
+    case = json.loads(fixture.read_text())["Sample.java"]
+    result = _extract("\n".join(case["lines"]) + "\n")
+    assert result.occurrences is not None
+    observed = []
+    for occurrence in result.occurrences:
+        assert occurrence.verified_span is not None
+        observed.append([occurrence.qualified_name, *occurrence.verified_span])
+    assert observed == case["expected"]
+    assert [o.owner_ordinal for o in result.occurrences] == [None, 0, 0]
+    assert len(_by_kind(result, "METHOD")) == 1
+
+
+@pytest.mark.parametrize("source", ["", "  \n", "// no declarations\n", "/* empty */"])
+def test_empty_java_inventory_requires_positive_parse_evidence(source):
+    result = _extract(source)
+    assert result.occurrences == []
+    assert result.occurrence_coverage.status == "verified_empty"
+
+
+def test_missing_java_construct_cannot_establish_empty_inventory():
+    result = _extract("@interface Marker {}")
+    assert result.occurrences == []
+    assert result.occurrence_coverage.status == "partial"
 
 
 # ---------------------------------------------------------------------
@@ -262,3 +293,45 @@ def test_wildcard_import_recorded_unresolved():
 def test_static_import_not_extracted():
     result = _extract("import static com.acme.Consts.MAX;\nclass Sample { }")
     assert result.imports == []
+
+
+# ---------------------------------------------------------------------
+# Declaration occurrences (#477): enum-constant bodies
+# ---------------------------------------------------------------------
+
+ENUM_CONSTANT_BODY = """enum E {
+    A { void m() {} class Inner { void n() {} } },
+    B;
+    void m() {}
+    void own() {}
+}
+"""
+
+
+def test_enum_constant_body_members_are_not_attributed_to_the_enum():
+    result = _extract(ENUM_CONSTANT_BODY)
+    inventory = [
+        (o.qualified_name, o.kind, o.owner_ordinal) for o in result.occurrences
+    ]
+    assert inventory == [
+        ("E", "ENUM", None),
+        ("E.m", "METHOD", 0),
+        ("E.own", "METHOD", 0),
+    ]
+    assert result.occurrences[1].verified_span == (4, 4)
+    assert "enum-constant bodies" in result.occurrence_coverage.reason
+
+
+def test_enum_constant_body_leaves_the_graph_untouched():
+    result = _extract(ENUM_CONSTANT_BODY)
+    graph = [
+        (s.kind, s.symbol_path, s.parent_symbol_path, s.span) for s in result.symbols
+    ]
+    assert graph == [
+        ("MODULE", None, None, None),
+        ("ENUM", "E", None, (1, 6)),
+        ("CLASS", "E.Inner", "E", (2, 2)),
+        ("METHOD", "E.m", "E", (2, 2)),
+        ("METHOD", "E.Inner.n", "E.Inner", (2, 2)),
+        ("METHOD", "E.own", "E", (5, 5)),
+    ]

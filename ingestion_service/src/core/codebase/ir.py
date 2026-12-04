@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
+from typing import Literal
 
 
 @dataclass(frozen=True)
@@ -67,9 +68,36 @@ class InheritRecord:
 
 
 @dataclass(frozen=True)
+class DeclarationOccurrence:
+    qualified_name: str
+    kind: str
+    owner_ordinal: int | None
+    verified_span: tuple[int, int] | None
+
+
+# Why a non-empty inventory is never reported as complete. Extraction
+# completeness, source fidelity and product equivalence are different claims;
+# this states only the first and does not deny or assert the others.
+COMPLETENESS_NOT_ESTABLISHED = (
+    "Completeness within the declared extraction scope has not been "
+    "independently established."
+)
+
+
+@dataclass(frozen=True)
+class DeclarationCoverage:
+    status: Literal["partial", "verified_empty"]
+    scope: str
+    reason: str
+
+
+@dataclass(frozen=True)
 class ExtractionResult:
     """Everything one extractor produces for one file."""
     symbols: List[SymbolRecord]
     imports: List[ImportRecord] = field(default_factory=list)
     calls: List[CallSite] = field(default_factory=list)
     inherits: List[InheritRecord] = field(default_factory=list)
+    # None means this extractor supplied no occurrence inventory.
+    occurrences: list[DeclarationOccurrence] | None = None
+    occurrence_coverage: DeclarationCoverage | None = None

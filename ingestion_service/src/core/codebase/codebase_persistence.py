@@ -10,6 +10,7 @@ Requires:
 - RepoGraphBuilder output nodes and relationships
 """
 
+import json
 import uuid
 from typing import List, Optional
 from sqlalchemy import text, func, select
@@ -24,6 +25,7 @@ from shared.models.document_relationship import DocumentRelationship
 #from shared.models.vector_chunk import VectorChunk
 from src.core.database_session import get_sessionmaker
 from src.core.codebase.identity import build_canonical_id
+from src.core.codebase.ir import DeclarationOccurrence
 from src.core.codebase.provenance_classifier import classify_node
 
 logger = logging.getLogger(__name__)
@@ -94,6 +96,8 @@ class CodebaseGraphPersistence:
         "provenance",
         "start_line",
         "end_line",
+        "occurrence_count",
+        "occurrence_coverage",
     )
 
     def persist_graph(
@@ -101,6 +105,7 @@ class CodebaseGraphPersistence:
         repo_id: str,
         nodes: List[dict],
         relationships: List[dict],
+        occurrences: dict[str, list[DeclarationOccurrence]] | None = None,
     ) -> dict:
         """
         Atomically upsert a repo's graph (F-06/F-09, WP-S3; R1/R2, issue #196).
@@ -146,6 +151,7 @@ class CodebaseGraphPersistence:
         Returns {"deleted", "nodes", "relationships", "skipped_relationships"}.
         """
         node_rows: List[dict] = []
+        occurrences = occurrences or {}
         canonical_ids: List[str] = []
         for node in nodes:
             relative_path = node.get("relative_path", "Unknown")
@@ -153,6 +159,13 @@ class CodebaseGraphPersistence:
                 relative_path, node.get("symbol_path")
             )
             canonical_ids.append(canonical_id)
+            profile = node.get("occurrence_coverage")
+            if (profile is None) != (canonical_id not in occurrences):
+                raise ValueError("Declaration coverage and inventory must be paired")
+            if profile and profile["status"] == "verified_empty" and occurrences.get(
+                canonical_id
+            ):
+                raise ValueError("Verified empty inventory contains declarations")
             doc_type = node.get("doc_type", "unknown")
             text_value = node.get("text", "")
             node_rows.append(
@@ -175,6 +188,11 @@ class CodebaseGraphPersistence:
                     # row can never keep a stale range.
                     "start_line": node.get("start_line"),
                     "end_line": node.get("end_line"),
+                    "occurrence_count": (
+                        len(occurrences[canonical_id]) if canonical_id in occurrences
+                        else None
+                    ),
+                    "occurrence_coverage": node.get("occurrence_coverage"),
                     # Issue #199 (ADR-053, Stage B1): recomputed on every
                     # upsert -- including a reused, otherwise-unchanged
                     # row -- so a classifier-version bump reclassifies
@@ -243,6 +261,7 @@ class CodebaseGraphPersistence:
                     .where(DocumentNode.repo_id == repo_id)
                 ).all()
                 canonical_to_doc = {r.canonical_id: r.document_id for r in rows}
+                self._replace_occurrences(repo_id, canonical_to_doc, occurrences)
 
                 # 4) Full repo-scoped relationship replace (R2) — a reused
                 #    node's stale edges must not survive just because the
@@ -302,6 +321,38 @@ class CodebaseGraphPersistence:
     # -----------------------------
     # Retrieval
     # -----------------------------
+    def _replace_occurrences(self, repo_id, documents, inventories):
+        # Reused module rows keep their UUID across generations. Refresh their
+        # blocks in the same locked transaction as the parent generation tag.
+        self._session.execute(text("""
+            DELETE FROM ingestion_service.declaration_blocks b
+            USING ingestion_service.document_nodes n
+            WHERE b.document_id = n.document_id AND n.repo_id = :repo
+        """), {"repo": repo_id})
+        insert = text("""
+            INSERT INTO ingestion_service.declaration_blocks
+                (document_id, block_no, entries, payload_bytes)
+            VALUES (:document, :block, CAST(:payload AS jsonb), :size)
+        """)
+        pending = []
+        for path, items in inventories.items():
+            for start in range(0, len(items), 64):
+                entries = []
+                for ordinal, item in enumerate(items[start:start + 64], start):
+                    owner = item.owner_ordinal
+                    if owner is not None and not 0 <= owner < ordinal:
+                        raise ValueError("Occurrence owner must precede its child")
+                    entries.append([item.qualified_name, item.kind, item.owner_ordinal,
+                                    item.verified_span])
+                payload = json.dumps(entries, ensure_ascii=True)
+                pending.append({"document": documents[path], "block": start // 64,
+                                "payload": payload, "size": len(payload)})
+                if len(pending) == 64:
+                    self._session.execute(insert, pending)
+                    pending.clear()
+        if pending:
+            self._session.execute(insert, pending)
+
     def get_node_by_canonical_id(
         self, repo_id: str, canonical_id: str
     ) -> Optional[DocumentNode]:

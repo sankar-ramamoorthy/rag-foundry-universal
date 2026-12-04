@@ -8,6 +8,9 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
+from shared.declaration_navigation import DeclarationPage
+from src.core.declaration_navigation import read_declarations
+
 from src.api.v1.models import ErrorResponse
 from src.core import source_navigation as source
 
@@ -113,6 +116,16 @@ def find_files(
             budget=budget,
         )
     )
+
+
+@router.get("/declarations", response_model=DeclarationPage, responses=ERRORS)
+def declarations(
+    repo_id: str, generation_id: str, path: str, limit: int = 50,
+    cursor: str | None = None,
+):
+    return respond(lambda budget: read_declarations(
+        repo_id, generation_id, path, limit, cursor, budget=budget,
+    ))
 
 
 @router.get("/read", response_model=ReadResponse, responses=ERRORS)

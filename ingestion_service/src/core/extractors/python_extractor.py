@@ -30,7 +30,11 @@ import ast
 import re
 from typing import List, Optional
 
-from src.core.codebase.ir import CallSite, ExtractionResult, ImportRecord, SymbolRecord
+from src.core.codebase.ir import (
+    COMPLETENESS_NOT_ESTABLISHED, CallSite, DeclarationCoverage,
+    DeclarationOccurrence, ExtractionResult, ImportRecord, SymbolRecord,
+)
+from src.core.codebase.source_span import split_lines, verified_range
 
 DEFAULT_DOC_TYPE = "python source"
 
@@ -51,7 +55,9 @@ def _splitlines_no_ff(source: str) -> list[str]:
     return lines
 
 
-def _source_segment(lines: list[str], node) -> Optional[str]:
+def _source_segment(
+    lines: list[str], node, *, include_decorators=True
+) -> Optional[str]:
     try:
         if node.end_lineno is None or node.end_col_offset is None:
             return None
@@ -60,7 +66,7 @@ def _source_segment(lines: list[str], node) -> Optional[str]:
         col_offset = node.col_offset
         end_col_offset = node.end_col_offset
         decorators = getattr(node, "decorator_list", None)
-        if decorators:
+        if decorators and include_decorators:
             # Issue #311: node.lineno is the `def`/`class` line, so the
             # decorators above it were dropped from the stored text. Start
             # at the first decorator's `@` (the decorator expression begins
@@ -108,6 +114,9 @@ class PythonASTExtractor(ast.NodeVisitor):
         tree = ast.parse(source_code)
         annotate_parents(tree)
         self._source_lines = _splitlines_no_ff(source_code)
+        self._verification_lines = split_lines(source_code)
+        self._occurrences: list[DeclarationOccurrence] = []
+        self._owners: list[int] = []
 
         # Emit MODULE symbol
         self.symbols.append(SymbolRecord(
@@ -121,10 +130,20 @@ class PythonASTExtractor(ast.NodeVisitor):
         ))
 
         self.visit(tree)
+        scope = "Python class, function and async function declarations"
+        coverage = DeclarationCoverage(
+            "partial", scope, COMPLETENESS_NOT_ESTABLISHED
+        )
+        if not tree.body:
+            coverage = DeclarationCoverage(
+                "verified_empty", scope, "Only trivia in module"
+            )
         return ExtractionResult(
             symbols=self.symbols,
             imports=self.imports,
             calls=self.call_sites,
+            occurrences=self._occurrences,
+            occurrence_coverage=coverage,
         )
 
     # ------------------------------------------------------------------
@@ -162,9 +181,7 @@ class PythonASTExtractor(ast.NodeVisitor):
             },
         ))
 
-        self.scope_stack.append(symbol_path)
-        self.generic_visit(node)
-        self.scope_stack.pop()
+        self._visit_declaration_body(node, symbol_path)
 
     def visit_FunctionDef(self, node: ast.FunctionDef):
         parent_class = self._get_parent_class(node)
@@ -193,9 +210,27 @@ class PythonASTExtractor(ast.NodeVisitor):
             },
         ))
 
+        self._visit_declaration_body(node, symbol_path)
+
+    def _visit_declaration_body(self, node, symbol_path):
+        owner = self._owners[-1] if self._owners else None
+        name = node.name
+        kind = "CLASS" if isinstance(node, ast.ClassDef) else "FUNCTION"
+        if owner is not None:
+            parent = self._occurrences[owner]
+            name = f"{parent.qualified_name}.{name}"
+            if kind == "FUNCTION" and parent.kind == "CLASS":
+                kind = "METHOD"
+        if isinstance(node, ast.AsyncFunctionDef):
+            kind = f"ASYNC_{kind}"
+        source = _source_segment(self._source_lines, node, include_decorators=False)
+        span = verified_range(self._verification_lines, node.end_lineno, source or "")
+        self._owners.append(len(self._occurrences))
+        self._occurrences.append(DeclarationOccurrence(name, kind, owner, span))
         self.scope_stack.append(symbol_path)
         self.generic_visit(node)
         self.scope_stack.pop()
+        self._owners.pop()
 
     # F-01: async defs must produce FUNCTION/METHOD symbols too —
     # without this alias every `async def` was invisible to the graph

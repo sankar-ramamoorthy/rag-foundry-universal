@@ -19,6 +19,7 @@ Run with DATABASE_URL pointing at the test DB (localhost:5433), e.g.:
     ../.venv/Scripts/python.exe -m pytest \
     tests/api/test_incremental_ingest.py -m integration
 """
+import json
 import os
 import socket
 import subprocess
@@ -189,6 +190,83 @@ def _vector_ingestion_ids(document_id):
             {"document_id": document_id},
         ).all()
         return {str(r[0]) for r in rows}
+
+
+def test_java_occurrence_lifecycle_through_ingest_worker(
+    monkeypatch, vector_http_url, repo_id, tmp_path,
+):
+    from src.core.declaration_navigation import read_declarations
+    from src.core.source_navigation import NavigationError
+
+    source_file = tmp_path / "Sample.java"
+    source_file.write_text(
+        "class Sample {\n void send(int x) {}\n void send(String x) {}\n}\n"
+    )
+    # Keep the repository ready after its Java file is deleted.
+    (tmp_path / "keep.py").write_text("def keep(): pass\n")
+
+    def ingest():
+        generation = uuid.uuid4()
+        embedder, embedded = _counting_embedder()
+        _run_ingestion(monkeypatch, vector_http_url, tmp_path, repo_id, generation,
+                       embedder=embedder)
+        assert _request_row(generation).status == "completed"
+        return str(generation), embedded
+
+    first, _ = ingest()
+    doc = _document_id(repo_id, "Sample.java#Sample.send")
+    page = read_declarations(repo_id, first, source_file.name)
+    methods = page["occurrences"][1:]
+    assert [m["qualified_name"] for m in methods] == ["Sample.send"] * 2
+    assert [m["start_line"] for m in methods] == [2, 3]
+    assert [m["owner_ordinal"] for m in methods] == [0, 0]
+
+    second, embedded = ingest()
+    assert "Sample.java#Sample.send" not in embedded
+    assert _document_id(repo_id, "Sample.java#Sample.send") == doc
+    assert _vector_ingestion_ids(doc) == {second}
+    assert read_declarations(repo_id, second, source_file.name)["occurrences"] == (
+        page["occurrences"]
+    )
+    source_file.write_text("class Sample {\n void send(int x) {}\n}\n")
+    third, _ = ingest()
+    assert len(read_declarations(repo_id, third, source_file.name)["occurrences"]) == 2
+    moved = source_file.with_name("Moved.java")
+    source_file.rename(moved)
+    fourth, _ = ingest()
+    assert len(read_declarations(repo_id, fourth, moved.name)["occurrences"]) == 2
+    with pytest.raises(NavigationError) as exc:
+        read_declarations(repo_id, fourth, source_file.name)
+    assert exc.value.status == 404
+    moved.unlink()
+    last, _ = ingest()
+    with pytest.raises(NavigationError) as exc:
+        read_declarations(repo_id, last, moved.name)
+    assert exc.value.status == 404
+
+
+def test_multilingual_occurrence_readback(
+    monkeypatch, vector_http_url, repo_id, tmp_path,
+):
+    from src.core.declaration_navigation import read_declarations
+
+    root = Path(__file__).resolve().parents[3]
+    fixture = root / "DOCS/evaluations/declaration-survival"
+    cases = json.loads((fixture / "fixture.json").read_text())
+    owners = {"sample.rs": [None, 0, None, 2], "sample.ts": [None, 0, None],
+              "sample.js": [None, 0, None], "sample.py": [None, 0, None, 2, None, 4, 5]}
+    for path in owners:
+        (tmp_path / path).write_text("\n".join(cases[path]["lines"]) + "\n")
+    generation = uuid.uuid4()
+    _run_ingestion(monkeypatch, vector_http_url, tmp_path, repo_id, generation)
+    assert _request_row(generation).status == "completed"
+    for path, expected_owners in owners.items():
+        page = read_declarations(repo_id, str(generation), path)
+        rows = page["occurrences"]
+        observed = [[r["qualified_name"], r["start_line"], r["end_line"]] for r in rows]
+        assert observed == cases[path]["expected"]
+        assert [r["owner_ordinal"] for r in rows] == expected_owners
+        assert page["coverage"] == "partial"
 
 
 def _vector_source_metadata(document_id):
@@ -804,3 +882,156 @@ def test_failure_between_retag_requests_is_never_servable_and_recovers_by_full_r
         current = [r for r in _vector_rows(d) if r[4] == str(id3)]
         assert len(current) == first_counts[d]
         assert len({r[0] for r in current}) == len(current)  # no duplicate ordinals
+
+
+def test_declarations_are_fenced_when_the_worker_fails_after_the_graph_commit(
+    monkeypatch, vector_http_url, repo_id, tmp_path,
+):
+    """WP1b: the real worker commits the new graph and its occurrence blocks,
+    then fails before readiness. Neither generation may serve declarations;
+    a full recovery run serves the current inventory with no orphan blocks."""
+    from src.core.declaration_navigation import read_declarations
+    from src.core.source_navigation import NavigationError
+
+    java = tmp_path / "Sample.java"
+    java.write_text("class Sample {\n void a() {}\n}\n")
+    (tmp_path / "keep.py").write_text("def keep(): pass\n")
+    id1 = uuid.uuid4()
+    _run_ingestion(monkeypatch, vector_http_url, tmp_path, repo_id, id1)
+    assert _request_row(id1).status == "completed"
+    assert len(read_declarations(repo_id, str(id1), "Sample.java")["occurrences"]) == 2
+
+    java.write_text("class Sample {\n void a() {}\n void b() {}\n}\n")
+    original = HttpVectorStore._post_retag
+
+    def fail_before_readiness(self, *args, **kwargs):
+        raise requests.Timeout("injected failure after the graph commit")
+
+    monkeypatch.setattr(HttpVectorStore, "_post_retag", fail_before_readiness)
+    id2 = uuid.uuid4()
+    _run_ingestion(monkeypatch, vector_http_url, tmp_path, repo_id, id2)
+    assert _request_row(id2).status == "failed"
+
+    # The graph transaction committed, so the new generation's blocks exist ...
+    Session = get_sessionmaker()
+    with Session() as s:
+        stored = s.execute(
+            text(
+                "SELECT occurrence_count FROM ingestion_service.document_nodes "
+                "WHERE repo_id = :repo AND canonical_id = 'Sample.java'"
+            ),
+            {"repo": repo_id},
+        ).scalar_one()
+    assert stored == 3
+    # ... but neither generation is servable.
+    for generation in (id1, id2):
+        with pytest.raises(NavigationError) as exc:
+            read_declarations(repo_id, str(generation), "Sample.java")
+        assert exc.value.body["error_code"] == "GENERATION_UNAVAILABLE"
+
+    monkeypatch.setattr(HttpVectorStore, "_post_retag", original)
+    id3 = uuid.uuid4()
+    _run_ingestion(monkeypatch, vector_http_url, tmp_path, repo_id, id3)
+    assert _request_row(id3).status == "completed"
+    page = read_declarations(repo_id, str(id3), "Sample.java")
+    assert [o["qualified_name"] for o in page["occurrences"]] == [
+        "Sample", "Sample.a", "Sample.b",
+    ]
+    with Session() as s:
+        orphans = s.execute(
+            text(
+                "SELECT count(*) FROM ingestion_service.declaration_blocks b "
+                "LEFT JOIN ingestion_service.document_nodes d USING (document_id) "
+                "WHERE d.document_id IS NULL"
+            )
+        ).scalar_one()
+    assert orphans == 0
+
+
+def test_competing_ingest_and_delete_are_refused_while_a_failing_attempt_owns_the_repo(
+    monkeypatch, vector_http_url, repo_id, tmp_path,
+):
+    """#471: while an attempt holds ownership and fails after its graph commit,
+    a competing ingest and a competing delete are refused without side effects,
+    declarations stay fenced, and a recovery run is admitted once the failed
+    attempt has released ownership."""
+    from src.core.declaration_navigation import read_declarations
+    from src.core.ingestion_ownership import (
+        AdmissionBusy, RepositoryBusy, reserve_ingestion, reserve_repo_mutation,
+    )
+    from src.core.source_navigation import NavigationError
+
+    (tmp_path / "Sample.java").write_text("class Sample {\n void a() {}\n}\n")
+    (tmp_path / "keep.py").write_text("def keep(): pass\n")
+    id1 = uuid.uuid4()
+    _run_ingestion(monkeypatch, vector_http_url, tmp_path, repo_id, id1)
+    assert _request_row(id1).status == "completed"
+
+    (tmp_path / "Sample.java").write_text(
+        "class Sample {\n void a() {}\n void b() {}\n}\n"
+    )
+    engine = get_engine()
+    Session = get_sessionmaker()
+
+    def state():
+        with Session() as s:
+            return s.execute(
+                text(
+                    "SELECT "
+                    "(SELECT count(*) FROM ingestion_service.ingestion_requests "
+                    " WHERE repo_id = :r), "
+                    "(SELECT count(*) FROM ingestion_service.document_nodes "
+                    " WHERE repo_id = :r), "
+                    "(SELECT count(*) FROM ingestion_service.declaration_blocks b "
+                    " JOIN ingestion_service.document_nodes d USING (document_id) "
+                    " WHERE d.repo_id = :r)"
+                ),
+                {"r": repo_id},
+            ).one()
+
+    id2 = uuid.uuid4()
+    owner = reserve_ingestion(engine, id2, repo_id=repo_id)  # as the HTTP path does
+    seen = {}
+
+    def competitors_then_fail(self, *args, **kwargs):
+        before = state()
+        outcomes = {}
+        for label, attempt in (
+            ("ingest", lambda: reserve_ingestion(
+                engine, uuid.uuid4(), repo_id=repo_id)),
+            ("delete", lambda: reserve_repo_mutation(engine, repo_id)),
+        ):
+            try:
+                attempt().close()
+                outcomes[label] = "admitted"
+            except (AdmissionBusy, RepositoryBusy) as exc:
+                outcomes[label] = type(exc).__name__
+        seen["outcomes"] = outcomes
+        seen["unchanged"] = state() == before
+        raise requests.Timeout("injected failure after the graph commit")
+
+    original = HttpVectorStore._post_retag
+    monkeypatch.setattr(HttpVectorStore, "_post_retag", competitors_then_fail)
+    try:
+        _run_ingestion(monkeypatch, vector_http_url, tmp_path, repo_id, id2)
+    finally:
+        owner.close()
+
+    assert _request_row(id2).status == "failed"
+    assert seen["outcomes"] == {"ingest": "AdmissionBusy", "delete": "RepositoryBusy"}
+    assert seen["unchanged"], "a refused competitor must leave no rows behind"
+    for generation in (id1, id2):
+        with pytest.raises(NavigationError) as exc:
+            read_declarations(repo_id, str(generation), "Sample.java")
+        assert exc.value.body["error_code"] == "GENERATION_UNAVAILABLE"
+
+    # Ownership is released with the failed attempt: recovery is admitted.
+    monkeypatch.setattr(HttpVectorStore, "_post_retag", original)
+    id3 = uuid.uuid4()
+    with reserve_ingestion(engine, id3, repo_id=repo_id):
+        _run_ingestion(monkeypatch, vector_http_url, tmp_path, repo_id, id3)
+    assert _request_row(id3).status == "completed"
+    page = read_declarations(repo_id, str(id3), "Sample.java")
+    assert [o["qualified_name"] for o in page["occurrences"]] == [
+        "Sample", "Sample.a", "Sample.b",
+    ]
