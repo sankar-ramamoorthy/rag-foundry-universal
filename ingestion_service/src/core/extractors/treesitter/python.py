@@ -55,8 +55,8 @@ from typing import Dict, List, Optional
 from tree_sitter import Node
 
 from src.core.codebase.ir import (
-    CallSite, DeclarationCoverage, DeclarationOccurrence, ExtractionResult,
-    ImportRecord, SymbolRecord,
+    COMPLETENESS_NOT_ESTABLISHED, CallSite, DeclarationCoverage,
+    DeclarationOccurrence, ExtractionResult, ImportRecord, SymbolRecord,
 )
 from src.core.codebase.source_span import split_lines, verified_range
 from src.core.extractors.treesitter.base import (
@@ -263,7 +263,9 @@ class PythonTreeSitterExtractor:
         calls = [c for node in call_nodes if (c := self._build_call(node)) is not None]
 
         scope = "Python class, function and async function declarations"
-        coverage = DeclarationCoverage("partial", scope, "AST equivalence unverified")
+        coverage = DeclarationCoverage(
+            "partial", scope, COMPLETENESS_NOT_ESTABLISHED
+        )
         if tree.root_node.has_error:
             coverage = DeclarationCoverage(
                 "partial", scope, "Parser recovered from errors"

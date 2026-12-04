@@ -309,3 +309,29 @@ def test_span_and_text_match_ast_extractor_exactly():
     ):
         assert ast_sym.span == ts_sym.span
         assert ast_sym.text == ts_sym.text
+
+
+# ---------------------------------------------------------------------
+# Declaration coverage reason (#472): one truthful wording for both parsers
+# ---------------------------------------------------------------------
+
+COMPLETENESS_NOT_ESTABLISHED = (
+    "Completeness within the declared extraction scope has not been "
+    "independently established."
+)
+
+
+def test_both_python_parsers_state_the_same_truthful_partial_reason():
+    ast_result, ts_result = _extract_both("def f():\n    return 1\n")
+    for result in (ast_result, ts_result):
+        assert result.occurrence_coverage.status == "partial"
+        assert result.occurrence_coverage.reason == COMPLETENESS_NOT_ESTABLISHED
+    # Product equivalence between the two parsers is a separate WP4 concern;
+    # no coverage string may claim or deny it.
+    assert "equivalence" not in ast_result.occurrence_coverage.reason.lower()
+
+
+def test_parser_recovery_keeps_its_specific_reason():
+    result = PythonTreeSitterExtractor(relative_path=REL_PATH).extract("def f(:\n")
+    assert result.occurrence_coverage.status == "partial"
+    assert result.occurrence_coverage.reason == "Parser recovered from errors"
