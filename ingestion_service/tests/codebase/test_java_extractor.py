@@ -293,3 +293,45 @@ def test_wildcard_import_recorded_unresolved():
 def test_static_import_not_extracted():
     result = _extract("import static com.acme.Consts.MAX;\nclass Sample { }")
     assert result.imports == []
+
+
+# ---------------------------------------------------------------------
+# Declaration occurrences (#477): enum-constant bodies
+# ---------------------------------------------------------------------
+
+ENUM_CONSTANT_BODY = """enum E {
+    A { void m() {} class Inner { void n() {} } },
+    B;
+    void m() {}
+    void own() {}
+}
+"""
+
+
+def test_enum_constant_body_members_are_not_attributed_to_the_enum():
+    result = _extract(ENUM_CONSTANT_BODY)
+    inventory = [
+        (o.qualified_name, o.kind, o.owner_ordinal) for o in result.occurrences
+    ]
+    assert inventory == [
+        ("E", "ENUM", None),
+        ("E.m", "METHOD", 0),
+        ("E.own", "METHOD", 0),
+    ]
+    assert result.occurrences[1].verified_span == (4, 4)
+    assert "enum-constant bodies" in result.occurrence_coverage.reason
+
+
+def test_enum_constant_body_leaves_the_graph_untouched():
+    result = _extract(ENUM_CONSTANT_BODY)
+    graph = [
+        (s.kind, s.symbol_path, s.parent_symbol_path, s.span) for s in result.symbols
+    ]
+    assert graph == [
+        ("MODULE", None, None, None),
+        ("ENUM", "E", None, (1, 6)),
+        ("CLASS", "E.Inner", "E", (2, 2)),
+        ("METHOD", "E.m", "E", (2, 2)),
+        ("METHOD", "E.Inner.n", "E.Inner", (2, 2)),
+        ("METHOD", "E.own", "E", (5, 5)),
+    ]

@@ -170,6 +170,20 @@ def _is_locally_nested(node: Node) -> bool:
     return False
 
 
+def _in_enum_constant_body(node: Node) -> bool:
+    """True when `node` sits in an enum constant's class body before reaching
+    its enclosing type. Such members belong to an anonymous subclass, not to
+    the enum, so the occurrence layer omits them (the graph is unchanged)."""
+    current = node.parent
+    while current is not None:
+        if current.type == "enum_constant":
+            return True
+        if _classify(current) is not None:
+            return False
+        current = current.parent
+    return False
+
+
 def _enclosing_symbol_node(node: Node) -> Optional[Node]:
     current = node.parent
     while current is not None:
@@ -211,7 +225,10 @@ class JavaExtractor:
 
         scope = "Java types, member types, methods and constructors"
         coverage = DeclarationCoverage(
-            "partial", scope, "Local and anonymous types are outside extraction scope"
+            "partial",
+            scope,
+            "Local and anonymous types are outside extraction scope; "
+            "enum-constant bodies are not reported",
         )
         if all(child.type in {"line_comment", "block_comment"}
                for child in tree.root_node.named_children):
@@ -282,6 +299,7 @@ class JavaExtractor:
         method_groups: Dict[Tuple[Optional[str], str], List[Node]] = {}
         occurrences: list[DeclarationOccurrence] = []
         ordinals: dict[int, int] = {}
+        omitted: set[int] = set()
         lines = split_lines(source_code)
 
         for node in symbol_nodes:
@@ -308,6 +326,11 @@ class JavaExtractor:
                 enclosing = _enclosing_symbol_node(node)
                 symbols.append(self._lower_type_symbol(node, kind, enclosing))
                 qualified_name = self._symbol_path_of(node)
+            if _in_enum_constant_body(node) or (
+                enclosing is not None and enclosing.id in omitted
+            ):
+                omitted.add(node.id)  # the graph above already took it
+                continue
             ordinals[node.id] = len(occurrences)
             occurrences.append(DeclarationOccurrence(
                 qualified_name, kind, ordinals[enclosing.id] if enclosing else None,
