@@ -86,3 +86,11 @@ def test_failed_tolerance_exits_zero_unless_strict(tmp_path, monkeypatch):
     assert compare.main() == 0
     monkeypatch.setattr("sys.argv", ["compare", str(tmp_path), "--strict"])
     assert compare.main() == 1
+
+
+def test_directories_without_an_arm_folder_are_not_corpora(tmp_path):
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / "vector.log").write_text("x")
+    write(tmp_path, "baseline", 1, "full", run(10))
+    write(tmp_path, "candidate", 1, "full", run(10))
+    assert list(compare.report(tmp_path)) == ["c1"]
