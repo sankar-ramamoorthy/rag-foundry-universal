@@ -131,9 +131,16 @@ jobs:
             if [[ "$stage" == edited ]]; then echo 'def added(): pass' >> "$corpus/keep.py"; fi
             .venv/bin/python scripts/measure_occurrence_ingestion.py --implementation "$PWD" --corpus "$corpus" --vector-url http://127.0.0.1:18029 --stage "$stage" --identity-state "$RUNNER_TEMP/ids.json" > "$RUNNER_TEMP/$stage.jsonl"
           done
+          .venv/bin/python scripts/measure_occurrence_reads.py --implementation "$PWD" --corpus "$corpus" --warm-reads 5 > "$RUNNER_TEMP/reads.json"
           .venv/bin/python - <<'PY'
           import json, os
           from pathlib import Path
+          reads = json.loads((Path(os.environ["RUNNER_TEMP"]) / "reads.json").read_text())
+          assert reads["densest_file"] == "keep.py" and reads["occurrences"] == 2
+          assert reads["max_queries_any_page"] <= 4 and reads["last_page"]["entries"] == 2
+          assert all(reads["explain"][k] for k in ("block_fetch_first", "block_fetch_last", "ready_generation"))
+          assert reads["warm"]["last"]["reads"] == 5
+          print("Bounded read measurement verified")
           def sample(stage):
               return json.loads((Path(os.environ["RUNNER_TEMP"]) / f"{stage}.jsonl").read_text().splitlines()[-1])
           full, unchanged, edited = map(sample, ["full", "unchanged", "edited"])
