@@ -18,7 +18,7 @@ import threading
 import uuid
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.core.models import IngestionRequest
@@ -27,6 +27,7 @@ from shared.models.document_relationship import DocumentRelationship
 from src.core.database_session import get_engine, get_sessionmaker
 from src.core.status_manager import StatusManager
 from src.core.codebase.codebase_persistence import CodebaseGraphPersistence
+from src.core.codebase.ir import DeclarationOccurrence
 
 pytestmark = [pytest.mark.integration, pytest.mark.docker]
 
@@ -114,6 +115,43 @@ def _persist(repo_id, nodes, relationships):
         return CodebaseGraphPersistence(session=s).persist_graph(
             repo_id=repo_id, nodes=nodes, relationships=relationships
         )
+
+
+def test_occurrence_blocks_refresh_atomically(repo_id, ingestion_id):
+    nodes = _nodes(ingestion_id, 1, "a")
+    path = nodes[0]["canonical_id"]
+    nodes[0]["occurrence_coverage"] = {
+        "status": "partial", "scope": "methods", "reason": "fixture scope",
+    }
+    items = [DeclarationOccurrence("Owner", "CLASS", None, (1, 1))]
+    items.extend(DeclarationOccurrence("Owner.send", "METHOD", 0, None)
+                 for _ in range(64))
+    Session = get_sessionmaker()
+    with Session() as session:
+        writer = CodebaseGraphPersistence(session)
+        writer.persist_graph(repo_id, nodes, [], {path: items})
+        with session.begin():
+            doc = session.query(DocumentNode).filter_by(repo_id=repo_id).one()
+            doc_id = doc.document_id
+            assert doc.occurrence_count == 65
+            blocks = session.execute(text("""
+                SELECT entries FROM ingestion_service.declaration_blocks
+                WHERE document_id = :doc ORDER BY block_no
+            """), {"doc": doc_id}).scalars().all()
+            assert [len(b) for b in blocks] == [64, 1]
+            assert blocks[1] == [["Owner.send", "METHOD", 0, None]]
+        with pytest.raises(ValueError, match="owner"):
+            bad = DeclarationOccurrence("lost", "METHOD", 1, None)
+            writer.persist_graph(repo_id, nodes, [], {path: [bad]})
+        with session.begin():
+            assert session.get(DocumentNode, doc_id).occurrence_count == 65
+        writer.persist_graph(repo_id, nodes, [], {path: []})
+        with session.begin():
+            assert session.get(DocumentNode, doc_id).occurrence_count == 0
+            assert session.execute(text("""
+                SELECT count(*) FROM ingestion_service.declaration_blocks
+                WHERE document_id = :doc
+            """), {"doc": doc_id}).scalar_one() == 0
 
 
 # ---------------------------------------------------------------------

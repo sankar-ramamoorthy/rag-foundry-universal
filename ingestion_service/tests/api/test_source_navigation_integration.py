@@ -5,6 +5,7 @@ Only run against an explicitly local *_test database. Never write to production.
 
 import hashlib
 import uuid
+from dataclasses import asdict
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from urllib.parse import urlparse
@@ -20,6 +21,9 @@ from shared.models.document_node import DocumentNode
 from src.api.errors import register_error_handlers
 from src.api.v1 import source_navigation as api
 from src.core import source_navigation as source
+from src.core.declaration_navigation import read_declarations
+from src.core.codebase.ir import DeclarationOccurrence
+from src.core.extractors.treesitter.java import JavaExtractor
 from src.core.codebase.codebase_persistence import CodebaseGraphPersistence
 from src.core.config import get_settings
 from src.core.database_session import get_sessionmaker
@@ -63,7 +67,7 @@ def client(app):
     return TestClient(app)
 
 
-def publish(repo, files, status="completed", ranges=None):
+def publish(repo, files, status="completed", ranges=None, occurrences=None):
     gen = uuid.uuid4()
     with get_sessionmaker()() as session:
         manager = StatusManager(session)
@@ -86,12 +90,145 @@ def publish(repo, files, status="completed", ranges=None):
                     "ingestion_id": str(gen),
                 }
             )
-        CodebaseGraphPersistence(session=session).persist_graph(repo, nodes, [])
+        CodebaseGraphPersistence(session).persist_graph(repo, nodes, [], occurrences)
         if status == "completed":
             manager.mark_completed(gen)
         elif status == "failed":
             manager.mark_failed(gen)
     return str(gen)
+
+
+def test_declaration_pages_and_generation_fence(repos):
+    repo, _ = repos
+    path = "Sample.java"
+    methods = [f"  void f{i}() {{}}" for i in range(66)]
+    content = "\n".join(["class Sample {", *methods, "}"])
+    extracted = JavaExtractor(path).extract(content)
+    files = [(path, content, "java source")]
+    gen = publish(
+        repo, files, occurrences={path: extracted.occurrences},
+        ranges={path: {"occurrence_coverage": asdict(extracted.occurrence_coverage)}},
+    )
+    first = read_declarations(repo, gen, path, limit=63)
+    assert len(first["occurrences"]) == 63
+    page = read_declarations(repo, gen, path, cursor=first["next_cursor"])
+    assert [o["ordinal"] for o in page["occurrences"]] == [63, 64, 65, 66]
+    assert page["occurrences"][-1]["owner_ordinal"] == 0
+    assert page["occurrences"][-1]["end_line"] == 67
+    assert page["coverage"] == "partial" and page["next_cursor"] is None
+    with pytest.raises(source.NavigationError) as exc:
+        read_declarations(repo, gen, "Other.java", cursor=first["next_cursor"])
+    assert exc.value.status == 400
+    new_gen = publish(repo, files)
+    assert read_declarations(repo, new_gen, path)["coverage"] == "unavailable"
+    with pytest.raises(source.NavigationError) as exc:
+        read_declarations(repo, gen, path, cursor=first["next_cursor"])
+    assert exc.value.status == 409
+
+
+@pytest.mark.parametrize(
+    ("name_bytes", "error_code", "query_count"),
+    [(source.MAX_SCAN + 1, "SCAN_LIMIT_EXCEEDED", 3),
+     (source.MAX_RESPONSE + 1, "RESPONSE_TOO_LARGE", 4)],
+)
+def test_declaration_page_byte_limits(repos, name_bytes, error_code, query_count):
+    repo, _ = repos
+    path = "Large.java"
+    profile = {"scope": "test methods", "reason": "synthetic", "status": "partial"}
+    items = [DeclarationOccurrence("x" * name_bytes, "METHOD", None, None)]
+    gen = publish(
+        repo, [(path, "class Large {}", "java source")],
+        occurrences={path: items}, ranges={path: {"occurrence_coverage": profile}},
+    )
+    budget = source.Budget()
+    with pytest.raises(source.NavigationError) as exc:
+        read_declarations(repo, gen, path, budget=budget)
+    assert exc.value.status == 413
+    assert exc.value.body["error_code"] == error_code
+    # The scan-size rejection must precede selecting the JSONB payload.
+    assert budget.queries == query_count
+
+
+def test_dense_inventory_late_page_reads_one_block(repos):
+    repo, _ = repos
+    path = "Dense.java"
+    profile = {"scope": "test methods", "reason": "synthetic", "status": "partial"}
+    items = [DeclarationOccurrence(f"m{i}", "METHOD", None, None)
+             for i in range(1025)]
+    gen = publish(
+        repo, [(path, "class Dense {}", "java source")],
+        occurrences={path: items}, ranges={path: {"occurrence_coverage": profile}},
+    )
+    cursor = None
+    for start in range(0, len(items), 64):
+        budget = source.Budget()
+        page = read_declarations(repo, gen, path, 64, cursor, budget=budget)
+        assert page["occurrences"][0]["ordinal"] == start
+        assert budget.queries == 4
+        cursor = page["next_cursor"]
+    assert cursor is None and len(page["occurrences"]) == 1
+    assert 0 < budget.scanned < 64
+
+
+@pytest.mark.parametrize("terminal_status", ["completed", "failed"])
+def test_block_replacement_during_late_page_read(monkeypatch, repos, terminal_status):
+    repo, other = repos
+    path = "Worker.java"
+
+    def inventory(target, label, count, status="completed"):
+        items = [DeclarationOccurrence(f"{label}{i}", "METHOD", None, None)
+                 for i in range(count)]
+        profile = {"scope": "test methods", "reason": label, "status": "partial"}
+        return publish(target, [(path, "class Worker {}", "java source")],
+                       status=status, occurrences={path: items},
+                       ranges={path: {"occurrence_coverage": profile}})
+
+    old = inventory(repo, "old", 640)
+    independent = inventory(other, "independent", 1)
+    cursor = None
+    for _ in range(9):
+        cursor = read_declarations(repo, old, path, 64, cursor)["next_cursor"]
+    assert cursor is not None
+    entered, resume = Event(), Event()
+    original = source.Budget.execute
+
+    def pause_after_size(budget, session, statement):
+        result = original(budget, session, statement)
+        if "sum(payload_bytes)" in str(statement):
+            entered.set()
+            assert resume.wait(4)
+        return result
+
+    with monkeypatch.context() as patch, ThreadPoolExecutor() as executor:
+        patch.setattr(source.Budget, "execute", pause_after_size)
+        future = executor.submit(read_declarations, repo, old, path, 64, cursor)
+        try:
+            assert entered.wait(4)
+            current = inventory(repo, "new", 512, terminal_status)
+        finally:
+            resume.set()
+        page = future.result(timeout=5)
+    assert page["generation_id"] == old and page["reason"] == "old"
+    assert [o["qualified_name"] for o in page["occurrences"]] == [
+        f"old{i}" for i in range(576, 640)
+    ]
+    with pytest.raises(source.NavigationError) as exc:
+        read_declarations(repo, old, path, 64, cursor)
+    assert exc.value.status == (409 if terminal_status == "completed" else 404)
+    if terminal_status == "completed":
+        assert read_declarations(repo, current, path)["reason"] == "new"
+    else:
+        with pytest.raises(source.NavigationError) as exc:
+            read_declarations(repo, current, path)
+        assert exc.value.body["error_code"] == "GENERATION_UNAVAILABLE"
+    assert read_declarations(other, independent, path)["reason"] == "independent"
+    with get_sessionmaker()() as session:
+        blocks = session.execute(text("""
+            SELECT b.block_no FROM ingestion_service.declaration_blocks b
+            JOIN ingestion_service.document_nodes n USING (document_id)
+            WHERE n.repo_id = :repo AND n.canonical_id = :path ORDER BY b.block_no
+        """), {"repo": repo, "path": path}).scalars().all()
+        assert blocks == list(range(8))
 
 
 def read(client, repo, gen, path="a.py", **params):

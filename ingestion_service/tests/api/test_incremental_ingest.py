@@ -191,6 +191,59 @@ def _vector_ingestion_ids(document_id):
         return {str(r[0]) for r in rows}
 
 
+def test_java_occurrence_lifecycle_through_ingest_worker(
+    monkeypatch, vector_http_url, repo_id, tmp_path,
+):
+    from src.core.declaration_navigation import read_declarations
+    from src.core.source_navigation import NavigationError
+
+    source_file = tmp_path / "Sample.java"
+    source_file.write_text(
+        "class Sample {\n void send(int x) {}\n void send(String x) {}\n}\n"
+    )
+    # Keep the repository ready after its Java file is deleted.
+    (tmp_path / "keep.py").write_text("def keep(): pass\n")
+
+    def ingest():
+        generation = uuid.uuid4()
+        embedder, embedded = _counting_embedder()
+        _run_ingestion(monkeypatch, vector_http_url, tmp_path, repo_id, generation,
+                       embedder=embedder)
+        assert _request_row(generation).status == "completed"
+        return str(generation), embedded
+
+    first, _ = ingest()
+    doc = _document_id(repo_id, "Sample.java#Sample.send")
+    page = read_declarations(repo_id, first, source_file.name)
+    methods = page["occurrences"][1:]
+    assert [m["qualified_name"] for m in methods] == ["Sample.send"] * 2
+    assert [m["start_line"] for m in methods] == [2, 3]
+    assert [m["owner_ordinal"] for m in methods] == [0, 0]
+
+    second, embedded = ingest()
+    assert "Sample.java#Sample.send" not in embedded
+    assert _document_id(repo_id, "Sample.java#Sample.send") == doc
+    assert _vector_ingestion_ids(doc) == {second}
+    assert read_declarations(repo_id, second, source_file.name)["occurrences"] == (
+        page["occurrences"]
+    )
+    source_file.write_text("class Sample {\n void send(int x) {}\n}\n")
+    third, _ = ingest()
+    assert len(read_declarations(repo_id, third, source_file.name)["occurrences"]) == 2
+    moved = source_file.with_name("Moved.java")
+    source_file.rename(moved)
+    fourth, _ = ingest()
+    assert len(read_declarations(repo_id, fourth, moved.name)["occurrences"]) == 2
+    with pytest.raises(NavigationError) as exc:
+        read_declarations(repo_id, fourth, source_file.name)
+    assert exc.value.status == 404
+    moved.unlink()
+    last, _ = ingest()
+    with pytest.raises(NavigationError) as exc:
+        read_declarations(repo_id, last, moved.name)
+    assert exc.value.status == 404
+
+
 def _vector_source_metadata(document_id):
     Session = get_sessionmaker()
     with Session() as s:

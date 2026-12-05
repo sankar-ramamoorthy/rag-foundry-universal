@@ -163,6 +163,9 @@ class DocumentNode(Base):
         nullable=True,
         doc="Last line of the verified source range, or NULL if unverified.",
     )
+    # NULL for modules without an inventory (including pre-migration rows).
+    occurrence_count: int | None = Column(Integer, nullable=True)
+    occurrence_coverage: dict | None = Column(JSON(none_as_null=True), nullable=True)
     # ------------------------------------------------------------------
     # Relationships
     # ------------------------------------------------------------------

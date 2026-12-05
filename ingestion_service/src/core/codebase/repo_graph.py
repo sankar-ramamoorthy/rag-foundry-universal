@@ -20,6 +20,8 @@ Relationship format (normalized):
 from pathlib import Path
 from typing import Dict, List
 
+from src.core.codebase.ir import DeclarationOccurrence
+
 
 class RepoGraph:
     """
@@ -29,6 +31,7 @@ class RepoGraph:
     def __init__(self, repo_root: Path, ingestion_id: str):
         self.repo_root = repo_root
         self.ingestion_id = ingestion_id
+        self.occurrences: dict[str, list[DeclarationOccurrence]] = {}
         self.entities: Dict[str, dict] = {}  # canonical_id -> artifact dict
         # F-07: second index by extractor-local "id" so builder passes are
         # O(1) lookups instead of full scans. Internal only — never persisted.

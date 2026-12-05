@@ -6,6 +6,9 @@ asserting directly on the IR (SymbolRecord/ImportRecord/CallSite) this
 extractor emits — GraphAssembler resolution itself is covered separately
 in test_java_repo_graph_golden.py.
 """
+import json
+from pathlib import Path
+
 import pytest
 
 from src.core.extractors.treesitter.java import JavaExtractor
@@ -19,6 +22,34 @@ def _extract(source: str, relative_path: str = "src/main/java/com/acme/Sample.ja
 
 def _by_kind(result, kind):
     return [s for s in result.symbols if s.kind == kind]
+
+
+def test_occurrences_preserve_each_frozen_overload_and_owner():
+    root = Path(__file__).resolve().parents[3]
+    fixture = root / "DOCS/evaluations/declaration-survival/fixture.json"
+    case = json.loads(fixture.read_text())["Sample.java"]
+    result = _extract("\n".join(case["lines"]) + "\n")
+    assert result.occurrences is not None
+    observed = []
+    for occurrence in result.occurrences:
+        assert occurrence.verified_span is not None
+        observed.append([occurrence.qualified_name, *occurrence.verified_span])
+    assert observed == case["expected"]
+    assert [o.owner_ordinal for o in result.occurrences] == [None, 0, 0]
+    assert len(_by_kind(result, "METHOD")) == 1
+
+
+@pytest.mark.parametrize("source", ["", "  \n", "// no declarations\n", "/* empty */"])
+def test_empty_java_inventory_requires_positive_parse_evidence(source):
+    result = _extract(source)
+    assert result.occurrences == []
+    assert result.occurrence_coverage.status == "verified_empty"
+
+
+def test_missing_java_construct_cannot_establish_empty_inventory():
+    result = _extract("@interface Marker {}")
+    assert result.occurrences == []
+    assert result.occurrence_coverage.status == "partial"
 
 
 # ---------------------------------------------------------------------
