@@ -110,6 +110,64 @@ jobs:
         working-directory: ingestion_service
         run: ../.venv/bin/python -m pytest tests/codebase/test_atomic_graph_persistence.py -q
 
+      - name: Smoke-test the occurrence cost runner on one synthetic module
+        if: github.head_ref == 'diagnostic/471-occurrence-costs'
+        shell: bash
+        run: |
+          set -eu
+          psql "$DATABASE_URL" -c 'CREATE DATABASE occurrence_candidate_test'
+          export DATABASE_URL="${DATABASE_URL%/*}/occurrence_candidate_test"
+          uv run alembic upgrade head
+          export PYTHONPATH="$PWD:$PWD/vector_store_service"
+          export PYTHON_DOTENV_DISABLED=1 EMBEDDING_PROVIDER=mock VECTOR_DIMENSION=1024
+          (cd vector_store_service && exec ../.venv/bin/python -m uvicorn src.api.v1.main:app --host 127.0.0.1 --port 18029) >"$RUNNER_TEMP/occurrence-vector.log" 2>&1 &
+          service_pid=$!
+          trap 'kill "$service_pid" || true' EXIT
+          curl --retry 20 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:18029/health
+          unset PYTHONPATH
+          corpus=$(mktemp -d)
+          echo 'def keep(): return 1' > "$corpus/keep.py"
+          for stage in full unchanged edited; do
+            if [[ "$stage" == edited ]]; then echo 'def added(): pass' >> "$corpus/keep.py"; fi
+            .venv/bin/python scripts/measure_occurrence_ingestion.py --implementation "$PWD" --corpus "$corpus" --vector-url http://127.0.0.1:18029 --stage "$stage" --identity-state "$RUNNER_TEMP/ids.json" > "$RUNNER_TEMP/$stage.jsonl"
+          done
+          .venv/bin/python scripts/measure_occurrence_reads.py --implementation "$PWD" --corpus "$corpus" --warm-reads 5 > "$RUNNER_TEMP/reads.json"
+          .venv/bin/python - <<'PY'
+          import json, os
+          from pathlib import Path
+          reads = json.loads((Path(os.environ["RUNNER_TEMP"]) / "reads.json").read_text())
+          assert reads["densest_file"] == "keep.py" and reads["occurrences"] == 2
+          assert reads["max_queries_any_page"] <= 4 and reads["last_page"]["entries"] == 2
+          assert all(reads["explain"][k] for k in ("block_fetch_first", "block_fetch_last", "ready_generation"))
+          assert reads["warm"]["last"]["reads"] == 5
+          print("Bounded read measurement verified")
+          def sample(stage):
+              return json.loads((Path(os.environ["RUNNER_TEMP"]) / f"{stage}.jsonl").read_text().splitlines()[-1])
+          full, unchanged, edited = map(sample, ["full", "unchanged", "edited"])
+          assert full["corpus_sha256"] == unchanged["corpus_sha256"] != edited["corpus_sha256"]
+          assert [r["occurrences"] for r in (full, unchanged, edited)] == [1, 1, 2]
+          assert unchanged["embedded_artifacts"] == 0
+          assert all(r["worker_peak_rss_bytes"] > 0 and r["wal_bytes"] > 0 for r in (full, unchanged, edited))
+          assert all(r["checkpoint_before_stage"] for r in (full, unchanged, edited))
+          assert all(r["wal_stat"]["records"] > 0 for r in (full, unchanged, edited))
+          assert all(r["worker_rss_before_stage_bytes"] <= r["worker_peak_rss_bytes"] for r in (full, unchanged, edited))
+          for r in (full, unchanged, edited):
+              phases = r["phase_seconds"]
+              assert set(phases) == {"graph_build", "graph_persist", "embed", "other"}
+              assert abs(sum(phases.values()) - r["elapsed_seconds"]) < 1e-6 or phases["other"] == 0
+              assert r["live_payload"]["blocks"] == 1
+              assert r["identity"]["node_count"] >= 2 and r["identity"]["vector_row_count"] >= 1
+              assert r["cluster"]["settings"]["block_size"] == "8192"
+          # Same database across stages: an unchanged re-ingest keeps every UUID.
+          assert full["document_id_survival"] is None
+          assert unchanged["document_id_survival"]["changed_count"] == 0
+          assert unchanged["document_id_survival"]["removed"] == 0
+          assert unchanged["identity"]["canonical_ids_sha256"] == full["identity"]["canonical_ids_sha256"]
+          assert unchanged["identity"]["identity_pairs_sha256"] == full["identity"]["identity_pairs_sha256"]
+          assert edited["identity"]["canonical_ids_sha256"] != full["identity"]["canonical_ids_sha256"]
+          print("All three synthetic runner stages verified")
+          PY
+
       - name: ingestion_service integration tests (ownership and process death)
         working-directory: ingestion_service
         run: ../.venv/bin/python -m pytest tests/core/test_ingestion_ownership_integration.py -q
