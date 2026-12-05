@@ -30,6 +30,28 @@ document.
 
 The [OpenWorker ingestion defect #459](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/459) affects repositories with overlapping FastAPI routes under one directory. The fix scopes each route to its handler. A local graph replay found 68,580 distinct IDs for 68,580 OpenWorker nodes, and a PostgreSQL regression covers two successive builds. [Incident analysis and interview account](/DOCS/notes/2026-11-29-openworker-route-collision.md)
 
+## Phase 6 declaration occurrences (#468, #471, #472, #464)
+
+**In review, not merged, not deployed (2026-12-04).** Ingestion-owned, file-scoped
+declaration inventories (JSONB blocks under the file artifact, ADR-030 amendment) with
+Java, Python, Rust, TypeScript and JavaScript producers, and a typed product endpoint
+(`GET /v1/product/repos/{id}/declarations`). The stack is #469 (docs, ready) ← #470 ← #473
+← #475 (API) ← #476 (cost runner, acceptance tests and benchmark tooling). An integration
+run of the combined stack (draft PR #479, not for merge) is the check that the pieces work
+together. The existing Python request-time inventory still serves customers (WP4 deferred).
+
+**Release gate: #471.** Tolerances were agreed on 2026-12-03 (recorded on #471) and the
+paired benchmark driver, noise criterion and pinned candidate (`79e27ad`, corrected after the Linux pre-flight) were ready. The representative Linux benchmark has since been run on the Linux host (per the owner); **its report is not yet written**. The owner has deferred investigation of the storage-churn failure and of the inconclusive measures, with thresholds and original verdicts unchanged (handoff note, section 14). Merge and deployment of the stack are pending the owner's go-ahead
+([handoff](/DOCS/evaluations/declaration-survival/operational-acceptance.md)). Owner
+decisions of 2026-12-03/04 are implemented: TypeScript abstract classes, overloads and
+member ownership (#477), a nullable `reason_code` on unavailable pages, corrected 404
+wording, and a new Python coverage reason. Deferred and tracked: TypeScript namespace
+capture (#480), the graph-level ownership defect for abstract classes, class expressions,
+namespaces and object literals (#481, ADR-031), and a per-generation skipped-file record
+(#478). Full detail, reproduction scripts and results:
+[handoff and review](/DOCS/notes/2026-12-03-phase-6-declaration-occurrence-handoff-and-review.md).
+The recurring ANN integration-test failure is tracked in #176, not here.
+
 ## Source navigation (Phase 6 / AG / AG0)
 
 For [issue #394](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/394),
