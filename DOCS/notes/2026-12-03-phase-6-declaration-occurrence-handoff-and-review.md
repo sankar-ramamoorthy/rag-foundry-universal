@@ -851,3 +851,109 @@ supported interface for external agents:
 [ADR-059](/DOCS/adr/ADR-059-product-api-is-the-supported-interface-for-external-agents.md). The decision
 was communicated to the LAB through the communication folder as information. The Linux pre-flight
 proceeds on candidate `79e27ade5a80012d9bf81956b2cf7e7908311972`.
+
+## 14. Merge readiness, merge order and deployment sequence (2026-12-04)
+
+Owner objective: merge, deploy and use Phase 6. No new performance investigation, no optimisation of
+occurrence persistence, no change to acceptance thresholds, no new functionality. Everything below was
+checked against git and GitHub on 2026-12-04; nothing was merged, marked ready or deployed.
+
+### 14.1 The stack is the benchmarked candidate
+
+Candidate `79e27ade5a80012d9bf81956b2cf7e7908311972` has the heads of #469, #470, #473 and #475 as
+ancestors, and every base in the chain is an ancestor of its child. The head of #476
+(`bf3c02c2`) differs from the candidate by one line of
+`DOCS/evaluations/declaration-survival/operational-acceptance.md` (the pin); no implementation file
+differs. #479 (`integration/phase6-occurrences`) has the same application code as the candidate. It
+differs only in the CI `if` that lets it run the smoke test and in lacking the two pre-flight tooling
+fixes (the acceptance driver, the stage worker, their tests), so it is not a copy of what was benchmarked.
+The stack merges into `main` (`bc1c2d5`) without conflict (checked with `git merge-tree`).
+
+### 14.2 Readiness of the five PRs
+
+| Order | PR | Base | Draft | CI on current head (5 jobs) | Notes |
+| --- | --- | --- | --- | --- | --- |
+| 1 | #469 | `main` | no | pass | One commit on `main`, which it already contains. Governance and ADR-030 amendment. |
+| 2 | #470 | #469 branch | yes | pass | Carries the migration and the ORM change. |
+| 3 | #473 | #470 branch | yes | pass | Multilingual producers. |
+| 4 | #475 | #473 branch | yes | pass | Declaration route (ingestion and product API 0.5.0). |
+| 5 | #476 | #475 branch | yes | pass | Benchmark tooling and runbook. Its `ci.yml` step runs only for its own branch name, so after the merge that step is dormant. |
+
+No PR has a review decision. `main` is not protected and GitHub has no required reviews, so the
+governance that applies is the CLAUDE.md merge gate (all required jobs green on the current head; a branch
+behind `main` is stale) and constitution Principle VII (branch plus PR). There is **no genuine blocker** in
+the stack itself.
+
+**Migration.** One new revision, `20261202_occurrence_blocks`, with `down_revision` `20261121_node_source_span`,
+which is production's head, so the chain stays linear. No other open PR adds a migration. The upgrade adds two
+nullable columns to `document_nodes` (no default, no rewrite) and creates `declaration_blocks`; the downgrade
+drops both. It is additive, so existing data is untouched. Existing repositories have no inventory until they are
+re-ingested, and the declaration route then answers `unavailable` with a `reason_code`; re-ingestion is a separate
+operation and is not part of deployment.
+
+### 14.3 Merge order and retargeting
+
+Use **merge commits**, never squash or rebase: a squash rewrites the commits the next PR is built on and
+turns every child into a conflict. The repository allows merge commits and does not delete branches on merge,
+so a child PR is not retargeted automatically. Do not delete a base branch before its child is retargeted.
+
+1. Merge #469 into `main` (it is ready, current, and already contains `main`).
+2. For each of #470, #473, #475, #476, in that order: retarget to `main`
+   (`gh pr edit N --base main`); bring it up to date (`gh pr update-branch N`), because after the previous merge it
+   is one merge commit behind `main`, which the merge gate treats as stale; mark it ready (`gh pr ready N`);
+   wait until all five jobs pass **on the new head**; then `gh pr merge N --merge`. A retarget alone does not start CI.
+3. Leave #479 open and unmerged. Its code is already in the stack, so once #476 merges it is redundant; closing it
+   is the owner's decision.
+
+Each step is one CI round (about two minutes). Stop at the first failing job and follow the gate: fix and rerun,
+never merge over it. A flaky job needs a rerun and a note, not an exemption; see 14.5.
+
+### 14.4 Related PRs: none is a required dependency
+
+- **#466** (declaration survival diagnostic): not an ancestor of the stack, four files, no overlap with the stack,
+  merges into the stack tip cleanly. Independent.
+- **#465** and **#482** (docs only): independent of the stack. #482 links to files that exist only once the stack is
+  merged, so it should merge after it. #465's last run failed in `test_ann_index_usage.py` (the ANN flake already
+  tracked under #176) and has not been rerun.
+- The stack's own tests read `DOCS/evaluations/declaration-survival/fixture.json`, which is already on `main`.
+
+### 14.5 Flaky job seen while checking
+
+#482's first run failed `tests/codebase/test_artifact_paging.py::test_hard_kill_after_vector_ack_retains_data_and_recovers`
+(`reconcile_ingestions` returned 0, expected 1) on a documentation-only branch. The rerun of the failed job passed,
+as did the runs before it. It is a nondeterministic test in the integration job and could interrupt a merge in the
+sequence above. No fix is proposed here; if it recurs, rerun and record it.
+
+### 14.6 Deployment sequence (operator-owned) and a correction
+
+`scripts/prod-refresh.sh` **never runs database migrations** (`DOCS/deployment/production-docker-compose.md`), so a
+second `--deploy` will not apply the new revision. This matters because the new `DocumentNode` model maps the two
+new columns; code deployed before the migration is expected to fail on queries that select them. Because the
+migration is additive and nullable, the safe order is to migrate first (the running code ignores the new columns) and
+then deploy:
+
+1. Merge the stack (14.3) and record the approved SHA: the head of `main`.
+2. Stop the benchmark PostgreSQL container **without removing it or its volume** (`docker stop <name>`; never
+   `docker rm -v`, `docker volume rm` or `docker compose down -v`). Keep the raw run records under `DOCS/test_results/_raw/`
+   and refresh `DOCS/test_results/raw-index.json` with `scripts/raw_index.py update` and `verify`.
+3. Take a fresh backup of the production ingestion database into `dbbackup/`, named for #471 and the pre-migration
+   state (custom format, `pg_dump -Fc`), check it with `pg_restore --list`, and record its size and SHA-256.
+4. Apply the migration from the approved revision (`alembic upgrade head`, the way `20261121_node_source_span` was
+   applied). Check: head is `20261202_occurrence_blocks`; `declaration_blocks` exists and is empty; the two new
+   columns are NULL on every row; the `document_nodes` row count is unchanged (242,768 before the first deploy attempt).
+5. Deploy the approved SHA with `scripts/prod-refresh.sh --deploy` (owner). Then the read-only checks: `/health` and
+   `/version` on the four API services show the approved SHA, and the declaration route on a known file of an
+   un-reingested repository answers `unavailable` with a `reason_code`.
+6. Re-ingestion of a chosen repository, to see declarations, is a separate decision.
+
+Rollback: a code rollback works against the new schema (additive); restoring the backup is only for a data problem.
+
+### 14.7 Benchmark report: owner decision, report not yet written
+
+**Owner decision (2026-12-04).** Investigation of the storage-churn failure and of the measures that came out
+inconclusive is deferred. The acceptance thresholds are unchanged, occurrence persistence is not optimised, no
+new investigation starts, and the original verdicts stand as produced by `compare_occurrence_runs.py`; nothing is
+re-graded. The statement of what failed comes from the owner. **The run records and the comparison output are on
+the Linux host and are not in this checkout, so the per-corpus results, the verdict table and the list of
+inconclusive measures have not been written up and no figure is asserted here.** The report is completed when
+the comparison output (and the run manifest with both revisions) is available to the author.

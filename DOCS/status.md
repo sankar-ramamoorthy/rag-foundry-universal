@@ -41,9 +41,8 @@ run of the combined stack (draft PR #479, not for merge) is the check that the p
 together. The existing Python request-time inventory still serves customers (WP4 deferred).
 
 **Release gate: #471.** Tolerances were agreed on 2026-12-03 (recorded on #471) and the
-paired benchmark driver, noise criterion and pinned candidate (`79e27ad`, corrected after the Linux pre-flight) are ready, but the representative Linux benchmark has **not been
-run** and needs the owner's go-ahead after reviewing the
-[handoff](/DOCS/evaluations/declaration-survival/operational-acceptance.md). Owner
+paired benchmark driver, noise criterion and pinned candidate (`79e27ad`, corrected after the Linux pre-flight) were ready. The representative Linux benchmark has since been run on the Linux host (per the owner); **its report is not yet written**. The owner has deferred investigation of the storage-churn failure and of the inconclusive measures, with thresholds and original verdicts unchanged (handoff note, section 14). Merge and deployment of the stack are pending the owner's go-ahead
+([handoff](/DOCS/evaluations/declaration-survival/operational-acceptance.md)). Owner
 decisions of 2026-12-03/04 are implemented: TypeScript abstract classes, overloads and
 member ownership (#477), a nullable `reason_code` on unavailable pages, corrected 404
 wording, and a new Python coverage reason. Deferred and tracked: TypeScript namespace
