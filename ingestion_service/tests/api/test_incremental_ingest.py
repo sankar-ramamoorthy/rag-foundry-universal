@@ -19,6 +19,7 @@ Run with DATABASE_URL pointing at the test DB (localhost:5433), e.g.:
     ../.venv/Scripts/python.exe -m pytest \
     tests/api/test_incremental_ingest.py -m integration
 """
+import json
 import os
 import socket
 import subprocess
@@ -242,6 +243,30 @@ def test_java_occurrence_lifecycle_through_ingest_worker(
     with pytest.raises(NavigationError) as exc:
         read_declarations(repo_id, last, moved.name)
     assert exc.value.status == 404
+
+
+def test_multilingual_occurrence_readback(
+    monkeypatch, vector_http_url, repo_id, tmp_path,
+):
+    from src.core.declaration_navigation import read_declarations
+
+    root = Path(__file__).resolve().parents[3]
+    fixture = root / "DOCS/evaluations/declaration-survival"
+    cases = json.loads((fixture / "fixture.json").read_text())
+    owners = {"sample.rs": [None, 0, None, 2], "sample.ts": [None, 0, None],
+              "sample.js": [None, 0, None], "sample.py": [None, 0, None, 2, None, 4, 5]}
+    for path in owners:
+        (tmp_path / path).write_text("\n".join(cases[path]["lines"]) + "\n")
+    generation = uuid.uuid4()
+    _run_ingestion(monkeypatch, vector_http_url, tmp_path, repo_id, generation)
+    assert _request_row(generation).status == "completed"
+    for path, expected_owners in owners.items():
+        page = read_declarations(repo_id, str(generation), path)
+        rows = page["occurrences"]
+        observed = [[r["qualified_name"], r["start_line"], r["end_line"]] for r in rows]
+        assert observed == cases[path]["expected"]
+        assert [r["owner_ordinal"] for r in rows] == expected_owners
+        assert page["coverage"] == "partial"
 
 
 def _vector_source_metadata(document_id):

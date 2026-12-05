@@ -75,6 +75,15 @@ class DeclarationOccurrence:
     verified_span: tuple[int, int] | None
 
 
+# Why a non-empty inventory is never reported as complete. Extraction
+# completeness, source fidelity and product equivalence are different claims;
+# this states only the first and does not deny or assert the others.
+COMPLETENESS_NOT_ESTABLISHED = (
+    "Completeness within the declared extraction scope has not been "
+    "independently established."
+)
+
+
 @dataclass(frozen=True)
 class DeclarationCoverage:
     status: Literal["partial", "verified_empty"]

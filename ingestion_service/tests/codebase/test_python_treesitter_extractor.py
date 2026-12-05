@@ -40,6 +40,25 @@ def test_module_symbol():
     assert ast_mod.text == ts_mod.text == "x = 1\n"
 
 
+def test_repeated_python_occurrences_keep_their_lexical_owner_and_async_kind():
+    body = "class C:\n @staticmethod\n async def f():\n  def g(): pass\n"
+    for result in _extract_both(body + body):
+        items = result.occurrences
+        assert [i.owner_ordinal for i in items] == [None, 0, 1, None, 3, 4]
+        assert [i.kind for i in items[:3]] == ["CLASS", "ASYNC_METHOD", "FUNCTION"]
+        assert items[2].qualified_name == items[5].qualified_name == "C.f.g"
+        assert items[1].verified_span == (3, 4)
+        assert items[4].verified_span == (7, 8)
+
+
+def test_python_recovery_cannot_establish_empty_or_complete_coverage():
+    result = PythonTreeSitterExtractor(REL_PATH).extract(
+        "def good(): pass\ndef broken("
+    )
+    assert result.occurrence_coverage.status == "partial"
+    assert "errors" in result.occurrence_coverage.reason
+
+
 def test_top_level_function():
     src = "def top_level(a, b=1):\n    pass\n"
     ast_result, ts_result = _extract_both(src)
@@ -290,3 +309,29 @@ def test_span_and_text_match_ast_extractor_exactly():
     ):
         assert ast_sym.span == ts_sym.span
         assert ast_sym.text == ts_sym.text
+
+
+# ---------------------------------------------------------------------
+# Declaration coverage reason (#472): one truthful wording for both parsers
+# ---------------------------------------------------------------------
+
+COMPLETENESS_NOT_ESTABLISHED = (
+    "Completeness within the declared extraction scope has not been "
+    "independently established."
+)
+
+
+def test_both_python_parsers_state_the_same_truthful_partial_reason():
+    ast_result, ts_result = _extract_both("def f():\n    return 1\n")
+    for result in (ast_result, ts_result):
+        assert result.occurrence_coverage.status == "partial"
+        assert result.occurrence_coverage.reason == COMPLETENESS_NOT_ESTABLISHED
+    # Product equivalence between the two parsers is a separate WP4 concern;
+    # no coverage string may claim or deny it.
+    assert "equivalence" not in ast_result.occurrence_coverage.reason.lower()
+
+
+def test_parser_recovery_keeps_its_specific_reason():
+    result = PythonTreeSitterExtractor(relative_path=REL_PATH).extract("def f(:\n")
+    assert result.occurrence_coverage.status == "partial"
+    assert result.occurrence_coverage.reason == "Parser recovered from errors"
