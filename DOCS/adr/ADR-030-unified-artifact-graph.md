@@ -55,6 +55,8 @@ artifact_type TEXT NOT NULL
 
 No separate code-specific entity tables will be introduced.
 
+**Amendment accepted 2026-12-02.** Ingestion may persist supplemental declaration occurrences as indexed PostgreSQL JSONB blocks owned by an existing file artifact and scoped to its repository and generation. Occurrence references identify individual source declarations and their lexical owners within that file snapshot. Graph artifacts and traversal edges remain in the unified artifact graph under ADR-031. Occurrence references carry no authority for graph edge resolution, embedding identity or artifact citations.
+
 ---
 
 ### Repository Isolation
