@@ -254,6 +254,17 @@ class ModelRegistry:
             for name, entry in sorted(self._endpoints.items())
         ]
 
+    def endpoint_auth_headers(self, name: str) -> Dict[str, str]:
+        """Headers for a catalogue request to this endpoint (issue #490).
+        Internal: never part of any listing or response."""
+        entry = self._endpoints.get(name) or {}
+        headers = {
+            str(k): str(v) for k, v in (entry.get("extra_headers") or {}).items()
+        }
+        if entry.get("api_key"):
+            headers["Authorization"] = f"Bearer {entry['api_key']}"
+        return headers
+
     def describe_providers(self) -> List[Dict[str, Any]]:
         """Provider families eligible for catalog discovery (WP-M6), for
         the caller to enrich with a live/cached catalog fetch."""
