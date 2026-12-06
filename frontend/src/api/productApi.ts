@@ -14,6 +14,13 @@ export interface ApiError {
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: ApiError };
 
+/** Optional per-request model choice, settings and capture (issue #491). */
+export interface AskOptions {
+  model?: string;
+  settings?: Schemas["GenerationSettings"];
+  capture?: boolean;
+}
+
 export interface ProductApi {
   listRepos(): Promise<Result<Schemas["ProductRepoList"]>>;
   readiness(repoId: string): Promise<Result<Schemas["Readiness"]>>;
@@ -38,7 +45,11 @@ export interface ProductApi {
     repoId: string,
     generationId: string,
     question: string,
+    options?: AskOptions,
   ): Promise<Result<Schemas["ProductAsk"]>>;
+  models(): Promise<Result<Schemas["ProductModels"]>>;
+  modelCatalog(source: string): Promise<Result<Schemas["ModelCatalog"]>>;
+  resolveModel(model: string): Promise<Result<Schemas["ResolvedIdentifier"]>>;
   capabilities(): Promise<Result<Schemas["Capabilities"]>>;
   startInvestigation(
     repoId: string,
@@ -152,11 +163,30 @@ export function createHttpProductApi(baseUrl = ""): ProductApi {
           },
         }),
       ),
-    ask: (repoId, generationId, question) =>
+    ask: (repoId, generationId, question, options) =>
       guarded(() =>
         client.POST("/v1/product/repos/{repo_id}/ask", {
           params: { path: { repo_id: repoId } },
-          body: { question, generation_id: generationId },
+          body: {
+            question,
+            generation_id: generationId,
+            ...(options?.model ? { model: options.model } : {}),
+            ...(options?.settings ? { settings: options.settings } : {}),
+            ...(options?.capture ? { capture: true } : {}),
+          },
+        }),
+      ),
+    models: () => guarded(() => client.GET("/v1/product/models")),
+    modelCatalog: (source) =>
+      guarded(() =>
+        client.GET("/v1/product/models/{source}/catalog", {
+          params: { path: { source } },
+        }),
+      ),
+    resolveModel: (model) =>
+      guarded(() =>
+        client.GET("/v1/product/models/resolve", {
+          params: { query: { model } },
         }),
       ),
     capabilities: () => guarded(() => client.GET("/v1/product/capabilities")),

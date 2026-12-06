@@ -2,7 +2,11 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import Markdown from "react-markdown";
 import type { Schemas } from "../api/client";
 import type { ApiError, ProductApi } from "../api/productApi";
+import { useRequest } from "../hooks/useRequest";
+import { buildOptions, initialChoice, type AskChoice } from "./askChoice";
+import { EffectiveDetails } from "./EffectiveDetails";
 import { ErrorNotice } from "./ErrorNotice";
+import { ModelControls } from "./ModelControls";
 import type { ViewerTarget } from "./SourceViewer";
 
 type Answer = Schemas["ProductAsk"];
@@ -30,6 +34,8 @@ export function AskPanel({
   const [answers, setAnswers] = useState<Answer[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
+  const [choice, setChoice] = useState<AskChoice>(initialChoice);
+  const models = useRequest(() => api.models(), "models");
   const latest = useRef(0);
   const mounted = useRef(true);
   const ranInitial = useRef(false);
@@ -46,7 +52,13 @@ export function AskPanel({
     setLoading(true);
     setError(null);
     onAsked(text);
-    const result = await api.ask(repoId, generationId, text);
+    const options = buildOptions(
+      choice,
+      models.status === "ok" ? models.data : null,
+    );
+    const result = options
+      ? await api.ask(repoId, generationId, text, options)
+      : await api.ask(repoId, generationId, text);
     // A superseded or unmounted request must not touch the current view.
     if (!mounted.current || id !== latest.current) return;
     setLoading(false);
@@ -84,7 +96,13 @@ export function AskPanel({
             rows={3}
             onChange={(e) => setQuestion(e.target.value)}
           />
-        </label>{" "}
+        </label>
+        <ModelControls
+          api={api}
+          models={models}
+          choice={choice}
+          onChange={setChoice}
+        />{" "}
         <button type="submit" disabled={loading || !question.trim()}>
           {loading ? "Asking…" : "Ask"}
         </button>
@@ -131,6 +149,7 @@ function AnswerView({
         {answer.envelope.coverage ?? "unknown"}
         {answer.model_used ? ` · model ${answer.model_used}` : ""}
       </p>
+      {answer.effective ? <EffectiveDetails effective={answer.effective} /> : null}
       {limits.length > 0 ? (
         <ul className="meta">
           {limits.map((text) => (
