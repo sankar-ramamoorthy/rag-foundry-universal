@@ -328,6 +328,7 @@ Existing: **#204** (JIT OCR / selective heavy-parse escalation) — related, but
 
 - #203 (R, above) feeds derived architecture/trace views here; never let a generated diagram silently become independent source truth.
 - New, unscoped: a focused evidence/graph explorer prototype before any wholesale Gradio replacement or enterprise UX; public educational material using #254/#257 as the worked example, distinguishing Claude Code's execution/investigation, ChatGPT's hypotheses/review, and the operator's authorization/deployment.
+- Runtime model selection and generation settings for ordinary Ask (tracking [#494](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/494), [spec 021](/specs/021-runtime-model-settings/spec.md), [[06-LLM-Provider-LiteLLM-Plan#WP-M9 — Runtime model selection and settings, Ask first (2026-12-06, proposed, tracking #494)|WP-M9]]): endpoint credentials #488, per-request settings including reasoning #489, product contract #490, React controls #491, runtime capture control #492. Runtime-managed connections and encrypted credential storage are gated on an ADR and security review (#493). Independent of the deferred #207.
 - Productization itself stays under #208 (deferred, below).
 
 ### Deferred, backlog slot only (items 12-13, unchanged)

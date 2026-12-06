@@ -6,15 +6,15 @@ Implements [spec.md](spec.md). One issue per package; each is test-first and mer
 
 | Pkg | Issue | Depends on | Notes |
 | --- | --- | --- | --- |
-| R1 endpoint credentials | R1_ISSUE | none | llm_service only |
-| R2 per-request settings | R2_ISSUE | none | llm_service, orchestrator |
-| R5 runtime capture control | R5_ISSUE | none | llm_service only |
-| R3 product model and settings contract | R3_ISSUE | R2 (settings shape) | orchestrator, OpenAPI |
-| R4 React Ask controls | R4_ISSUE | R3 | frontend only |
+| R1 endpoint credentials | #488 | none | llm_service only |
+| R2 per-request settings | #489 | none | llm_service, orchestrator |
+| R5 runtime capture control | #492 | none | llm_service only |
+| R3 product model and settings contract | #490 | R2 (settings shape) | orchestrator, OpenAPI |
+| R4 React Ask controls | #491 | R3 | frontend only |
 
-R1, R2 and R5 start in parallel. R3 starts when R2's settings model is merged, or as a read-only listing earlier. R4 starts when R3's OpenAPI is committed. The tracking issue is TRACKING_ISSUE.
+R1, R2 and R5 start in parallel. R3 starts when R2's settings model is merged, or as a read-only listing earlier. R4 starts when R3's OpenAPI is committed. The tracking issue is #494.
 
-Governance gates before each package's first code: its issue exists with acceptance criteria and a roadmap phase; a skeletal failing test exists in the same change (Test-Guided Development); required CI is green on the PR head before merge. No package here needs an ADR. R6 does and is tracked separately (R6_ISSUE).
+Governance gates before each package's first code: its issue exists with acceptance criteria and a roadmap phase; a skeletal failing test exists in the same change (Test-Guided Development); required CI is green on the PR head before merge. No package here needs an ADR. R6 does and is tracked separately (#493).
 
 ## Findings that shape the design
 
