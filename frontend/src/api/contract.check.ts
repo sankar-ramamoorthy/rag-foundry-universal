@@ -7,6 +7,11 @@
 import type { Schemas } from "./client";
 import askNoRange from "../../fixtures/product/ask_no_range_citations.json";
 import askOk from "../../fixtures/product/ask_ok.json";
+import askEffective from "../../fixtures/product/ask_with_effective.json";
+import modelsOk from "../../fixtures/product/models_ok.json";
+import modelCatalogOk from "../../fixtures/product/model_catalog_ok.json";
+import modelCatalogDown from "../../fixtures/product/model_catalog_unavailable.json";
+import modelResolveOk from "../../fixtures/product/model_resolve_ok.json";
 import askStale from "../../fixtures/product/ask_stale.json";
 import filesOk from "../../fixtures/product/files_ok.json";
 import declarationsPartial from "../../fixtures/product/declarations_partial.json";
@@ -56,7 +61,14 @@ export const checked = {
   ask: [
     conforms<Schemas["ProductAsk"]>(askOk.body),
     conforms<Schemas["ProductAsk"]>(askNoRange.body),
+    conforms<Schemas["ProductAsk"]>(askEffective.body),
   ],
+  models: conforms<Schemas["ProductModels"]>(modelsOk.body),
+  modelCatalogs: [
+    conforms<Schemas["ModelCatalog"]>(modelCatalogOk.body),
+    conforms<Schemas["ModelCatalog"]>(modelCatalogDown.body),
+  ],
+  resolved: conforms<Schemas["ResolvedIdentifier"]>(modelResolveOk.body),
   capabilities: conforms<Schemas["Capabilities"]>(capabilitiesOk.body),
   citation: conforms<Schemas["InvestigationCitationText"]>(investigationCitation.body),
   investigations: [

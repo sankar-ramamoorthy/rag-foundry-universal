@@ -56,3 +56,15 @@ main {
   border-top: 1px solid #ccc;
   margin-top: 1rem;
 }
+.model-controls,
+.effective {
+  margin: 0.5rem 0;
+}
+.model-controls summary,
+.effective summary,
+.advanced summary {
+  cursor: pointer;
+}
+.advanced {
+  margin: 0.5rem 0 0.5rem 1rem;
+}

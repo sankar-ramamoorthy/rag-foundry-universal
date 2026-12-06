@@ -6,6 +6,10 @@ import locateOk from "../../fixtures/product/locate_ok.json";
 import readinessReady from "../../fixtures/product/readiness_ready.json";
 import reposList from "../../fixtures/product/repos_list.json";
 import askOk from "../../fixtures/product/ask_ok.json";
+import askEffective from "../../fixtures/product/ask_with_effective.json";
+import modelsOk from "../../fixtures/product/models_ok.json";
+import modelCatalogOk from "../../fixtures/product/model_catalog_ok.json";
+import modelResolveOk from "../../fixtures/product/model_resolve_ok.json";
 import investigationPartial from "../../fixtures/product/investigation_finished_partial.json";
 import investigationCitation from "../../fixtures/product/investigation_citation_ok.json";
 import investigationRunning from "../../fixtures/product/investigation_running.json";
@@ -37,6 +41,10 @@ export const citationText =
   investigationCitation.body as Schemas["InvestigationCitationText"];
 
 export const askAnswer = askOk.body as Schemas["ProductAsk"];
+export const askWithEffective = askEffective.body as Schemas["ProductAsk"];
+export const productModels = modelsOk.body as Schemas["ProductModels"];
+export const modelCatalog = modelCatalogOk.body as Schemas["ModelCatalog"];
+export const resolved = modelResolveOk.body as Schemas["ResolvedIdentifier"];
 
 /** A 40-line file; returns exactly the requested inclusive interval. */
 export function sourceFor(
@@ -110,6 +118,18 @@ export function makeApi(overrides: Partial<ProductApi> = {}) {
       ok(sourceFor(s, e)),
     ),
     ask: vi.fn(async () => ok(askAnswer)),
+    models: vi.fn(async () => ok(productModels)),
+    modelCatalog: vi.fn(async (source: string) =>
+      ok({
+        ...modelCatalog,
+        source,
+        models: modelCatalog.models!.map((m) => ({
+          ...m,
+          value: `${source}/${m.id}`,
+        })),
+      }),
+    ),
+    resolveModel: vi.fn(async () => ok(resolved)),
     capabilities: vi.fn(async () => ok({ ask: true, investigate: false })),
     startInvestigation: vi.fn(async () => ok(runningRecord)),
     getInvestigation: vi.fn(async () => ok(partialRecord)),
