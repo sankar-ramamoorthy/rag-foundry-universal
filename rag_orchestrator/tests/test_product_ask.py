@@ -292,3 +292,34 @@ def test_unsupported_setting_from_the_llm_service_names_the_field(monkeypatch):
     response = h.ask(model="compat/m", settings={"num_ctx": 4096})
     _error(response, "invalid_request", 422)
     assert "num_ctx" in response.json()["error"]["message"]
+
+
+# ---- Issue #492: per-request capture
+
+
+def test_capture_flag_is_forwarded_and_defaults_off(monkeypatch):
+    h = Harness(monkeypatch, [GEN])
+    assert h.ask().status_code == 200
+    assert not h.query.capture
+    assert h.ask(capture=True).status_code == 200
+    assert h.query.capture is True
+
+
+def test_capture_ids_are_returned_in_the_effective_record(monkeypatch):
+    result = _result()
+    result.effective = {
+        "model": "m1",
+        "requested_model": "m1",
+        "endpoint": None,
+        "kind": "ollama",
+        "hosted": False,
+        "route": "litellm",
+        "settings": {},
+        "provider_params": {},
+        "fallback_used": False,
+        "attempted_models": ["m1"],
+        "capture_ids": ["abc123"],
+    }
+    h = Harness(monkeypatch, [GEN], result=result)
+    body = h.ask(capture=True).json()
+    assert body["effective"]["capture_ids"] == ["abc123"]

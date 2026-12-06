@@ -223,7 +223,7 @@ def _effective_record(
 ) -> dict:
     """Issue #489: what actually ran. Contains no credential material."""
     kind = kind_of(served)
-    return {
+    record = {
         "model": served.model,
         "requested_model": primary.model,
         "endpoint": served.alias,
@@ -237,6 +237,14 @@ def _effective_record(
         "fallback_used": served.model != primary.model,
         "attempted_models": list(attempted),
     }
+    # Issue #492: name the capture records written for this request.
+    capture_ids = provider_capture.request_capture_ids()
+    if capture_ids:
+        record["capture_ids"] = capture_ids
+    note = provider_capture.capture_note()
+    if note:
+        record["capture_note"] = note
+    return record
 
 
 async def _acompletion_with_backoff(kwargs: dict):

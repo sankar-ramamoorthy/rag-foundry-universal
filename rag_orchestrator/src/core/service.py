@@ -1488,6 +1488,7 @@ def _apply_delivery_receipt(assembled, plan, capacity, claim_type):
 async def _generate_rag_answer(
     llm_context, query, passages, provider, model, trace_id, resolved_repo_id,
     generation_id, effective, settings, generation_settings=None,
+    capture=False,
 ):
     llm_payload: dict[str, Any] = {"context": llm_context, "query": query}
     if passages is not None:
@@ -1504,6 +1505,8 @@ async def _generate_rag_answer(
         trace_id, resolved_repo_id, generation_id
     )
 
+    if capture:
+        llm_headers["X-LLM-Capture"] = "true"  # issue #492: this request only
     llm_headers["X-RAG-Capacity"] = "enlarged" if effective > 4096 else "compatibility"
     llm_headers["X-RAG-Output-Reserve"] = str(settings.OUTPUT_RESERVE_TOKENS)
     llm_url = f"{settings.LLM_SERVICE_URL}/generate"
@@ -1544,6 +1547,7 @@ async def run_rag(
     context_mode: str = "auto",
     max_evidence_bytes: int | None = None,
     generation_settings: Optional[Dict[str, Any]] = None,
+    capture: bool = False,
 ) -> RAGResult:
     settings = get_settings()
     claim_selection = (
@@ -1668,7 +1672,7 @@ async def run_rag(
         llm_context, query, assembled.passages if adaptive else None,
         provider, model, trace_id, resolved_repo_id,
         retrieval_plan_dict.get("generation_id"), effective, settings,
-        generation_settings,
+        generation_settings, capture,
     )
     if adaptive:
         chunks_in_final_context = _apply_delivery_receipt(

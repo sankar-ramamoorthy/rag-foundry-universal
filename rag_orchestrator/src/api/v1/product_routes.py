@@ -544,6 +544,8 @@ class AskRequest(BaseModel):
     model: Optional[str] = None
     # Issue #489: allowlisted per-request generation settings.
     settings: Optional[GenerationSettings] = None
+    # Issue #492: ask llm_service to record this request's provider call.
+    capture: bool = False
 
 
 class EffectiveRecord(BaseModel):
@@ -559,6 +561,9 @@ class EffectiveRecord(BaseModel):
     provider_params: dict[str, Any] = Field(default_factory=dict)
     fallback_used: bool
     attempted_models: list[str]
+    # Issue #492: records written for this request (host-side; no content).
+    capture_ids: list[str] = Field(default_factory=list)
+    capture_note: Optional[str] = None
 
 
 class ProductAsk(BaseModel):
@@ -627,6 +632,7 @@ async def ask(repo_id: str, request: AskRequest):
                     provider=request.provider,
                     model=request.model,
                     settings=request.settings,
+                    capture=request.capture,
                 )
             )
         except HTTPException as exc:

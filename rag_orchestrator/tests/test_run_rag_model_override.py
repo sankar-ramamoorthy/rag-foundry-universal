@@ -156,3 +156,16 @@ def test_run_rag_surfaces_the_effective_record(monkeypatch):
     )
     # the stubbed llm_service reply has no `effective`; absent stays None
     assert result.effective is None
+
+
+def test_run_rag_sends_no_capture_header_by_default(monkeypatch):
+    """Issue #492: per-request capture is one header, absent unless asked."""
+    _, request = _run_rag_capturing_generate_request(monkeypatch, repo_id="repo-x")
+    assert "X-LLM-Capture" not in request.headers
+
+
+def test_run_rag_asks_llm_service_to_capture_when_requested(monkeypatch):
+    _, request = _run_rag_capturing_generate_request(
+        monkeypatch, repo_id="repo-x", capture=True
+    )
+    assert request.headers["X-LLM-Capture"] == "true"
