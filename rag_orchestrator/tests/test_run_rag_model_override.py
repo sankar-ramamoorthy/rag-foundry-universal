@@ -133,3 +133,26 @@ def test_run_rag_sends_trace_correlation_headers(monkeypatch):
     import json
 
     assert set(json.loads(request.content)) == {"context", "query"}
+
+
+def test_run_rag_forwards_generation_settings_in_the_body(monkeypatch):
+    """Issue #489: explicit settings reach /generate unchanged; without them
+    the body stays exactly {context, query} (previous test)."""
+    import json
+
+    _, request = _run_rag_capturing_generate_request(
+        monkeypatch,
+        repo_id="repo-x",
+        generation_settings={"temperature": 0.2, "reasoning": "off"},
+    )
+    body = json.loads(request.content)
+    assert body["settings"] == {"temperature": 0.2, "reasoning": "off"}
+    assert set(body) == {"context", "query", "settings"}
+
+
+def test_run_rag_surfaces_the_effective_record(monkeypatch):
+    result, _ = _run_rag_capturing_generate_request(
+        monkeypatch, repo_id="repo-x", generation_settings={"seed": 3}
+    )
+    # the stubbed llm_service reply has no `effective`; absent stays None
+    assert result.effective is None

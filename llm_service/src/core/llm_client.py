@@ -8,10 +8,18 @@
 # the registry's fallback chain; only when every candidate fails does the
 # request error (503 at the API layer).
 import asyncio
+import dataclasses
 import logging
 
 import litellm
 
+from src.core.generation_settings import (
+    GenerationSettings,
+    SettingsError,
+    kind_of,
+    provider_kwargs,
+    validate_for,
+)
 from src.core.rag_capacity import CapacityError, RagCapacity, check_candidate
 from src.core import provider_capture
 from src.core.ollama_evidence import complete_evidence
@@ -47,15 +55,85 @@ _TRANSIENT_LITELLM_ERRORS = (
 class AllProvidersFailedError(RuntimeError):
     """Every model in the fallback chain failed (WP-M2 → 503)."""
 
-    def __init__(self, attempted: list[str], last_error: Exception):
+    def __init__(
+        self,
+        attempted: list[str],
+        last_error: Exception,
+        skipped: list[dict] | None = None,
+    ):
         self.attempted = attempted
         self.last_error = last_error
+        self.skipped = skipped or []
+        skipped_note = (
+            " Not run because they cannot honor the requested settings: "
+            + "; ".join(f"{c['model']} ({c['reason']})" for c in self.skipped)
+            + "."
+            if self.skipped
+            else ""
+        )
         super().__init__(
             "All configured LLM providers failed. "
             f"Tried, in order: {', '.join(attempted)}. "
-            f"Last error: {last_error}. "
+            f"Last error: {last_error}.{skipped_note} "
             "Check provider availability, API keys, and models.yaml."
         )
+
+
+def _settings_skip_reason(
+    settings: GenerationSettings | None,
+    candidate: ResolvedModel,
+    rag_capacity: RagCapacity | None,
+) -> str | None:
+    """Why a fallback candidate cannot honor the settings, or None."""
+    if settings is None:
+        return None
+    try:
+        validate_for(settings, candidate, rag_capacity)
+    except SettingsError as exc:
+        return str(exc)
+    return None
+
+
+async def _run_candidate(
+    registry,
+    candidate: ResolvedModel,
+    position: int,
+    *,
+    context: str,
+    query: str,
+    rag_capacity: RagCapacity | None,
+    settings: GenerationSettings | None,
+    skipped: list,
+) -> tuple[dict, bool]:
+    """One attempt against one candidate. Returns (result, native route)."""
+    call_candidate = candidate
+    if settings is not None and settings.timeout_seconds is not None:
+        call_candidate = dataclasses.replace(
+            candidate, timeout=settings.timeout_seconds
+        )
+    options, admission = {}, None
+    profile = registry.rag_capacity_profiles.get(
+        (candidate.model, candidate.api_base)
+    ) if rag_capacity is not None else None
+    native = rag_capacity is not None and rag_capacity.evidence_passages is not None
+    if native:
+        result, admission = await complete_evidence(
+            call_candidate, query, rag_capacity, profile, settings
+        )
+    else:
+        if rag_capacity is not None:
+            options, admission = await check_candidate(
+                candidate, build_messages(context, query), rag_capacity,
+                profile, fallback=position > 0,
+            )
+        result = await _complete(
+            call_candidate, context=context, query=query,
+            **({"options": options} if options else {}),
+            **({"settings": settings} if settings is not None else {}),
+        )
+    if admission is not None:
+        result["capacity"] = {**admission, "skipped_candidates": skipped}
+    return result, native
 
 
 async def generate_completion(
@@ -65,33 +143,38 @@ async def generate_completion(
     provider: str | None = None,
     model: str | None = None,
     rag_capacity: RagCapacity | None = None,
+    settings: GenerationSettings | None = None,
 ) -> dict:
     registry = get_registry()
     primary = registry.resolve(provider, model)
     chain = registry.fallback_chain(primary)
 
+    if settings is not None:
+        # Issue #489: reject what the primary cannot honor before any
+        # provider or capacity call; never run it with a setting dropped.
+        validate_for(settings, primary, rag_capacity)
+        if not settings.allow_fallback:
+            chain = [primary]
+
     last_error: Exception | None = None
     skipped = []
+    settings_skipped: list[dict] = []
+    attempted: list[str] = []
     for position, candidate in enumerate(chain):
+        reason = (
+            _settings_skip_reason(settings, candidate, rag_capacity)
+            if position > 0
+            else None
+        )
+        if reason is not None:
+            settings_skipped.append({"model": candidate.model, "reason": reason})
+            continue
+        attempted.append(candidate.model)
         try:
-            options, admission = {}, None
-            profile = registry.rag_capacity_profiles.get(
-                (candidate.model, candidate.api_base)
-            ) if rag_capacity is not None else None
-            if rag_capacity is not None and rag_capacity.evidence_passages is not None:
-                result, admission = await complete_evidence(
-                    candidate, query, rag_capacity, profile
-                )
-            else:
-                if rag_capacity is not None:
-                    options, admission = await check_candidate(
-                        candidate, build_messages(context, query), rag_capacity,
-                        profile, fallback=position > 0,
-                    )
-                result = await _complete(candidate, context=context, query=query,
-                                         **({"options": options} if options else {}))
-            if admission is not None:
-                result["capacity"] = {**admission, "skipped_candidates": skipped}
+            result, native = await _run_candidate(
+                registry, candidate, position, context=context, query=query,
+                rag_capacity=rag_capacity, settings=settings, skipped=skipped,
+            )
         except CapacityError as exc:
             skipped.append({"model": candidate.model, "reason": str(exc)})
             continue
@@ -114,12 +197,46 @@ async def generate_completion(
                 },
             )
             result["fallback_from"] = primary.model
+        result["effective"] = _effective_record(
+            primary, candidate, settings, attempted, native
+        )
         return result
 
+    if settings_skipped and last_error is None:
+        raise CapacityError(str(skipped + settings_skipped))
     if skipped and skipped[-1]["model"] == chain[-1].model:
         raise CapacityError(str(skipped))
     assert last_error is not None
-    raise AllProvidersFailedError([c.model for c in chain], last_error)
+    raise AllProvidersFailedError(
+        [c.model for c in chain if c.model in attempted],
+        last_error,
+        settings_skipped,
+    )
+
+
+def _effective_record(
+    primary: ResolvedModel,
+    served: ResolvedModel,
+    settings: GenerationSettings | None,
+    attempted: list[str],
+    native: bool,
+) -> dict:
+    """Issue #489: what actually ran. Contains no credential material."""
+    kind = kind_of(served)
+    return {
+        "model": served.model,
+        "requested_model": primary.model,
+        "endpoint": served.alias,
+        "kind": kind,
+        "hosted": kind != "ollama",
+        "route": "ollama_native" if native else "litellm",
+        "settings": settings.explicit() if settings is not None else {},
+        "provider_params": (
+            provider_kwargs(settings, served) if settings is not None else {}
+        ),
+        "fallback_used": served.model != primary.model,
+        "attempted_models": list(attempted),
+    }
 
 
 async def _acompletion_with_backoff(kwargs: dict):
@@ -198,7 +315,12 @@ async def _complete_captured(
 
 
 async def _complete(
-    resolved: ResolvedModel, *, context: str, query: str, options: dict | None = None
+    resolved: ResolvedModel,
+    *,
+    context: str,
+    query: str,
+    options: dict | None = None,
+    settings: GenerationSettings | None = None,
 ) -> dict:
     kwargs: dict = {
         "model": resolved.model,
@@ -208,6 +330,9 @@ async def _complete(
     }
     if options:
         kwargs.update(options)
+    if settings is not None:
+        # Issue #489: explicit request settings win over profile defaults.
+        kwargs.update(provider_kwargs(settings, resolved))
     if resolved.api_base:
         kwargs["api_base"] = resolved.api_base
     # Issue #488: per-endpoint credentials, sent to this endpoint only.

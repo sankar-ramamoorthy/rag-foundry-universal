@@ -1,10 +1,14 @@
 from pydantic import BaseModel, model_validator
 
+from src.core.generation_settings import GenerationSettings
+
 
 class GenerateRequest(BaseModel):
     context: str = ""
     query: str
     evidence_passages: list[str] | None = None
+    # Issue #489: allowlisted per-request generation settings.
+    settings: GenerationSettings | None = None
 
     @model_validator(mode="after")
     def validate_passages(self):

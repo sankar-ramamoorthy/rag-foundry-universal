@@ -249,6 +249,7 @@ export interface components {
             provider?: string | null;
             /** Question */
             question: string;
+            settings?: components["schemas"]["GenerationSettings"] | null;
             /**
              * Top K
              * @default 5
@@ -306,6 +307,42 @@ export interface components {
             /** Start Line */
             start_line: number | null;
         };
+        /**
+         * EffectiveRecord
+         * @description Issue #489: what actually ran. Never carries credential material.
+         */
+        EffectiveRecord: {
+            /** Attempted Models */
+            attempted_models: string[];
+            /** Endpoint */
+            endpoint?: string | null;
+            /** Fallback Used */
+            fallback_used: boolean;
+            /** Hosted */
+            hosted: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "ollama" | "openai_compatible" | "native";
+            /** Model */
+            model: string;
+            /** Provider Params */
+            provider_params?: {
+                [key: string]: unknown;
+            };
+            /** Requested Model */
+            requested_model: string;
+            /**
+             * Route
+             * @enum {string}
+             */
+            route: "litellm" | "ollama_native";
+            /** Settings */
+            settings?: {
+                [key: string]: unknown;
+            };
+        };
         /** EvidenceEnvelope */
         EvidenceEnvelope: {
             /** Commit Sha */
@@ -327,6 +364,37 @@ export interface components {
              * @default 1
              */
             schema_version?: string;
+        };
+        /**
+         * GenerationSettings
+         * @description Issue #489 (spec 021): allowlisted per-request generation settings.
+         *
+         *     The product edge checks shape and range only. Which settings an endpoint
+         *     supports, and the administrative ceilings, are enforced by llm_service,
+         *     which owns the registry; its 422 is relayed with the field named.
+         */
+        GenerationSettings: {
+            /**
+             * Allow Fallback
+             * @default true
+             */
+            allow_fallback?: boolean;
+            /** Max Tokens */
+            max_tokens?: number | null;
+            /** Num Ctx */
+            num_ctx?: number | null;
+            /** Reasoning */
+            reasoning?: ("default" | "off" | "on" | "low" | "medium" | "high") | null;
+            /** Seed */
+            seed?: number | null;
+            /** Stop */
+            stop?: string[] | null;
+            /** Temperature */
+            temperature?: number | null;
+            /** Timeout Seconds */
+            timeout_seconds?: number | null;
+            /** Top P */
+            top_p?: number | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -468,6 +536,7 @@ export interface components {
             answer: string;
             /** Citations */
             citations: components["schemas"]["Citation"][];
+            effective?: components["schemas"]["EffectiveRecord"] | null;
             envelope: components["schemas"]["EvidenceEnvelope"];
             /** Generation Id */
             generation_id: string;

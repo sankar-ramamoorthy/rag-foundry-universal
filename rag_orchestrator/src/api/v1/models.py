@@ -1,10 +1,46 @@
 # rag_orchestrator/src/api/v1/models.py (UPDATED)
 from typing import List, Literal, Optional, Dict, Any
 
-from pydantic import BaseModel, StrictBool, Field, model_validator
+from typing import Annotated
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StringConstraints,
+    model_validator,
+)
 
 from src.core.citations import Citation
 from src.core.envelope import EvidenceEnvelope
+
+
+class GenerationSettings(BaseModel):
+    """Issue #489 (spec 021): allowlisted per-request generation settings.
+
+    The product edge checks shape and range only. Which settings an endpoint
+    supports, and the administrative ceilings, are enforced by llm_service,
+    which owns the registry; its 422 is relayed with the field named."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    temperature: Optional[float] = Field(default=None, ge=0, le=2)
+    top_p: Optional[float] = Field(default=None, gt=0, le=1)
+    max_tokens: Optional[int] = Field(default=None, ge=1)
+    seed: Optional[int] = None
+    stop: Optional[
+        Annotated[
+            List[Annotated[str, StringConstraints(min_length=1, max_length=64)]],
+            Field(max_length=4),
+        ]
+    ] = None
+    timeout_seconds: Optional[float] = Field(default=None, gt=0)
+    num_ctx: Optional[int] = Field(default=None, ge=1)
+    reasoning: Optional[
+        Literal["default", "off", "on", "low", "medium", "high"]
+    ] = None
+    allow_fallback: bool = True
 
 
 class RAGQuery(BaseModel):
@@ -54,6 +90,8 @@ class RAGQuery(BaseModel):
     # Issue #240: opt-in canonical targets for live evidence-survival
     # diagnostics. Omitted -> retrieval behavior and response shape unchanged.
     trace_canonical_ids: Optional[List[str]] = None
+    # Issue #489: optional per-request generation settings.
+    settings: Optional[GenerationSettings] = None
 
 
 class RAGResponse(BaseModel):  # Updated name
@@ -74,6 +112,8 @@ class RAGResponse(BaseModel):  # Updated name
     envelope: Optional[EvidenceEnvelope] = None
     # Issue #407: one citation per passage in the final context.
     citations: List[Citation] = Field(default_factory=list)
+    # Issue #489: what actually ran (model, kind, applied settings, fallback).
+    effective: Optional[Dict[str, Any]] = None
 
 
 class SearchQuery(BaseModel):

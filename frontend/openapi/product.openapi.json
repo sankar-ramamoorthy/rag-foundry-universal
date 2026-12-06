@@ -35,6 +35,16 @@
             "title": "Question",
             "type": "string"
           },
+          "settings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GenerationSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "top_k": {
             "default": 5,
             "maximum": 20.0,
@@ -240,6 +250,83 @@
         "title": "DeclarationItem",
         "type": "object"
       },
+      "EffectiveRecord": {
+        "description": "Issue #489: what actually ran. Never carries credential material.",
+        "properties": {
+          "attempted_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Attempted Models",
+            "type": "array"
+          },
+          "endpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endpoint"
+          },
+          "fallback_used": {
+            "title": "Fallback Used",
+            "type": "boolean"
+          },
+          "hosted": {
+            "title": "Hosted",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "ollama",
+              "openai_compatible",
+              "native"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider_params": {
+            "additionalProperties": true,
+            "title": "Provider Params",
+            "type": "object"
+          },
+          "requested_model": {
+            "title": "Requested Model",
+            "type": "string"
+          },
+          "route": {
+            "enum": [
+              "litellm",
+              "ollama_native"
+            ],
+            "title": "Route",
+            "type": "string"
+          },
+          "settings": {
+            "additionalProperties": true,
+            "title": "Settings",
+            "type": "object"
+          }
+        },
+        "required": [
+          "model",
+          "requested_model",
+          "kind",
+          "hosted",
+          "route",
+          "fallback_used",
+          "attempted_models"
+        ],
+        "title": "EffectiveRecord",
+        "type": "object"
+      },
       "EvidenceEnvelope": {
         "properties": {
           "commit_sha": {
@@ -295,6 +382,128 @@
           "repo_id"
         ],
         "title": "EvidenceEnvelope",
+        "type": "object"
+      },
+      "GenerationSettings": {
+        "additionalProperties": false,
+        "description": "Issue #489 (spec 021): allowlisted per-request generation settings.\n\nThe product edge checks shape and range only. Which settings an endpoint\nsupports, and the administrative ceilings, are enforced by llm_service,\nwhich owns the registry; its 422 is relayed with the field named.",
+        "properties": {
+          "allow_fallback": {
+            "default": true,
+            "title": "Allow Fallback",
+            "type": "boolean"
+          },
+          "max_tokens": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Tokens"
+          },
+          "num_ctx": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Num Ctx"
+          },
+          "reasoning": {
+            "anyOf": [
+              {
+                "enum": [
+                  "default",
+                  "off",
+                  "on",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "stop": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "maximum": 2.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          },
+          "timeout_seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout Seconds"
+          },
+          "top_p": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top P"
+          }
+        },
+        "title": "GenerationSettings",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -681,6 +890,16 @@
             },
             "title": "Citations",
             "type": "array"
+          },
+          "effective": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectiveRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "envelope": {
             "$ref": "#/components/schemas/EvidenceEnvelope"
@@ -1540,7 +1759,7 @@
   },
   "info": {
     "title": "Foundry product API",
-    "version": "0.5.0"
+    "version": "0.6.0"
   },
   "openapi": "3.1.0",
   "paths": {

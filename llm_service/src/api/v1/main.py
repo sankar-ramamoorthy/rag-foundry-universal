@@ -16,6 +16,7 @@ from src.core.config import (
     OLLAMA_MODEL,
 )
 from src.core import model_catalog, provider_capture
+from src.core.generation_settings import SettingsError
 from src.core.rag_capacity import CapacityError, RagCapacity
 from src.core.llm_client import AllProvidersFailedError, generate_completion
 from src.core.model_registry import (
@@ -65,7 +66,19 @@ async def generate(
             query=request.query,
             provider=provider,
             model=model,
+            settings=request.settings,
             **capacity,
+        )
+    except SettingsError as exc:
+        # Issue #489: a setting that cannot be applied is a client error
+        # naming the field, raised before any provider call.
+        return JSONResponse(
+            status_code=422,
+            content={
+                "error": "unsupported_setting",
+                "field": exc.field,
+                "detail": exc.reason,
+            },
         )
     except CapacityError as exc:
         return JSONResponse(
