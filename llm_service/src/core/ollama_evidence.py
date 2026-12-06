@@ -13,6 +13,7 @@ from litellm.llms.ollama.completion.transformation import OllamaConfig
 from litellm.types.llms.openai import AllMessageValues
 
 from src.core import provider_capture
+from src.core.generation_settings import native_ollama_parts
 from src.core.config import MAX_TRANSIENT_RETRIES, RETRY_BACKOFF_BASE_SECONDS
 from src.core.prompts import PROMPT_TEMPLATE_VERSION, build_messages
 from src.core.rag_capacity import CapacityError
@@ -225,7 +226,7 @@ async def _discover(client, name, profile):
     return digest, window
 
 
-async def complete_evidence(candidate, query, request, profile):
+async def complete_evidence(candidate, query, request, profile, settings=None):
     if not candidate.model.startswith("ollama/") or not candidate.api_base:
         raise CapacityError("automatic evidence admission requires an Ollama endpoint")
     name = candidate.model.removeprefix("ollama/")
@@ -244,10 +245,14 @@ async def complete_evidence(candidate, query, request, profile):
                 "num_predict": request.output_reserve_tokens,
             },
         }
+        extra_options, extra_top = (
+            native_ollama_parts(settings) if settings is not None else ({}, {})
+        )
+        body["options"].update(extra_options)
         context, prompt, admission = await _fit(
             client, body, query, request, profile, window
         )
-        body.update(prompt=prompt, template=_VERBATIM)
+        body.update(prompt=prompt, template=_VERBATIM, **extra_top)
         if await _render(client, body) != prompt:
             raise CapacityError("Ollama could not reproduce the admitted prompt")
         data = await _dispatch(client, candidate, body, context, query)
