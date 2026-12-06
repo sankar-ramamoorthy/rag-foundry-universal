@@ -1485,6 +1485,31 @@ def _apply_delivery_receipt(assembled, plan, capacity, claim_type):
     return chunks
 
 
+_CAPACITY_FIELDS = (
+    "method",
+    "window_tokens",
+    "output_reserve_tokens",
+    "prompt_bytes",
+    "evidence_allowance_bytes",
+    "delivered_passage_count",
+    "skipped_candidates",
+)
+
+
+def _effective_with_capacity(result: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Issue #490: the effective record plus a bounded summary of the
+    evidence-capacity admission that shaped this answer, so the UI can say
+    why it was limited. Digests and token-level detail are left out."""
+    effective = result.get("effective")
+    capacity = result.get("capacity")
+    if effective is None or not isinstance(capacity, dict):
+        return effective
+    return {
+        **effective,
+        "capacity": {k: capacity[k] for k in _CAPACITY_FIELDS if k in capacity},
+    }
+
+
 async def _generate_rag_answer(
     llm_context, query, passages, provider, model, trace_id, resolved_repo_id,
     generation_id, effective, settings, generation_settings=None,
@@ -1714,7 +1739,7 @@ async def run_rag(
         model_used=result.get("model"),
         model_alias=result.get("model_alias"),
         fallback_from=result.get("fallback_from"),
-        effective=result.get("effective"),
+        effective=_effective_with_capacity(result),
         trace_id=trace_id,
         reranked=rerank_active,
     )

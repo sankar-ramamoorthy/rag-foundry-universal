@@ -1,0 +1,77 @@
+{
+  "body": {
+    "answer": "It does X.",
+    "citations": [
+      {
+        "canonical_id": "pkg/mod.py",
+        "chunk_id": "c-1",
+        "document_id": "doc-0",
+        "end_line": 2,
+        "generation_id": "00000000-0000-4000-8000-000000000002",
+        "path": "pkg/mod.py",
+        "range_reason": null,
+        "repo_id": "00000000-0000-4000-8000-000000000001",
+        "start_line": 1,
+        "text_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    ],
+    "effective": {
+      "attempted_models": [
+        "ollama/qwen3:4b"
+      ],
+      "capacity": {
+        "delivered_passage_count": 2,
+        "evidence_allowance_bytes": 2400,
+        "method": "ollama_rendered_utf8",
+        "output_reserve_tokens": 2048,
+        "prompt_bytes": 3100,
+        "skipped_candidates": [],
+        "window_tokens": 4096
+      },
+      "capture_ids": [
+        "0123456789abcdef0123456789abcdef"
+      ],
+      "endpoint": "default",
+      "fallback_used": false,
+      "hosted": false,
+      "kind": "ollama",
+      "model": "ollama/qwen3:4b",
+      "provider_params": {
+        "temperature": 0.2,
+        "think": false
+      },
+      "requested_model": "ollama/qwen3:4b",
+      "route": "ollama_native",
+      "settings": {
+        "reasoning": "off",
+        "temperature": 0.2
+      }
+    },
+    "envelope": {
+      "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "coverage": "partial",
+      "generation_id": "00000000-0000-4000-8000-000000000002",
+      "limitations": [
+        "ranked, bounded retrieval: evidence is a subset of the repository"
+      ],
+      "repo_id": "00000000-0000-4000-8000-000000000001",
+      "schema_version": "1"
+    },
+    "generation_id": "00000000-0000-4000-8000-000000000002",
+    "mode": "ask",
+    "model_used": "m1",
+    "question": "What does it do?",
+    "repo_id": "00000000-0000-4000-8000-000000000001",
+    "run_id": "00000000-0000-4000-8000-0000000000aa",
+    "sources": [
+      "pkg/mod.py"
+    ],
+    "trace_id": "t1"
+  },
+  "description": "Answer with the effective execution record: applied settings, capture record and the evidence-capacity admission.",
+  "request": {
+    "method": "POST",
+    "path": "/v1/product/repos/{repo_id}/ask"
+  },
+  "status": 200
+}

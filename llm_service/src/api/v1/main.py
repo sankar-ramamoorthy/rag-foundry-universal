@@ -198,6 +198,7 @@ def generation_settings_schema() -> dict:
     return {
         "kinds": generation_settings.support_matrix(),
         "ceilings": generation_settings.ceilings(),
+        "capture": {"per_request": provider_capture.per_request_allowed()},
     }
 
 

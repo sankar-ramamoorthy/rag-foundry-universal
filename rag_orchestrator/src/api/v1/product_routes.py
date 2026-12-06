@@ -39,7 +39,7 @@ from src.core.evidence_service import fetch_orient_response
 logger = logging.getLogger(__name__)
 # Version of the browser-facing contract in the published OpenAPI artifact
 # (frontend/openapi/product.openapi.json). Bump it with any schema change.
-PRODUCT_API_VERSION = "0.6.0"
+PRODUCT_API_VERSION = "0.7.0"
 
 router = APIRouter(prefix="/product", tags=["product"])
 
@@ -548,6 +548,23 @@ class AskRequest(BaseModel):
     capture: bool = False
 
 
+class SkippedCandidate(BaseModel):
+    model: str
+    reason: str
+
+
+class EffectiveCapacity(BaseModel):
+    """Issue #490: how evidence-capacity admission shaped the answer."""
+
+    method: Optional[str] = None
+    window_tokens: Optional[int] = None
+    output_reserve_tokens: Optional[int] = None
+    prompt_bytes: Optional[int] = None
+    evidence_allowance_bytes: Optional[int] = None
+    delivered_passage_count: Optional[int] = None
+    skipped_candidates: list[SkippedCandidate] = Field(default_factory=list)
+
+
 class EffectiveRecord(BaseModel):
     """Issue #489: what actually ran. Never carries credential material."""
 
@@ -564,6 +581,7 @@ class EffectiveRecord(BaseModel):
     # Issue #492: records written for this request (host-side; no content).
     capture_ids: list[str] = Field(default_factory=list)
     capture_note: Optional[str] = None
+    capacity: Optional[EffectiveCapacity] = None
 
 
 class ProductAsk(BaseModel):

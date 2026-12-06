@@ -25,6 +25,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/product/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Models */
+        get: operations["list_models_v1_product_models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/product/models/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Resolve Model
+         * @description How an identifier would route. No provider is called and nothing is
+         *     gated: any alias, `<endpoint>/<model>` or `provider/model` resolves.
+         */
+        get: operations["resolve_model_v1_product_models_resolve_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/product/models/{source}/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Model Catalog
+         * @description Discovered models for one endpoint or provider. Advisory: the list can
+         *     be stale or unavailable and never limits what may be selected.
+         */
+        get: operations["model_catalog_v1_product_models__source__catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/product/repos": {
         parameters: {
             query?: never;
@@ -239,6 +298,18 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AskCapacity
+         * @description What evidence-capacity admission fixes for an Ask answer.
+         */
+        AskCapacity: {
+            /** Context Window Governed */
+            context_window_governed: boolean;
+            /** Max Tokens Limit */
+            max_tokens_limit: number;
+            /** Output Reserve Tokens */
+            output_reserve_tokens: number;
+        };
         /** AskRequest */
         AskRequest: {
             /**
@@ -270,6 +341,20 @@ export interface components {
             ask?: boolean;
             /** Investigate */
             investigate: boolean;
+        };
+        /** CaptureAvailability */
+        CaptureAvailability: {
+            /** Per Request */
+            per_request: boolean;
+        };
+        /** CatalogModel */
+        CatalogModel: {
+            /** Free */
+            free?: boolean | null;
+            /** Id */
+            id: string;
+            /** Value */
+            value: string;
         };
         /** Citation */
         Citation: {
@@ -313,12 +398,33 @@ export interface components {
             start_line: number | null;
         };
         /**
+         * EffectiveCapacity
+         * @description Issue #490: how evidence-capacity admission shaped the answer.
+         */
+        EffectiveCapacity: {
+            /** Delivered Passage Count */
+            delivered_passage_count?: number | null;
+            /** Evidence Allowance Bytes */
+            evidence_allowance_bytes?: number | null;
+            /** Method */
+            method?: string | null;
+            /** Output Reserve Tokens */
+            output_reserve_tokens?: number | null;
+            /** Prompt Bytes */
+            prompt_bytes?: number | null;
+            /** Skipped Candidates */
+            skipped_candidates?: components["schemas"]["SkippedCandidate"][];
+            /** Window Tokens */
+            window_tokens?: number | null;
+        };
+        /**
          * EffectiveRecord
          * @description Issue #489: what actually ran. Never carries credential material.
          */
         EffectiveRecord: {
             /** Attempted Models */
             attempted_models: string[];
+            capacity?: components["schemas"]["EffectiveCapacity"] | null;
             /** Capture Ids */
             capture_ids?: string[];
             /** Capture Note */
@@ -473,6 +579,13 @@ export interface components {
             /** Statement */
             statement: string;
         };
+        /** KindSettings */
+        KindSettings: {
+            /** Reasoning */
+            reasoning: string[];
+            /** Supported */
+            supported: string[];
+        };
         /** LocateCandidate */
         LocateCandidate: {
             /** Canonical Id */
@@ -507,6 +620,55 @@ export interface components {
             name: string;
             /** Start Line */
             start_line: number;
+        };
+        /** ModelCatalog */
+        ModelCatalog: {
+            /** Models */
+            models?: components["schemas"]["CatalogModel"][];
+            /** Source */
+            source: string;
+            /**
+             * Stale
+             * @default false
+             */
+            stale?: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "available" | "unavailable" | "unsupported";
+        };
+        /** ModelEndpoint */
+        ModelEndpoint: {
+            /** Credential Configured */
+            credential_configured: boolean;
+            /** Discoverable */
+            discoverable: boolean;
+            /** Hosted */
+            hosted: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "ollama" | "openai_compatible" | "native";
+            /** Name */
+            name: string;
+        };
+        /** ModelPreset */
+        ModelPreset: {
+            /** Alias */
+            alias: string;
+            /** Hosted */
+            hosted: boolean;
+            /** Is Default */
+            is_default: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "ollama" | "openai_compatible" | "native";
+            /** Model */
+            model: string;
         };
         /** OrientGap */
         OrientGap: {
@@ -701,6 +863,22 @@ export interface components {
             /** Repo Id */
             repo_id: string;
         };
+        /** ProductModels */
+        ProductModels: {
+            ask_capacity: components["schemas"]["AskCapacity"];
+            bounds: components["schemas"]["SettingsBounds"];
+            capture: components["schemas"]["CaptureAvailability"];
+            /** Default Alias */
+            default_alias: string;
+            /** Endpoints */
+            endpoints: components["schemas"]["ModelEndpoint"][];
+            /** Kinds */
+            kinds: {
+                [key: string]: components["schemas"]["KindSettings"];
+            };
+            /** Presets */
+            presets: components["schemas"]["ModelPreset"][];
+        };
         /** ProductOrient */
         ProductOrient: {
             /** Commit Sha */
@@ -822,6 +1000,42 @@ export interface components {
              */
             status: "ready";
         };
+        /** ResolvedIdentifier */
+        ResolvedIdentifier: {
+            /** Alias */
+            alias?: string | null;
+            /** Endpoint */
+            endpoint?: string | null;
+            /** Hosted */
+            hosted: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "ollama" | "openai_compatible" | "native";
+            /** Known Alias */
+            known_alias: boolean;
+            /** Requested */
+            requested: string;
+            /** Resolved Model */
+            resolved_model: string;
+        };
+        /** SettingsBounds */
+        SettingsBounds: {
+            /** Max Tokens */
+            max_tokens: number;
+            /** Num Ctx */
+            num_ctx: number;
+            /** Timeout Seconds */
+            timeout_seconds: number;
+        };
+        /** SkippedCandidate */
+        SkippedCandidate: {
+            /** Model */
+            model: string;
+            /** Reason */
+            reason: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -856,6 +1070,250 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Capabilities"];
+                };
+            };
+        };
+    };
+    list_models_v1_product_models_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductModels"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Requested Range Not Satisfiable */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+        };
+    };
+    resolve_model_v1_product_models_resolve_get: {
+        parameters: {
+            query: {
+                model: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResolvedIdentifier"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Requested Range Not Satisfiable */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+        };
+    };
+    model_catalog_v1_product_models__source__catalog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelCatalog"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Requested Range Not Satisfiable */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
                 };
             };
         };

@@ -1,0 +1,122 @@
+{
+  "body": {
+    "ask_capacity": {
+      "context_window_governed": true,
+      "max_tokens_limit": 2048,
+      "output_reserve_tokens": 2048
+    },
+    "bounds": {
+      "max_tokens": 8192,
+      "num_ctx": 32768,
+      "timeout_seconds": 600
+    },
+    "capture": {
+      "per_request": true
+    },
+    "default_alias": "default",
+    "endpoints": [
+      {
+        "credential_configured": false,
+        "discoverable": true,
+        "hosted": false,
+        "kind": "ollama",
+        "name": "local"
+      },
+      {
+        "credential_configured": true,
+        "discoverable": true,
+        "hosted": true,
+        "kind": "openai_compatible",
+        "name": "near"
+      },
+      {
+        "credential_configured": true,
+        "discoverable": false,
+        "hosted": true,
+        "kind": "native",
+        "name": "openrouter"
+      }
+    ],
+    "kinds": {
+      "native": {
+        "reasoning": [
+          "default",
+          "low",
+          "medium",
+          "high"
+        ],
+        "supported": [
+          "temperature",
+          "top_p",
+          "max_tokens",
+          "seed",
+          "stop",
+          "timeout_seconds",
+          "allow_fallback",
+          "reasoning"
+        ]
+      },
+      "ollama": {
+        "reasoning": [
+          "default",
+          "off",
+          "on",
+          "low",
+          "medium",
+          "high"
+        ],
+        "supported": [
+          "temperature",
+          "top_p",
+          "max_tokens",
+          "seed",
+          "stop",
+          "timeout_seconds",
+          "allow_fallback",
+          "num_ctx",
+          "reasoning"
+        ]
+      },
+      "openai_compatible": {
+        "reasoning": [
+          "default",
+          "low",
+          "medium",
+          "high"
+        ],
+        "supported": [
+          "temperature",
+          "top_p",
+          "max_tokens",
+          "seed",
+          "stop",
+          "timeout_seconds",
+          "allow_fallback",
+          "reasoning"
+        ]
+      }
+    },
+    "presets": [
+      {
+        "alias": "default",
+        "hosted": false,
+        "is_default": true,
+        "kind": "ollama",
+        "model": "ollama/qwen3:4b"
+      },
+      {
+        "alias": "smart",
+        "hosted": true,
+        "is_default": false,
+        "kind": "native",
+        "model": "openrouter/example/large-model"
+      }
+    ]
+  },
+  "description": "Presets, endpoints, per-kind settings support, administrative bounds and the Ask evidence-capacity constraints.",
+  "request": {
+    "method": "GET",
+    "path": "/v1/product/models"
+  },
+  "status": 200
+}
