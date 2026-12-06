@@ -40,6 +40,7 @@ async def generate(
     x_trace_id: str | None = Header(None),
     x_repo_id: str | None = Header(None),
     x_generation_id: str | None = Header(None),
+    x_llm_capture: Annotated[bool | None, Header()] = None,
     x_rag_capacity: Annotated[Literal["compatibility", "enlarged"] | None,
                               Header()] = None,
     x_rag_output_reserve: Annotated[int | None, Header(gt=0)] = None,
@@ -47,7 +48,10 @@ async def generate(
     # Issue #344: correlation for opt-in provider-request capture only;
     # has no effect on generation and nothing is recorded when disabled.
     provider_capture.set_request_meta(
-        trace_id=x_trace_id, repo_id=x_repo_id, generation_id=x_generation_id
+        trace_id=x_trace_id,
+        repo_id=x_repo_id,
+        generation_id=x_generation_id,
+        capture=bool(x_llm_capture),  # issue #492: this request only
     )
     try:
         capacity = {}

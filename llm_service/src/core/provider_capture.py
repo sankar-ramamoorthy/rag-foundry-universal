@@ -115,7 +115,7 @@ _NOT_OBSERVABLE = (
 
 # Correlation metadata for the current /generate request (set by the API
 # layer from X-Trace-Id / X-Repo-Id / X-Generation-Id headers).
-_request_meta: contextvars.ContextVar[Dict[str, Optional[str]]] = (
+_request_meta: contextvars.ContextVar[Dict[str, Any]] = (
     contextvars.ContextVar("llm_capture_request_meta", default={})
 )
 # The record being filled for the current provider attempt.
@@ -124,9 +124,51 @@ _current: contextvars.ContextVar[Optional[Dict[str, Any]]] = contextvars.Context
 )
 
 
+# Issue #492: records opened by one request's own opt-in, for requests made
+# when no capture directory is configured. Lives on the runtime volume.
+DEFAULT_RUNTIME_CAPTURE_DIR = "/runtime/provider-capture"
+
+# Capture ids opened for the current /generate request, in attempt order.
+_request_capture_ids: contextvars.ContextVar[Optional[List[str]]] = (
+    contextvars.ContextVar("llm_capture_request_ids", default=None)
+)
+
+
+def per_request_allowed() -> bool:
+    """LLM_PROVIDER_CAPTURE_PER_REQUEST=0 turns the per-request opt-in off."""
+    return os.getenv("LLM_PROVIDER_CAPTURE_PER_REQUEST", "1").strip().lower() not in (
+        "0",
+        "false",
+        "no",
+        "off",
+    )
+
+
+def capture_requested() -> bool:
+    """The current request asked to be captured (X-LLM-Capture)."""
+    return bool((_request_meta.get() or {}).get("capture"))
+
+
 def capture_dir() -> Optional[Path]:
     value = os.getenv("LLM_PROVIDER_CAPTURE_DIR", "").strip()
-    return Path(value) if value else None
+    if value:
+        return Path(value)
+    if capture_requested() and per_request_allowed():
+        runtime = os.getenv("LLM_PROVIDER_CAPTURE_RUNTIME_DIR", "").strip()
+        return Path(runtime or DEFAULT_RUNTIME_CAPTURE_DIR)
+    return None
+
+
+def request_capture_ids() -> List[str]:
+    """Capture ids opened so far for the current request."""
+    return list(_request_capture_ids.get() or [])
+
+
+def capture_note() -> Optional[str]:
+    """Why a requested capture did not happen, else None."""
+    if capture_requested() and not per_request_allowed():
+        return "per-request capture is disabled by configuration"
+    return None
 
 
 def is_enabled() -> bool:
@@ -158,10 +200,17 @@ def set_request_meta(
     trace_id: Optional[str] = None,
     repo_id: Optional[str] = None,
     generation_id: Optional[str] = None,
+    capture: bool = False,
 ) -> None:
     _request_meta.set(
-        {"trace_id": trace_id, "repo_id": repo_id, "generation_id": generation_id}
+        {
+            "trace_id": trace_id,
+            "repo_id": repo_id,
+            "generation_id": generation_id,
+            "capture": capture,
+        }
     )
+    _request_capture_ids.set([])
 
 
 def sha256(data: bytes | str) -> str:
@@ -450,9 +499,13 @@ class Attempt:
         query: str,
     ) -> "Attempt":
         meta = dict(_request_meta.get() or {})
+        capture_id = uuid.uuid4().hex
+        opened = _request_capture_ids.get()
+        if opened is not None:
+            opened.append(capture_id)
         record: Dict[str, Any] = {
             "schema": SCHEMA,
-            "capture_id": uuid.uuid4().hex,
+            "capture_id": capture_id,
             "captured_at": datetime.now(timezone.utc).isoformat(),
             "trace_id": meta.get("trace_id"),
             "repo_id": meta.get("repo_id"),

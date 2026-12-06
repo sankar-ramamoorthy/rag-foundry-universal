@@ -92,6 +92,8 @@ class RAGQuery(BaseModel):
     trace_canonical_ids: Optional[List[str]] = None
     # Issue #489: optional per-request generation settings.
     settings: Optional[GenerationSettings] = None
+    # Issue #492: record the provider-bound request for this request only.
+    capture: Optional[bool] = None
 
 
 class RAGResponse(BaseModel):  # Updated name

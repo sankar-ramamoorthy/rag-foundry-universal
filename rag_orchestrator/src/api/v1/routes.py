@@ -101,6 +101,7 @@ async def rag_endpoint(rag_query: RAGQuery):
                 if rag_query.settings is not None
                 else None
             ),
+            capture=bool(rag_query.capture),
             language=rag_query.language,
             rerank=rag_query.rerank,
             claim_type=rag_query.claim_type,

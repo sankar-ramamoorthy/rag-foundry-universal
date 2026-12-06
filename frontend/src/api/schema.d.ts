@@ -241,6 +241,11 @@ export interface components {
     schemas: {
         /** AskRequest */
         AskRequest: {
+            /**
+             * Capture
+             * @default false
+             */
+            capture?: boolean;
             /** Generation Id */
             generation_id: string;
             /** Model */
@@ -314,6 +319,10 @@ export interface components {
         EffectiveRecord: {
             /** Attempted Models */
             attempted_models: string[];
+            /** Capture Ids */
+            capture_ids?: string[];
+            /** Capture Note */
+            capture_note?: string | null;
             /** Endpoint */
             endpoint?: string | null;
             /** Fallback Used */

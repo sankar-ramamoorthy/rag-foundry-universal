@@ -3,6 +3,11 @@
     "schemas": {
       "AskRequest": {
         "properties": {
+          "capture": {
+            "default": false,
+            "title": "Capture",
+            "type": "boolean"
+          },
           "generation_id": {
             "title": "Generation Id",
             "type": "string"
@@ -259,6 +264,24 @@
             },
             "title": "Attempted Models",
             "type": "array"
+          },
+          "capture_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Capture Ids",
+            "type": "array"
+          },
+          "capture_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capture Note"
           },
           "endpoint": {
             "anyOf": [
