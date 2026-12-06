@@ -45,14 +45,14 @@ from __future__ import annotations
 import logging
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import yaml
 
 from src.core.rag_capacity import OllamaProfile
-from src.core import model_policy
+from src.core import model_policy, provider_capture
 from src.core.config import LLM_TIMEOUT, OLLAMA_BASE_URL, OLLAMA_MODEL
 
 logger = logging.getLogger(__name__)
@@ -77,6 +77,23 @@ def _interpolate_env(value: Any) -> Any:
     return value
 
 
+def _declares_unset_key(entry: Dict[str, Any]) -> bool:
+    """True when an entry has an ``api_key`` field that interpolated to
+    empty (its ``${VAR}`` was unset)."""
+    return "api_key" in entry and not entry["api_key"]
+
+
+def _entry_secrets(entries: List[Dict[str, Any]]) -> List[str]:
+    values: List[str] = []
+    for entry in entries:
+        if entry.get("api_key"):
+            values.append(str(entry["api_key"]))
+        headers = entry.get("extra_headers")
+        if isinstance(headers, dict):
+            values.extend(str(v) for v in headers.values() if v)
+    return values
+
+
 class UnknownModelAliasError(ValueError):
     """Raised when `model` is neither an alias nor a raw LiteLLM string."""
 
@@ -96,6 +113,12 @@ class ResolvedModel:
     model: str
     api_base: Optional[str]
     timeout: float
+    # Issue #488: per-endpoint credentials. Never part of repr/eq so a
+    # logged or compared ResolvedModel cannot leak or be keyed by a secret.
+    api_key: Optional[str] = field(default=None, repr=False, compare=False)
+    extra_headers: Optional[Dict[str, str]] = field(
+        default=None, repr=False, compare=False
+    )
 
 
 def _parse_providers(raw: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
@@ -149,6 +172,11 @@ class ModelRegistry:
             # setup, not the repo's).
             if entry.get("api_base") == "":
                 continue
+            # Issue #488: an entry that declares an api_key whose variable
+            # is unset does not exist either (else the provider's global
+            # env key would be sent to the wrong service).
+            if _declares_unset_key(entry):
+                continue
             self._aliases[alias] = entry
 
         # LLM_DEFAULT_ALIAS promotes an existing alias to the default
@@ -163,8 +191,20 @@ class ModelRegistry:
         # issue #43: named inference endpoints for arbitrary-model routing
         self._endpoints: Dict[str, Dict[str, Any]] = {}
         for name, value in (config.get("endpoints") or {}).items():
-            if isinstance(value, dict) and value.get("api_base"):
+            if (
+                isinstance(value, dict)
+                and value.get("api_base")
+                and not _declares_unset_key(value)
+            ):
                 self._endpoints[name] = dict(value)
+
+        # Issue #488: endpoint/alias credentials must never reach a capture
+        # record, whatever their variable names are.
+        provider_capture.register_secrets(
+            _entry_secrets(
+                list(self._endpoints.values()) + list(self._aliases.values())
+            )
+        )
 
         # WP-M6: provider families eligible for dynamic catalog discovery
         # (model_catalog.py). Purely descriptive -- never consulted by
@@ -208,6 +248,8 @@ class ModelRegistry:
                 "name": name,
                 "provider": entry.get("provider", "ollama"),
                 "api_base": entry["api_base"],
+                # Issue #488: whether a credential is configured, never its value.
+                "api_key_configured": bool(entry.get("api_key")),
             }
             for name, entry in sorted(self._endpoints.items())
         ]
@@ -301,8 +343,19 @@ class ModelRegistry:
         if timeout is None:
             timeout = self._timeouts.get("default", LLM_TIMEOUT)
 
+        raw_headers = entry.get("extra_headers")
+        extra_headers = (
+            {str(k): str(v) for k, v in raw_headers.items()}
+            if isinstance(raw_headers, dict) and raw_headers
+            else None
+        )
         return ResolvedModel(
-            alias=alias, model=model, api_base=api_base, timeout=float(timeout)
+            alias=alias,
+            model=model,
+            api_base=api_base,
+            timeout=float(timeout),
+            api_key=entry.get("api_key") or None,
+            extra_headers=extra_headers,
         )
 
 

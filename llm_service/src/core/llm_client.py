@@ -210,6 +210,11 @@ async def _complete(
         kwargs.update(options)
     if resolved.api_base:
         kwargs["api_base"] = resolved.api_base
+    # Issue #488: per-endpoint credentials, sent to this endpoint only.
+    if resolved.api_key:
+        kwargs["api_key"] = resolved.api_key
+    if resolved.extra_headers:
+        kwargs["extra_headers"] = dict(resolved.extra_headers)
 
     if provider_capture.is_enabled():
         response = await _complete_captured(resolved, kwargs, context, query)
