@@ -97,6 +97,19 @@ endpoints:
     api_base: ${NVIDIA_NIM_API_BASE:https://integrate.api.nvidia.com/v1/}
     timeout: 120
 
+  # issue #488 (spec 021): NEAR AI as a named OpenAI-compatible endpoint --
+  # `near/<any model>` routes to the api_base below with this endpoint's own
+  # key, so it never shares OPENAI_API_KEY. LiteLLM has no NEAR AI provider,
+  # so the provider is `openai` and the service must speak the OpenAI chat
+  # completions protocol (not verified against the live service yet). The
+  # entry does not exist until BOTH variables are set; a declared-but-unset
+  # api_key removes it rather than falling back to OPENAI_API_KEY.
+  near:
+    provider: openai
+    api_base: ${NEAR_API_BASE:}
+    api_key: ${NEAR_API_KEY:}
+    timeout: 120
+
 # WP-M6: provider families that support dynamic model-catalog discovery
 # (llm_service/src/core/model_catalog.py). This section stays deliberately
 # minimal -- provider families and stable defaults only, never concrete

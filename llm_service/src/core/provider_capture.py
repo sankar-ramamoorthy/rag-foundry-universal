@@ -195,14 +195,28 @@ def redact_url(url: str) -> str:
         return _REDACTED
 
 
+_MIN_SECRET_LEN = 8
+_registered_secrets: Set[str] = set()
+
+
+def register_secrets(values: List[str]) -> None:
+    """Issue #488: credentials the registry resolves from configuration
+    (endpoint api_key and header values) are scrubbed from capture records
+    regardless of what their environment variables are called. Values
+    shorter than the env-var floor are ignored so a short header value
+    cannot redact ordinary text."""
+    _registered_secrets.update(v for v in values if v and len(v) >= _MIN_SECRET_LEN)
+
+
 def _secret_values() -> List[str]:
-    """Values of credential-like env vars, longest first so a secret that
-    contains another is replaced whole."""
+    """Values of credential-like env vars plus registered credentials,
+    longest first so a secret that contains another is replaced whole."""
     values = {
         v
         for k, v in os.environ.items()
-        if _SECRET_ENV_NAME.search(k) and v and len(v) >= 8
+        if _SECRET_ENV_NAME.search(k) and v and len(v) >= _MIN_SECRET_LEN
     }
+    values |= _registered_secrets
     return sorted(values, key=len, reverse=True)
 
 
