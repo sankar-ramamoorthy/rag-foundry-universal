@@ -130,7 +130,8 @@ catalog. Tests: `llm_service/tests/core/test_model_catalog.py`,
 ### WP-M7 — Runtime-persisted model policy (2026-09-13, shipped)
 **Goal:** which concrete model backs each slot (`default`/`fast`/`smart`/`reasoning`/...) is
 changeable at runtime with no code change, no committed-file edit, and no redeploy — layer 3 of
-[[../patterns/three-layer-model-config-pattern|the reusable pattern]]. Explicitly out of scope:
+[[../patterns/three-layer-model-config-pattern|the reusable pattern]]. Explicitly out of scope
+(revisited for runtime-managed connections under [#493](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/493), which needs an ADR first; unchanged until then):
 API-key encryption/vaulting (keys stay plain `.env` vars, unchanged) and validating a policy write
 against the WP-M6 catalog (validated only via `resolve()`, since the catalog is advisory and may be
 stale/incomplete).
@@ -181,6 +182,16 @@ fires zero backoff sleeps and falls back on the first attempt) plus an updated
 - [x] A mocked transient error on attempt 1, success on attempt 2 → answer from the same model, no fallback, one backoff sleep
 - [x] A mocked permanent error → immediate fallback, zero backoff sleeps
 - [x] A transient error on every attempt → falls back after `MAX_TRANSIENT_RETRIES` exhausted, existing `AllProvidersFailedError`/503 behavior unchanged when every candidate exhausts
+
+### WP-M9 — Runtime model selection and settings, Ask first (2026-12-06, proposed, tracking #494)
+**Goal:** select an already configured or custom model, and change supported generation settings
+including reasoning, without a deployment change; Ollama and NEAR AI first. Specified in
+[spec 021](/specs/021-runtime-model-settings/spec.md). Packages: #488 endpoint credentials, #489
+per-request settings, #492 runtime capture control, #490 product model and settings contract, #491 React
+Ask controls. Reuses the registry, resolver, WP-M6 catalogue, WP-M7 overlay and provider capture; does not
+duplicate the OpenRouter, Groq, NVIDIA NIM or Z.ai integrations. Model evaluation is never a prerequisite for
+selection. **Not started.** Out of scope: runtime-created connections and credential storage (#493, ADR and
+security review first), further connection kinds, Investigate, LAB.
 
 ## 4 · Sequencing
 
