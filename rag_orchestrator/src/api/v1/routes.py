@@ -96,6 +96,11 @@ async def rag_endpoint(rag_query: RAGQuery):
             top_k=rag_query.top_k,
             provider=rag_query.provider,
             model=rag_query.model,
+            generation_settings=(
+                rag_query.settings.model_dump(exclude_unset=True)
+                if rag_query.settings is not None
+                else None
+            ),
             language=rag_query.language,
             rerank=rag_query.rerank,
             claim_type=rag_query.claim_type,

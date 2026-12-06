@@ -231,3 +231,64 @@ def test_unexpected_pipeline_exception_still_returns_the_stable_error(monkeypatc
     response = h.ask()
     _error(response, "unavailable", 503)
     assert "boom" not in response.text and "private" not in response.text
+
+
+# ---- Issue #489: per-request generation settings and the effective record
+
+
+def test_settings_are_forwarded_to_the_pipeline(monkeypatch):
+    h = Harness(monkeypatch, [GEN])
+    response = h.ask(settings={"temperature": 0.2, "reasoning": "low"})
+    assert response.status_code == 200, response.text
+    assert h.query.settings is not None
+    assert h.query.settings.temperature == 0.2
+    assert h.query.settings.reasoning == "low"
+
+
+def test_omitted_settings_leave_the_query_unchanged(monkeypatch):
+    h = Harness(monkeypatch, [GEN])
+    assert h.ask().status_code == 200
+    assert h.query.settings is None
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [{"temprature": 0.2}, {"temperature": 3}, {"stop": ["a"] * 5}, {"num_ctx": 0}],
+)
+def test_malformed_settings_are_rejected_before_any_work(monkeypatch, settings):
+    h = Harness(monkeypatch, [GEN])
+    response = h.ask(settings=settings)
+    assert response.status_code == 422
+    assert h.rag_calls == 0
+
+
+def test_effective_record_is_returned_when_the_service_reports_one(monkeypatch):
+    result = _result()
+    result.effective = {
+        "model": "ollama/qwen3:4b",
+        "requested_model": "ollama/qwen3:4b",
+        "endpoint": "windowsollamalocal",
+        "kind": "ollama",
+        "hosted": False,
+        "route": "litellm",
+        "settings": {"temperature": 0.2},
+        "provider_params": {"temperature": 0.2},
+        "fallback_used": False,
+        "attempted_models": ["ollama/qwen3:4b"],
+    }
+    h = Harness(monkeypatch, [GEN], result=result)
+    body = h.ask(settings={"temperature": 0.2}).json()
+    assert body["effective"]["settings"] == {"temperature": 0.2}
+    assert body["effective"]["hosted"] is False
+    assert body["effective"]["attempted_models"] == ["ollama/qwen3:4b"]
+
+
+def test_unsupported_setting_from_the_llm_service_names_the_field(monkeypatch):
+    h = Harness(
+        monkeypatch,
+        [GEN],
+        rag_error=HTTPException(422, "num_ctx: is only supported for Ollama endpoints"),
+    )
+    response = h.ask(model="compat/m", settings={"num_ctx": 4096})
+    _error(response, "invalid_request", 422)
+    assert "num_ctx" in response.json()["error"]["message"]

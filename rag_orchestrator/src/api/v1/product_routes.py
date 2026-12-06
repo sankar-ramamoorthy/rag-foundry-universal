@@ -28,7 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from shared.declaration_navigation import DeclarationPage
 
 from src.api.v1 import source_routes
-from src.api.v1.models import RAGQuery, RAGResponse
+from src.api.v1.models import GenerationSettings, RAGQuery, RAGResponse
 from src.core import envelope
 from src.core import service
 from src.core.citations import Citation
@@ -39,7 +39,7 @@ from src.core.evidence_service import fetch_orient_response
 logger = logging.getLogger(__name__)
 # Version of the browser-facing contract in the published OpenAPI artifact
 # (frontend/openapi/product.openapi.json). Bump it with any schema change.
-PRODUCT_API_VERSION = "0.5.0"
+PRODUCT_API_VERSION = "0.6.0"
 
 router = APIRouter(prefix="/product", tags=["product"])
 
@@ -73,6 +73,7 @@ _HTTP_CODES: dict[int, tuple[ErrorCode, int]] = {
     404: ("not_found", 404),
     409: ("stale", 409),
     413: ("resource_limit", 413),
+    422: ("invalid_request", 422),
     416: ("invalid_range", 416),
 }
 
@@ -541,6 +542,23 @@ class AskRequest(BaseModel):
     top_k: int = Field(default=5, ge=1, le=20)
     provider: Optional[str] = None
     model: Optional[str] = None
+    # Issue #489: allowlisted per-request generation settings.
+    settings: Optional[GenerationSettings] = None
+
+
+class EffectiveRecord(BaseModel):
+    """Issue #489: what actually ran. Never carries credential material."""
+
+    model: str
+    requested_model: str
+    endpoint: Optional[str] = None
+    kind: Literal["ollama", "openai_compatible", "native"]
+    hosted: bool
+    route: Literal["litellm", "ollama_native"]
+    settings: dict[str, Any] = Field(default_factory=dict)
+    provider_params: dict[str, Any] = Field(default_factory=dict)
+    fallback_used: bool
+    attempted_models: list[str]
 
 
 class ProductAsk(BaseModel):
@@ -552,6 +570,7 @@ class ProductAsk(BaseModel):
     answer: str
     sources: list[str]
     model_used: Optional[str] = None
+    effective: Optional[EffectiveRecord] = None
     trace_id: Optional[str] = None
     envelope: EvidenceEnvelope
     citations: list[Citation]
@@ -607,6 +626,7 @@ async def ask(repo_id: str, request: AskRequest):
                     top_k=request.top_k,
                     provider=request.provider,
                     model=request.model,
+                    settings=request.settings,
                 )
             )
         except HTTPException as exc:
@@ -645,6 +665,7 @@ async def ask(repo_id: str, request: AskRequest):
             answer=result.answer,
             sources=result.sources,
             model_used=result.model_used,
+            effective=result.effective,
             trace_id=result.trace_id,
             envelope=env,
             citations=result.citations,

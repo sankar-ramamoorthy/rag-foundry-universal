@@ -136,6 +136,8 @@ class RAGResult(BaseModel):
     model_used: Optional[str] = None
     model_alias: Optional[str] = None
     fallback_from: Optional[str] = None
+    # Issue #489: what actually ran, as reported by llm_service.
+    effective: Optional[Dict[str, Any]] = None
     # WP-T1b: one ID connecting every stage-event log line for this
     # request, for evidence-survival tracing.
     trace_id: Optional[str] = None
@@ -1485,11 +1487,13 @@ def _apply_delivery_receipt(assembled, plan, capacity, claim_type):
 
 async def _generate_rag_answer(
     llm_context, query, passages, provider, model, trace_id, resolved_repo_id,
-    generation_id, effective, settings,
+    generation_id, effective, settings, generation_settings=None,
 ):
     llm_payload: dict[str, Any] = {"context": llm_context, "query": query}
     if passages is not None:
         llm_payload["evidence_passages"] = passages
+    if generation_settings:
+        llm_payload["settings"] = generation_settings
     params: Dict[str, str] = {}
     if provider:
         params["provider"] = provider
@@ -1509,6 +1513,13 @@ async def _generate_rag_answer(
         )
         if resp.status_code == 413:
             raise HTTPException(413, resp.json())
+        if resp.status_code == 422:
+            # Issue #489: an unsupported setting names its field; relay it.
+            body = resp.json()
+            if isinstance(body, dict) and body.get("error") == "unsupported_setting":
+                raise HTTPException(
+                    422, f"{body.get('field')}: {body.get('detail')}"
+                )
         resp.raise_for_status()
         return resp.json()
 
@@ -1532,6 +1543,7 @@ async def run_rag(
     named_symbol_first: bool = False,
     context_mode: str = "auto",
     max_evidence_bytes: int | None = None,
+    generation_settings: Optional[Dict[str, Any]] = None,
 ) -> RAGResult:
     settings = get_settings()
     claim_selection = (
@@ -1656,6 +1668,7 @@ async def run_rag(
         llm_context, query, assembled.passages if adaptive else None,
         provider, model, trace_id, resolved_repo_id,
         retrieval_plan_dict.get("generation_id"), effective, settings,
+        generation_settings,
     )
     if adaptive:
         chunks_in_final_context = _apply_delivery_receipt(
@@ -1697,6 +1710,7 @@ async def run_rag(
         model_used=result.get("model"),
         model_alias=result.get("model_alias"),
         fallback_from=result.get("fallback_from"),
+        effective=result.get("effective"),
         trace_id=trace_id,
         reranked=rerank_active,
     )
