@@ -69,6 +69,53 @@ def _ceiling(name: str, default: int) -> int:
         return default
 
 
+def ceilings() -> Dict[str, int]:
+    """The administrative ceilings in force, for the product contract."""
+    return {
+        "max_tokens": _ceiling(
+            "LLM_SETTINGS_MAX_OUTPUT_TOKENS", _DEFAULT_MAX_OUTPUT_TOKENS
+        ),
+        "timeout_seconds": _ceiling(
+            "LLM_SETTINGS_MAX_TIMEOUT_SECONDS", _DEFAULT_MAX_TIMEOUT_SECONDS
+        ),
+        "num_ctx": _ceiling("LLM_SETTINGS_MAX_NUM_CTX", _DEFAULT_MAX_NUM_CTX),
+    }
+
+
+_COMMON = [
+    "temperature",
+    "top_p",
+    "max_tokens",
+    "seed",
+    "stop",
+    "timeout_seconds",
+    "allow_fallback",
+]
+
+
+def support_matrix() -> Dict[str, Any]:
+    """What each kind accepts. Mirrors validate_for; a test keeps them equal."""
+    levels = ["default", "low", "medium", "high"]
+    return {
+        "ollama": {
+            "supported": _COMMON + ["num_ctx", "reasoning"],
+            "reasoning": ["default", "off", "on", "low", "medium", "high"],
+        },
+        "openai_compatible": {
+            "supported": _COMMON + ["reasoning"],
+            "reasoning": levels,
+        },
+        "native": {"supported": _COMMON + ["reasoning"], "reasoning": levels},
+    }
+
+
+def kind_for(provider: str, api_base: Optional[str]) -> Kind:
+    """Kind of an endpoint declared with a LiteLLM provider prefix."""
+    return kind_of(
+        ResolvedModel(alias=None, model=f"{provider}/x", api_base=api_base, timeout=1)
+    )
+
+
 def kind_of(resolved: ResolvedModel) -> Kind:
     model = resolved.model
     if model.startswith(("ollama/", "ollama_chat/")):

@@ -136,6 +136,20 @@ async def _fetch_openai_compatible(entry: Dict[str, Any]) -> List[CatalogEntry]:
     )
 
 
+async def _fetch_openai_endpoint(entry: Dict[str, Any]) -> List[CatalogEntry]:
+    """A named OpenAI-compatible endpoint (e.g. NEAR AI): GET <api_base>/models
+    with the endpoint's own credentials (issue #490). Advisory only."""
+    url = entry["api_base"].rstrip("/") + "/models"
+    async with httpx.AsyncClient(timeout=10) as client:
+        resp = await client.get(url, headers=entry.get("_headers") or {})
+        resp.raise_for_status()
+        data = resp.json()
+    return sorted(
+        (CatalogEntry(id=m["id"], free=None) for m in data.get("data", [])),
+        key=lambda e: e.id,
+    )
+
+
 async def _fetch_ollama(entry: Dict[str, Any]) -> List[CatalogEntry]:
     async with httpx.AsyncClient(timeout=3) as client:
         resp = await client.get(f"{entry['api_base']}/api/tags")
@@ -152,4 +166,5 @@ _FETCHERS: Dict[str, Callable[[Dict[str, Any]], Awaitable[List[CatalogEntry]]]] 
     "groq": _fetch_openai_compatible,
     "nvidia_nim": _fetch_openai_compatible,
     "ollama": _fetch_ollama,
+    "openai_endpoint": _fetch_openai_endpoint,
 }

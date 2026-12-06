@@ -1,0 +1,14 @@
+{
+  "body": {
+    "models": [],
+    "source": "near",
+    "stale": false,
+    "status": "unavailable"
+  },
+  "description": "Discovery failed or is not configured; any identifier can still be typed.",
+  "request": {
+    "method": "GET",
+    "path": "/v1/product/models/{source}/catalog"
+  },
+  "status": 200
+}

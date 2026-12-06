@@ -1,0 +1,17 @@
+{
+  "body": {
+    "alias": null,
+    "endpoint": "near",
+    "hosted": true,
+    "kind": "openai_compatible",
+    "known_alias": false,
+    "requested": "near/never-listed",
+    "resolved_model": "openai/never-listed"
+  },
+  "description": "A custom identifier on a named endpoint resolves though no catalogue lists it.",
+  "request": {
+    "method": "GET",
+    "path": "/v1/product/models/resolve"
+  },
+  "status": 200
+}

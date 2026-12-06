@@ -1,6 +1,30 @@
 {
   "components": {
     "schemas": {
+      "AskCapacity": {
+        "description": "What evidence-capacity admission fixes for an Ask answer.",
+        "properties": {
+          "context_window_governed": {
+            "title": "Context Window Governed",
+            "type": "boolean"
+          },
+          "max_tokens_limit": {
+            "title": "Max Tokens Limit",
+            "type": "integer"
+          },
+          "output_reserve_tokens": {
+            "title": "Output Reserve Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "context_window_governed",
+          "output_reserve_tokens",
+          "max_tokens_limit"
+        ],
+        "title": "AskCapacity",
+        "type": "object"
+      },
       "AskRequest": {
         "properties": {
           "capture": {
@@ -81,6 +105,48 @@
           "investigate"
         ],
         "title": "Capabilities",
+        "type": "object"
+      },
+      "CaptureAvailability": {
+        "properties": {
+          "per_request": {
+            "title": "Per Request",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "per_request"
+        ],
+        "title": "CaptureAvailability",
+        "type": "object"
+      },
+      "CatalogModel": {
+        "properties": {
+          "free": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Free"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "value"
+        ],
+        "title": "CatalogModel",
         "type": "object"
       },
       "Citation": {
@@ -255,6 +321,86 @@
         "title": "DeclarationItem",
         "type": "object"
       },
+      "EffectiveCapacity": {
+        "description": "Issue #490: how evidence-capacity admission shaped the answer.",
+        "properties": {
+          "delivered_passage_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered Passage Count"
+          },
+          "evidence_allowance_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Allowance Bytes"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "output_reserve_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Reserve Tokens"
+          },
+          "prompt_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Bytes"
+          },
+          "skipped_candidates": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedCandidate"
+            },
+            "title": "Skipped Candidates",
+            "type": "array"
+          },
+          "window_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Tokens"
+          }
+        },
+        "title": "EffectiveCapacity",
+        "type": "object"
+      },
       "EffectiveRecord": {
         "description": "Issue #489: what actually ran. Never carries credential material.",
         "properties": {
@@ -264,6 +410,16 @@
             },
             "title": "Attempted Models",
             "type": "array"
+          },
+          "capacity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectiveCapacity"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "capture_ids": {
             "items": {
@@ -686,6 +842,30 @@
         "title": "InvestigationFinding",
         "type": "object"
       },
+      "KindSettings": {
+        "properties": {
+          "reasoning": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasoning",
+            "type": "array"
+          },
+          "supported": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Supported",
+            "type": "array"
+          }
+        },
+        "required": [
+          "supported",
+          "reasoning"
+        ],
+        "title": "KindSettings",
+        "type": "object"
+      },
       "LocateCandidate": {
         "properties": {
           "canonical_id": {
@@ -790,6 +970,117 @@
           "kind"
         ],
         "title": "LocateDefinition",
+        "type": "object"
+      },
+      "ModelCatalog": {
+        "properties": {
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogModel"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "stale": {
+            "default": false,
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "available",
+              "unavailable",
+              "unsupported"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "status"
+        ],
+        "title": "ModelCatalog",
+        "type": "object"
+      },
+      "ModelEndpoint": {
+        "properties": {
+          "credential_configured": {
+            "title": "Credential Configured",
+            "type": "boolean"
+          },
+          "discoverable": {
+            "title": "Discoverable",
+            "type": "boolean"
+          },
+          "hosted": {
+            "title": "Hosted",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "ollama",
+              "openai_compatible",
+              "native"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "hosted",
+          "credential_configured",
+          "discoverable"
+        ],
+        "title": "ModelEndpoint",
+        "type": "object"
+      },
+      "ModelPreset": {
+        "properties": {
+          "alias": {
+            "title": "Alias",
+            "type": "string"
+          },
+          "hosted": {
+            "title": "Hosted",
+            "type": "boolean"
+          },
+          "is_default": {
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "ollama",
+              "openai_compatible",
+              "native"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "alias",
+          "model",
+          "kind",
+          "hosted",
+          "is_default"
+        ],
+        "title": "ModelPreset",
         "type": "object"
       },
       "OrientGap": {
@@ -1394,6 +1685,55 @@
         "title": "ProductLocate",
         "type": "object"
       },
+      "ProductModels": {
+        "properties": {
+          "ask_capacity": {
+            "$ref": "#/components/schemas/AskCapacity"
+          },
+          "bounds": {
+            "$ref": "#/components/schemas/SettingsBounds"
+          },
+          "capture": {
+            "$ref": "#/components/schemas/CaptureAvailability"
+          },
+          "default_alias": {
+            "title": "Default Alias",
+            "type": "string"
+          },
+          "endpoints": {
+            "items": {
+              "$ref": "#/components/schemas/ModelEndpoint"
+            },
+            "title": "Endpoints",
+            "type": "array"
+          },
+          "kinds": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/KindSettings"
+            },
+            "title": "Kinds",
+            "type": "object"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/components/schemas/ModelPreset"
+            },
+            "title": "Presets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "default_alias",
+          "presets",
+          "endpoints",
+          "kinds",
+          "bounds",
+          "ask_capacity",
+          "capture"
+        ],
+        "title": "ProductModels",
+        "type": "object"
+      },
       "ProductOrient": {
         "properties": {
           "commit_sha": {
@@ -1745,6 +2085,107 @@
         "title": "Readiness",
         "type": "object"
       },
+      "ResolvedIdentifier": {
+        "properties": {
+          "alias": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alias"
+          },
+          "endpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endpoint"
+          },
+          "hosted": {
+            "title": "Hosted",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "ollama",
+              "openai_compatible",
+              "native"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "known_alias": {
+            "title": "Known Alias",
+            "type": "boolean"
+          },
+          "requested": {
+            "title": "Requested",
+            "type": "string"
+          },
+          "resolved_model": {
+            "title": "Resolved Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requested",
+          "resolved_model",
+          "kind",
+          "hosted",
+          "known_alias"
+        ],
+        "title": "ResolvedIdentifier",
+        "type": "object"
+      },
+      "SettingsBounds": {
+        "properties": {
+          "max_tokens": {
+            "title": "Max Tokens",
+            "type": "integer"
+          },
+          "num_ctx": {
+            "title": "Num Ctx",
+            "type": "integer"
+          },
+          "timeout_seconds": {
+            "title": "Timeout Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_tokens",
+          "timeout_seconds",
+          "num_ctx"
+        ],
+        "title": "SettingsBounds",
+        "type": "object"
+      },
+      "SkippedCandidate": {
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "reason"
+        ],
+        "title": "SkippedCandidate",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -1782,7 +2223,7 @@
   },
   "info": {
     "title": "Foundry product API",
-    "version": "0.6.0"
+    "version": "0.7.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -1803,6 +2244,293 @@
           }
         },
         "summary": "Capabilities",
+        "tags": [
+          "product"
+        ]
+      }
+    },
+    "/v1/product/models": {
+      "get": {
+        "operationId": "list_models_v1_product_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductModels"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "416": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Requested Range Not Satisfiable"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List Models",
+        "tags": [
+          "product"
+        ]
+      }
+    },
+    "/v1/product/models/resolve": {
+      "get": {
+        "description": "How an identifier would route. No provider is called and nothing is\ngated: any alias, `<endpoint>/<model>` or `provider/model` resolves.",
+        "operationId": "resolve_model_v1_product_models_resolve_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "model",
+            "required": true,
+            "schema": {
+              "title": "Model",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResolvedIdentifier"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "416": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Requested Range Not Satisfiable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Resolve Model",
+        "tags": [
+          "product"
+        ]
+      }
+    },
+    "/v1/product/models/{source}/catalog": {
+      "get": {
+        "description": "Discovered models for one endpoint or provider. Advisory: the list can\nbe stale or unavailable and never limits what may be selected.",
+        "operationId": "model_catalog_v1_product_models__source__catalog_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source",
+            "required": true,
+            "schema": {
+              "title": "Source",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelCatalog"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "416": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Requested Range Not Satisfiable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Model Catalog",
         "tags": [
           "product"
         ]

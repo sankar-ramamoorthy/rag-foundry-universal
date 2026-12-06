@@ -169,3 +169,29 @@ def test_run_rag_asks_llm_service_to_capture_when_requested(monkeypatch):
         monkeypatch, repo_id="repo-x", capture=True
     )
     assert request.headers["X-LLM-Capture"] == "true"
+
+
+def test_effective_record_carries_a_bounded_capacity_summary():
+    """Issue #490: window, reserve and skipped candidates reach the UI;
+    digests and other internals do not."""
+    from src.core.service import _effective_with_capacity
+
+    result = {
+        "effective": {"model": "m"},
+        "capacity": {
+            "method": "ollama_rendered_utf8",
+            "window_tokens": 4096,
+            "output_reserve_tokens": 2048,
+            "prompt_bytes": 1000,
+            "delivered_passage_count": 3,
+            "digest": "secret-ish-detail",
+            "delivered_evidence_sha256": "x",
+            "skipped_candidates": [{"model": "a", "reason": "too small"}],
+        },
+    }
+    summary = _effective_with_capacity(result)["capacity"]
+    assert summary["window_tokens"] == 4096
+    assert summary["skipped_candidates"] == [{"model": "a", "reason": "too small"}]
+    assert "digest" not in summary and "delivered_evidence_sha256" not in summary
+    assert _effective_with_capacity({"effective": {"model": "m"}}) == {"model": "m"}
+    assert _effective_with_capacity({}) is None

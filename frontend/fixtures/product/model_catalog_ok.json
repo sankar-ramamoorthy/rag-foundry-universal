@@ -1,0 +1,25 @@
+{
+  "body": {
+    "models": [
+      {
+        "free": null,
+        "id": "qwen3:4b",
+        "value": "local/qwen3:4b"
+      },
+      {
+        "free": null,
+        "id": "llama3:8b",
+        "value": "local/llama3:8b"
+      }
+    ],
+    "source": "local",
+    "stale": false,
+    "status": "available"
+  },
+  "description": "Discovered models for one endpoint, each with the value to select.",
+  "request": {
+    "method": "GET",
+    "path": "/v1/product/models/{source}/catalog"
+  },
+  "status": 200
+}

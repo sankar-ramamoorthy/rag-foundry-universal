@@ -1,0 +1,15 @@
+{
+  "body": {
+    "error": {
+      "code": "unavailable",
+      "details": {},
+      "message": "the model service is not reachable"
+    }
+  },
+  "description": "The model service cannot be reached; selection falls back to typing an identifier.",
+  "request": {
+    "method": "GET",
+    "path": "/v1/product/models"
+  },
+  "status": 503
+}

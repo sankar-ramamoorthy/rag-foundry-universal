@@ -16,7 +16,8 @@ from src.core.config import (
     OLLAMA_MODEL,
 )
 from src.core import model_catalog, provider_capture
-from src.core.generation_settings import SettingsError
+from src.core import generation_settings
+from src.core.generation_settings import SettingsError, kind_for, kind_of
 from src.core.rag_capacity import CapacityError, RagCapacity
 from src.core.llm_client import AllProvidersFailedError, generate_completion
 from src.core.model_registry import (
@@ -112,14 +113,29 @@ async def _endpoint_inventory(endpoint: dict) -> dict:
     the UI can offer `<endpoint>/<model>` choices. Best-effort — an
     unreachable endpoint reports available_models: null and the menu
     still renders. WP-M6: now goes through the shared TTL-cached catalog
-    (model_catalog.py) instead of probing /api/tags on every request."""
+    (model_catalog.py) instead of probing /api/tags on every request.
+    Issue #490: also carries kind/hosted, and lists OpenAI-compatible
+    endpoints with their own credentials (never returned)."""
     entry = dict(endpoint)
     entry["available_models"] = None
-    if entry.get("provider") != "ollama":
+    provider = entry.get("provider")
+    kind = kind_for(provider or "ollama", entry.get("api_base"))
+    entry["kind"] = kind
+    entry["hosted"] = kind != "ollama"
+    if provider == "ollama":
+        models, _stale, _configured = await model_catalog.get_catalog(
+            entry["name"], "ollama", entry
+        )
+    elif provider == "openai":
+        fetch_entry = {
+            "api_base": entry["api_base"],
+            "_headers": get_registry().endpoint_auth_headers(entry["name"]),
+        }
+        models, _stale, _configured = await model_catalog.get_catalog(
+            entry["name"], "openai_endpoint", fetch_entry
+        )
+    else:
         return entry
-    models, _stale, _configured = await model_catalog.get_catalog(
-        entry["name"], "ollama", entry
-    )
     if models:
         entry["available_models"] = [m.id for m in models]
     return entry
@@ -140,6 +156,49 @@ async def _provider_inventory(provider: dict, *, free_only: bool) -> dict:
         "configured": configured,
         "catalog": [{"id": m.id, "free": m.free} for m in models],
         "catalog_stale": stale,
+    }
+
+
+def _with_kind(registry, alias_entry: dict) -> dict:
+    """Issue #490: each preset says what kind of endpoint serves it."""
+    kind = kind_of(registry.resolve(None, alias_entry["alias"]))
+    return {**alias_entry, "kind": kind, "hosted": kind != "ollama"}
+
+
+@app.get("/v1/models/resolve")
+def resolve_model(model: str = Query(...)):
+    """Issue #490: how an identifier would route, with no provider call and
+    no gate: any alias, `<endpoint>/<model>` or `provider/model` string that
+    the registry accepts resolves, listed or not."""
+    registry = get_registry()
+    try:
+        resolved = registry.resolve(None, model)
+    except UnknownModelAliasError as e:
+        return JSONResponse(
+            status_code=400,
+            content={"error": str(e), "valid_aliases": e.valid_aliases},
+        )
+    known = registry.has_alias(model)
+    kind = kind_of(resolved)
+    return {
+        "requested": model,
+        "resolved_model": resolved.model,
+        "alias": resolved.alias if known else None,
+        "endpoint": None if known else resolved.alias,
+        "kind": kind,
+        "hosted": kind != "ollama",
+        "known_alias": known,
+    }
+
+
+@app.get("/v1/generation-settings")
+def generation_settings_schema() -> dict:
+    """Issue #490: what each endpoint kind accepts and the administrative
+    ceilings, from the rules validation enforces."""
+    return {
+        "kinds": generation_settings.support_matrix(),
+        "ceilings": generation_settings.ceilings(),
+        "capture": {"per_request": provider_capture.per_request_allowed()},
     }
 
 
@@ -164,7 +223,7 @@ async def list_models(free_only: bool = Query(False)) -> dict:
         ),
     )
     return {
-        "models": registry.describe(),
+        "models": [_with_kind(registry, m) for m in registry.describe()],
         "default": DEFAULT_ALIAS,
         "endpoints": list(endpoints),
         "providers": list(providers),
