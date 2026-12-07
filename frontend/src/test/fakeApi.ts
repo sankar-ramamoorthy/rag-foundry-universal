@@ -6,6 +6,7 @@ import locateOk from "../../fixtures/product/locate_ok.json";
 import readinessReady from "../../fixtures/product/readiness_ready.json";
 import reposList from "../../fixtures/product/repos_list.json";
 import askOk from "../../fixtures/product/ask_ok.json";
+import askProfiledFx from "../../fixtures/product/ask_effective_profiled.json";
 import askEffective from "../../fixtures/product/ask_with_effective.json";
 import modelsOk from "../../fixtures/product/models_ok.json";
 import modelCatalogOk from "../../fixtures/product/model_catalog_ok.json";
@@ -42,6 +43,7 @@ export const citationText =
 
 export const askAnswer = askOk.body as Schemas["ProductAsk"];
 export const askWithEffective = askEffective.body as Schemas["ProductAsk"];
+export const askProfiled = askProfiledFx.body as Schemas["ProductAsk"];
 export const productModels = modelsOk.body as Schemas["ProductModels"];
 export const modelCatalog = modelCatalogOk.body as Schemas["ModelCatalog"];
 export const resolved = modelResolveOk.body as Schemas["ResolvedIdentifier"];

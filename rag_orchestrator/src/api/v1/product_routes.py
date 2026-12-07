@@ -39,7 +39,7 @@ from src.core.evidence_service import fetch_orient_response
 logger = logging.getLogger(__name__)
 # Version of the browser-facing contract in the published OpenAPI artifact
 # (frontend/openapi/product.openapi.json). Bump it with any schema change.
-PRODUCT_API_VERSION = "0.7.0"
+PRODUCT_API_VERSION = "0.8.0"
 
 router = APIRouter(prefix="/product", tags=["product"])
 
@@ -553,15 +553,43 @@ class SkippedCandidate(BaseModel):
     reason: str
 
 
-class EffectiveCapacity(BaseModel):
-    """Issue #490: how evidence-capacity admission shaped the answer."""
+class CapacityEvidence(BaseModel):
+    """Requested, configured and measured evidence, in bytes and passages."""
 
+    policy: Optional[str] = None
+    requested_bytes: Optional[int] = None
+    budget_bytes: Optional[int] = None
+    delivered_bytes: Optional[int] = None
+    delivered_passages: int
+
+
+class CapacityWindow(BaseModel):
+    """`tokens` is set only when a capacity profile or the serving runner
+    verified it; `enforced` says whether it was sent to the provider."""
+
+    tokens: Optional[int] = None
+    basis: Literal["profile", "runner", "unknown"]
+    enforced: bool
+
+
+class CapacityOutput(BaseModel):
+    """`reserve_tokens_configured` is the deployment's intent. Only
+    `limit_enforced` was actually sent to the provider (None: no limit sent)."""
+
+    reserve_tokens_configured: int
+    limit_enforced: Optional[int] = None
+
+
+class EffectiveCapacity(BaseModel):
+    """Issue #502: how evidence capacity shaped the answer. `unverified`
+    means the provider boundary checked nothing beyond the fixed evidence
+    budget."""
+
+    admission: Literal["unverified", "profile", "runner"]
     method: Optional[str] = None
-    window_tokens: Optional[int] = None
-    output_reserve_tokens: Optional[int] = None
-    prompt_bytes: Optional[int] = None
-    evidence_allowance_bytes: Optional[int] = None
-    delivered_passage_count: Optional[int] = None
+    evidence: CapacityEvidence
+    window: CapacityWindow
+    output: CapacityOutput
     skipped_candidates: list[SkippedCandidate] = Field(default_factory=list)
 
 
@@ -570,6 +598,9 @@ class EffectiveRecord(BaseModel):
 
     model: str
     requested_model: str
+    # Issue #502: a preset alias, or None when the request named an endpoint
+    # or a raw model; `endpoint` is set only when the name is an endpoint.
+    alias: Optional[str] = None
     endpoint: Optional[str] = None
     kind: Literal["ollama", "openai_compatible", "native"]
     hosted: bool

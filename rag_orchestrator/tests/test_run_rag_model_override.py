@@ -171,27 +171,96 @@ def test_run_rag_asks_llm_service_to_capture_when_requested(monkeypatch):
     assert request.headers["X-LLM-Capture"] == "true"
 
 
-def test_effective_record_carries_a_bounded_capacity_summary():
-    """Issue #490: window, reserve and skipped candidates reach the UI;
-    digests and other internals do not."""
+def _budget(**over):
+    return {
+        "policy": "compatibility_v1",
+        "requested_evidence_bytes": 4096,
+        "effective_evidence_bytes": 4096,
+        "delivered_evidence_bytes": 3900,
+        **over,
+    }
+
+
+def test_unverified_admission_does_not_invent_a_window_or_a_limit():
+    """Issue #502: Auto on an unprofiled primary measured no window and sent
+    no output limit; the configured reserve is not an enforced one."""
     from src.core.service import _effective_with_capacity
 
     result = {
-        "effective": {"model": "m"},
+        "effective": {"model": "m", "enforced": {}},
+        "capacity": {"method": "unknown_legacy_primary", "skipped_candidates": []},
+    }
+    effective = _effective_with_capacity(result, _budget(), 7, 2048)
+    capacity = effective["capacity"]
+    assert capacity["admission"] == "unverified"
+    assert capacity["window"] == {"tokens": None, "basis": "unknown", "enforced": False}
+    assert capacity["output"] == {
+        "reserve_tokens_configured": 2048,
+        "limit_enforced": None,
+    }
+    assert capacity["evidence"] == {
+        "policy": "compatibility_v1",
+        "requested_bytes": 4096,
+        "budget_bytes": 4096,
+        "delivered_bytes": 3900,
+        "delivered_passages": 7,
+    }
+    assert "enforced" not in effective
+
+
+def test_profiled_admission_reports_what_was_enforced():
+    from src.core.service import _effective_with_capacity
+
+    result = {
+        "effective": {"model": "m", "enforced": {"num_ctx": 4096, "max_tokens": 2048}},
         "capacity": {
-            "method": "ollama_rendered_utf8",
+            "method": "ollama_utf8_upper_bound",
             "window_tokens": 4096,
             "output_reserve_tokens": 2048,
-            "prompt_bytes": 1000,
-            "delivered_passage_count": 3,
-            "digest": "secret-ish-detail",
-            "delivered_evidence_sha256": "x",
+            "digest": "not-for-the-ui",
             "skipped_candidates": [{"model": "a", "reason": "too small"}],
         },
     }
-    summary = _effective_with_capacity(result)["capacity"]
-    assert summary["window_tokens"] == 4096
-    assert summary["skipped_candidates"] == [{"model": "a", "reason": "too small"}]
-    assert "digest" not in summary and "delivered_evidence_sha256" not in summary
-    assert _effective_with_capacity({"effective": {"model": "m"}}) == {"model": "m"}
-    assert _effective_with_capacity({}) is None
+    capacity = _effective_with_capacity(result, _budget(), 5, 2048)["capacity"]
+    assert capacity["admission"] == "profile"
+    assert capacity["window"] == {"tokens": 4096, "basis": "profile", "enforced": True}
+    assert capacity["output"]["limit_enforced"] == 2048
+    assert capacity["skipped_candidates"] == [{"model": "a", "reason": "too small"}]
+    assert "digest" not in str(capacity)
+
+
+def test_native_runner_admission_is_measured_from_the_runner():
+    from src.core.service import _effective_with_capacity
+
+    result = {
+        "effective": {"enforced": {"num_ctx": 8192, "max_tokens": 64}},
+        "capacity": {"method": "ollama_rendered_utf8", "window_tokens": 8192},
+    }
+    capacity = _effective_with_capacity(result, _budget(), 3, 2048)["capacity"]
+    assert capacity["admission"] == "runner"
+    assert capacity["window"]["basis"] == "runner"
+    assert capacity["output"]["limit_enforced"] == 64
+
+
+def test_a_user_output_limit_is_enforced_even_without_admission():
+    from src.core.service import _effective_with_capacity
+
+    result = {
+        "effective": {"enforced": {"max_tokens": 100}},
+        "capacity": {"method": "unknown_legacy_primary"},
+    }
+    capacity = _effective_with_capacity(result, _budget(), 7, 2048)["capacity"]
+    assert capacity["output"] == {
+        "reserve_tokens_configured": 2048,
+        "limit_enforced": 100,
+    }
+    assert capacity["window"]["enforced"] is False
+
+
+def test_no_capacity_request_gives_no_capacity_record():
+    from src.core.service import _effective_with_capacity
+
+    assert _effective_with_capacity(
+        {"effective": {"model": "m"}}, _budget(), 7, 2048
+    ) == {"model": "m"}
+    assert _effective_with_capacity({}, _budget(), 7, 2048) is None

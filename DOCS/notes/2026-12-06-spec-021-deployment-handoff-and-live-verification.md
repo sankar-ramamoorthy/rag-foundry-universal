@@ -53,9 +53,15 @@ Use endpoints from env or a local file, never committed.
    addresses and no key. `near` shows `credential_configured: true` if set.
 2. **Ollama.** In the React app open a ready repository, expand **Model and settings**,
    choose an Ollama preset, ask a question. Expand **Execution details**: kind
-   `ollama`, "Not hosted", route `ollama_native` for Ask, and a capacity line.
+   `ollama`, "Not hosted", **route `litellm`** (Ask uses `context_mode=auto`; the
+   native `ollama_native` route is used only for `context_mode=custom` on the
+   legacy `/v1/rag` API), and `preset <alias>`, not an endpoint. The evidence line
+   gives the measured passage count and bytes against the 4096-byte budget. Without
+   a capacity profile for the model the window line says it was **not verified**
+   and the output line says **no limit was sent** with the configured reserve
+   marked not enforced; with a profile, both are shown as verified and sent.
    Open **Advanced settings**: set temperature 0.1, Ask, then 0.9, Ask. Both
-   answers' details show the value under "Settings applied".
+   answers' details show the value under "Settings applied" and "Sent to the provider".
 3. **Discovery and custom identifier.** The model select lists "Discovered on local".
    Pick **Custom identifier**, type `ollama/<any pulled model>`, **Check route**
    shows the kind, Ask works. A mistyped model fails with the service's error, not a block.

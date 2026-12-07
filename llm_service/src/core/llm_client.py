@@ -133,7 +133,35 @@ async def _run_candidate(
         )
     if admission is not None:
         result["capacity"] = {**admission, "skipped_candidates": skipped}
+    result["enforced"] = (
+        _native_enforced(admission, settings, rag_capacity)
+        if native
+        else _enforced_values(options, settings, candidate)
+    )
     return result, native
+
+
+_ENFORCED_KEYS = ("num_ctx", "max_tokens")
+
+
+def _enforced_values(options: dict, settings, candidate) -> dict:
+    """Issue #502: the window and output limit actually sent to the provider
+    on the LiteLLM route. A reserve that is only a header is not here."""
+    sent = dict(options or {})
+    if settings is not None:
+        sent.update(provider_kwargs(settings, candidate))
+    return {key: sent[key] for key in _ENFORCED_KEYS if key in sent}
+
+
+def _native_enforced(admission: dict, settings, rag_capacity) -> dict:
+    """The native evidence call always sends the verified window and the
+    reserve as its output limit; an explicit user limit replaces the latter."""
+    limit = (
+        settings.max_tokens
+        if settings is not None and settings.max_tokens is not None
+        else rag_capacity.output_reserve_tokens
+    )
+    return {"num_ctx": admission["window_tokens"], "max_tokens": limit}
 
 
 async def generate_completion(
@@ -198,7 +226,8 @@ async def generate_completion(
             )
             result["fallback_from"] = primary.model
         result["effective"] = _effective_record(
-            primary, candidate, settings, attempted, native
+            registry, primary, candidate, settings, attempted, native,
+            result.pop("enforced", {}),
         )
         return result
 
@@ -215,18 +244,26 @@ async def generate_completion(
 
 
 def _effective_record(
+    registry,
     primary: ResolvedModel,
     served: ResolvedModel,
     settings: GenerationSettings | None,
     attempted: list[str],
     native: bool,
+    enforced: dict | None = None,
 ) -> dict:
-    """Issue #489: what actually ran. Contains no credential material."""
+    """Issue #489: what actually ran. Contains no credential material.
+
+    Issue #502: a resolved name is a preset alias or, for `<endpoint>/<model>`,
+    an endpoint; the record keeps them apart. `enforced` holds only what was
+    sent to the provider, never an intent."""
     kind = kind_of(served)
+    is_alias = bool(served.alias) and registry.has_alias(served.alias)
     record = {
         "model": served.model,
         "requested_model": primary.model,
-        "endpoint": served.alias,
+        "alias": served.alias if is_alias else None,
+        "endpoint": None if is_alias else served.alias,
         "kind": kind,
         "hosted": kind != "ollama",
         "route": "ollama_native" if native else "litellm",
@@ -234,6 +271,7 @@ def _effective_record(
         "provider_params": (
             provider_kwargs(settings, served) if settings is not None else {}
         ),
+        "enforced": dict(enforced or {}),
         "fallback_used": served.model != primary.model,
         "attempted_models": list(attempted),
     }

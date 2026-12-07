@@ -193,7 +193,9 @@ function AdvancedSettings({
           ? `Showing settings supported by ${kind} endpoints.`
           : "The route is not known yet, so only settings every kind supports are shown. Check the route to see more."}{" "}
         The context window is set by evidence capacity in Ask, so it cannot be
-        chosen here; the answer length is capped at {limit} tokens.
+        chosen here. A max output tokens value you set is limited to {limit};
+        if you set none, no output limit is sent unless the model has a
+        verified capacity profile.
       </p>
       {has("temperature") ? (
         <p>

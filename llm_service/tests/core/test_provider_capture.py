@@ -284,6 +284,9 @@ def test_generate_endpoint_records_correlation_headers(stub, capture_dir, monkey
         def fallback_chain(self, primary):
             return [primary]
 
+        def has_alias(self, name):
+            return False
+
     monkeypatch.setattr(llm_client, "get_registry", lambda: _Registry())
     with TestClient(app) as client:
         response = client.post(

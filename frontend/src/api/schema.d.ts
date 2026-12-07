@@ -300,7 +300,13 @@ export interface components {
     schemas: {
         /**
          * AskCapacity
-         * @description What evidence-capacity admission fixes for an Ask answer.
+         * @description What Ask fixes for an answer, as configured values (issue #502).
+         *
+         *     `output_reserve_tokens` is the deployment's configured reserve. It is an
+         *     intent: it bounds a `max_tokens` the user sets (`max_tokens_limit`), and is
+         *     sent to the provider only when the model has a verified capacity profile.
+         *     Whether a limit was enforced for a given answer is in that answer's
+         *     effective record, not here.
          */
         AskCapacity: {
             /** Context Window Governed */
@@ -341,6 +347,49 @@ export interface components {
             ask?: boolean;
             /** Investigate */
             investigate: boolean;
+        };
+        /**
+         * CapacityEvidence
+         * @description Requested, configured and measured evidence, in bytes and passages.
+         */
+        CapacityEvidence: {
+            /** Budget Bytes */
+            budget_bytes?: number | null;
+            /** Delivered Bytes */
+            delivered_bytes?: number | null;
+            /** Delivered Passages */
+            delivered_passages: number;
+            /** Policy */
+            policy?: string | null;
+            /** Requested Bytes */
+            requested_bytes?: number | null;
+        };
+        /**
+         * CapacityOutput
+         * @description `reserve_tokens_configured` is the deployment's intent. Only
+         *     `limit_enforced` was actually sent to the provider (None: no limit sent).
+         */
+        CapacityOutput: {
+            /** Limit Enforced */
+            limit_enforced?: number | null;
+            /** Reserve Tokens Configured */
+            reserve_tokens_configured: number;
+        };
+        /**
+         * CapacityWindow
+         * @description `tokens` is set only when a capacity profile or the serving runner
+         *     verified it; `enforced` says whether it was sent to the provider.
+         */
+        CapacityWindow: {
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "profile" | "runner" | "unknown";
+            /** Enforced */
+            enforced: boolean;
+            /** Tokens */
+            tokens?: number | null;
         };
         /** CaptureAvailability */
         CaptureAvailability: {
@@ -399,29 +448,31 @@ export interface components {
         };
         /**
          * EffectiveCapacity
-         * @description Issue #490: how evidence-capacity admission shaped the answer.
+         * @description Issue #502: how evidence capacity shaped the answer. `unverified`
+         *     means the provider boundary checked nothing beyond the fixed evidence
+         *     budget.
          */
         EffectiveCapacity: {
-            /** Delivered Passage Count */
-            delivered_passage_count?: number | null;
-            /** Evidence Allowance Bytes */
-            evidence_allowance_bytes?: number | null;
+            /**
+             * Admission
+             * @enum {string}
+             */
+            admission: "unverified" | "profile" | "runner";
+            evidence: components["schemas"]["CapacityEvidence"];
             /** Method */
             method?: string | null;
-            /** Output Reserve Tokens */
-            output_reserve_tokens?: number | null;
-            /** Prompt Bytes */
-            prompt_bytes?: number | null;
+            output: components["schemas"]["CapacityOutput"];
             /** Skipped Candidates */
             skipped_candidates?: components["schemas"]["SkippedCandidate"][];
-            /** Window Tokens */
-            window_tokens?: number | null;
+            window: components["schemas"]["CapacityWindow"];
         };
         /**
          * EffectiveRecord
          * @description Issue #489: what actually ran. Never carries credential material.
          */
         EffectiveRecord: {
+            /** Alias */
+            alias?: string | null;
             /** Attempted Models */
             attempted_models: string[];
             capacity?: components["schemas"]["EffectiveCapacity"] | null;

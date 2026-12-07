@@ -7,6 +7,7 @@
 import type { Schemas } from "./client";
 import askNoRange from "../../fixtures/product/ask_no_range_citations.json";
 import askOk from "../../fixtures/product/ask_ok.json";
+import askProfiled from "../../fixtures/product/ask_effective_profiled.json";
 import askEffective from "../../fixtures/product/ask_with_effective.json";
 import modelsOk from "../../fixtures/product/models_ok.json";
 import modelCatalogOk from "../../fixtures/product/model_catalog_ok.json";
@@ -62,6 +63,7 @@ export const checked = {
     conforms<Schemas["ProductAsk"]>(askOk.body),
     conforms<Schemas["ProductAsk"]>(askNoRange.body),
     conforms<Schemas["ProductAsk"]>(askEffective.body),
+    conforms<Schemas["ProductAsk"]>(askProfiled.body),
   ],
   models: conforms<Schemas["ProductModels"]>(modelsOk.body),
   modelCatalogs: [

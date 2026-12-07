@@ -16,35 +16,47 @@
       }
     ],
     "effective": {
+      "alias": "default",
       "attempted_models": [
         "ollama/qwen3:4b"
       ],
       "capacity": {
-        "delivered_passage_count": 2,
-        "evidence_allowance_bytes": 2400,
-        "method": "ollama_rendered_utf8",
-        "output_reserve_tokens": 2048,
-        "prompt_bytes": 3100,
+        "admission": "unverified",
+        "evidence": {
+          "budget_bytes": 4096,
+          "delivered_bytes": 3900,
+          "delivered_passages": 7,
+          "policy": "compatibility_v1",
+          "requested_bytes": 4096
+        },
+        "method": "unknown_legacy_primary",
+        "output": {
+          "limit_enforced": null,
+          "reserve_tokens_configured": 2048
+        },
         "skipped_candidates": [],
-        "window_tokens": 4096
+        "window": {
+          "basis": "unknown",
+          "enforced": false,
+          "tokens": null
+        }
       },
       "capture_ids": [
         "0123456789abcdef0123456789abcdef"
       ],
-      "endpoint": "default",
+      "endpoint": null,
       "fallback_used": false,
       "hosted": false,
       "kind": "ollama",
       "model": "ollama/qwen3:4b",
       "provider_params": {
-        "temperature": 0.2,
-        "think": false
+        "temperature": 0.1
       },
       "requested_model": "ollama/qwen3:4b",
-      "route": "ollama_native",
+      "route": "litellm",
       "settings": {
-        "reasoning": "off",
-        "temperature": 0.2
+        "allow_fallback": false,
+        "temperature": 0.1
       }
     },
     "envelope": {
@@ -68,7 +80,7 @@
     ],
     "trace_id": "t1"
   },
-  "description": "Answer with the effective execution record: applied settings, capture record and the evidence-capacity admission.",
+  "description": "Auto evidence on an unprofiled model: the window was not verified and no output limit was sent; the configured reserve is not an enforced limit.",
   "request": {
     "method": "POST",
     "path": "/v1/product/repos/{repo_id}/ask"

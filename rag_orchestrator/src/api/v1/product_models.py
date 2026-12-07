@@ -54,7 +54,13 @@ class SettingsBounds(BaseModel):
 
 
 class AskCapacity(BaseModel):
-    """What evidence-capacity admission fixes for an Ask answer."""
+    """What Ask fixes for an answer, as configured values (issue #502).
+
+    `output_reserve_tokens` is the deployment's configured reserve. It is an
+    intent: it bounds a `max_tokens` the user sets (`max_tokens_limit`), and is
+    sent to the provider only when the model has a verified capacity profile.
+    Whether a limit was enforced for a given answer is in that answer's
+    effective record, not here."""
 
     context_window_governed: bool
     output_reserve_tokens: int

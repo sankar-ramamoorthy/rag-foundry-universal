@@ -2,7 +2,7 @@
   "components": {
     "schemas": {
       "AskCapacity": {
-        "description": "What evidence-capacity admission fixes for an Ask answer.",
+        "description": "What Ask fixes for an answer, as configured values (issue #502).\n\n`output_reserve_tokens` is the deployment's configured reserve. It is an\nintent: it bounds a `max_tokens` the user sets (`max_tokens_limit`), and is\nsent to the provider only when the model has a verified capacity profile.\nWhether a limit was enforced for a given answer is in that answer's\neffective record, not here.",
         "properties": {
           "context_window_governed": {
             "title": "Context Window Governed",
@@ -105,6 +105,124 @@
           "investigate"
         ],
         "title": "Capabilities",
+        "type": "object"
+      },
+      "CapacityEvidence": {
+        "description": "Requested, configured and measured evidence, in bytes and passages.",
+        "properties": {
+          "budget_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Bytes"
+          },
+          "delivered_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered Bytes"
+          },
+          "delivered_passages": {
+            "title": "Delivered Passages",
+            "type": "integer"
+          },
+          "policy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy"
+          },
+          "requested_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Bytes"
+          }
+        },
+        "required": [
+          "delivered_passages"
+        ],
+        "title": "CapacityEvidence",
+        "type": "object"
+      },
+      "CapacityOutput": {
+        "description": "`reserve_tokens_configured` is the deployment's intent. Only\n`limit_enforced` was actually sent to the provider (None: no limit sent).",
+        "properties": {
+          "limit_enforced": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Enforced"
+          },
+          "reserve_tokens_configured": {
+            "title": "Reserve Tokens Configured",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reserve_tokens_configured"
+        ],
+        "title": "CapacityOutput",
+        "type": "object"
+      },
+      "CapacityWindow": {
+        "description": "`tokens` is set only when a capacity profile or the serving runner\nverified it; `enforced` says whether it was sent to the provider.",
+        "properties": {
+          "basis": {
+            "enum": [
+              "profile",
+              "runner",
+              "unknown"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "enforced": {
+            "title": "Enforced",
+            "type": "boolean"
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens"
+          }
+        },
+        "required": [
+          "basis",
+          "enforced"
+        ],
+        "title": "CapacityWindow",
         "type": "object"
       },
       "CaptureAvailability": {
@@ -322,29 +440,19 @@
         "type": "object"
       },
       "EffectiveCapacity": {
-        "description": "Issue #490: how evidence-capacity admission shaped the answer.",
+        "description": "Issue #502: how evidence capacity shaped the answer. `unverified`\nmeans the provider boundary checked nothing beyond the fixed evidence\nbudget.",
         "properties": {
-          "delivered_passage_count": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
+          "admission": {
+            "enum": [
+              "unverified",
+              "profile",
+              "runner"
             ],
-            "title": "Delivered Passage Count"
+            "title": "Admission",
+            "type": "string"
           },
-          "evidence_allowance_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Evidence Allowance Bytes"
+          "evidence": {
+            "$ref": "#/components/schemas/CapacityEvidence"
           },
           "method": {
             "anyOf": [
@@ -357,27 +465,8 @@
             ],
             "title": "Method"
           },
-          "output_reserve_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output Reserve Tokens"
-          },
-          "prompt_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Prompt Bytes"
+          "output": {
+            "$ref": "#/components/schemas/CapacityOutput"
           },
           "skipped_candidates": {
             "items": {
@@ -386,24 +475,33 @@
             "title": "Skipped Candidates",
             "type": "array"
           },
-          "window_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Window Tokens"
+          "window": {
+            "$ref": "#/components/schemas/CapacityWindow"
           }
         },
+        "required": [
+          "admission",
+          "evidence",
+          "window",
+          "output"
+        ],
         "title": "EffectiveCapacity",
         "type": "object"
       },
       "EffectiveRecord": {
         "description": "Issue #489: what actually ran. Never carries credential material.",
         "properties": {
+          "alias": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alias"
+          },
           "attempted_models": {
             "items": {
               "type": "string"
@@ -2223,7 +2321,7 @@
   },
   "info": {
     "title": "Foundry product API",
-    "version": "0.7.0"
+    "version": "0.8.0"
   },
   "openapi": "3.1.0",
   "paths": {

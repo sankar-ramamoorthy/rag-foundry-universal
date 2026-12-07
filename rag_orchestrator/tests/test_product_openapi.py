@@ -173,8 +173,8 @@ def test_source_fixtures_use_inclusive_one_based_intervals():
 
 def test_fixtures_carry_no_private_material():
     for path in FIXTURES:
-        # Settings fields such as max_tokens are not credentials.
-        text = re.sub(r"[a-z_]*_tokens", "", path.read_text(encoding="utf-8").lower())
+        # Token-count fields (max_tokens, window tokens) are not credentials.
+        text = re.sub(r"[a-z_]*tokens", "", path.read_text(encoding="utf-8").lower())
         for forbidden in ("c:\\\\", "/users/", "password", "secret", "token"):
             assert forbidden not in text, (path.name, forbidden)
         assert Path(path).read_text(encoding="utf-8").endswith("\n")
