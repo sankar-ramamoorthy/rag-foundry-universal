@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 from uuid import uuid4
 
 import pytest
@@ -11,8 +12,8 @@ from sqlalchemy import create_engine, delete, text
 from sqlalchemy.orm import Session
 
 from src.core.ingestion_ownership import (
-    AdmissionBusy, OwnershipLost, owned_metadata, reconcile_ingestions,
-    reserve_ingestion,
+    AdmissionBusy, OwnershipLost, lock_key, owned_metadata,
+    reconcile_ingestions, reserve_ingestion,
 )
 from src.core.models import IngestionRequest
 from src.core.status_manager import StatusManager
@@ -171,6 +172,28 @@ def test_periodic_recovery_continues_after_an_error(monkeypatch):
     assert calls == ["engine", "engine"]
 
 
+def attempt_lock_holders(engine, attempt):
+    """Postgres backends holding the ownership lock of this attempt."""
+    with engine.connect() as connection:
+        return list(connection.execute(text(
+            "SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND granted "
+            "AND objsubid = 1 "
+            "AND ((classid::bigint << 32) | objid::bigint) = :key"
+        ), {"key": lock_key("attempt", str(attempt))}).scalars())
+
+
+def wait_for_lock_release(engine, attempt, timeout=30.0):
+    """#512: a killed client is not yet a closed session. Postgres drops its
+    locks only once the backend reads the disconnect, which can be after the
+    process has already been reaped."""
+    deadline = time.monotonic() + timeout
+    while holders := attempt_lock_holders(engine, attempt):
+        assert time.monotonic() < deadline, (
+            f"backend {holders} still holds the dead worker's lock"
+        )
+        time.sleep(0.05)
+
+
 @pytest.mark.parametrize("running", [False, True])
 def test_hard_process_death_releases_owner_and_retains_progress(ownership_db, running):
     engine, attempts = ownership_db
@@ -220,11 +243,14 @@ time.sleep(60)
             target=lambda: ready.put(child.stdout.readline()), daemon=True,
         ).start()
         assert ready.get(timeout=15).strip() == "ready"
+        assert len(attempt_lock_holders(engine, attempt)) == 1
         assert reconcile_ingestions(engine) == 0
         with pytest.raises(AdmissionBusy):
             reserve_ingestion(engine, uuid4())  # Competing OS process is rejected.
         child.kill()
         child.communicate(timeout=10)
+        wait_for_lock_release(engine, attempt)
+        # one sweep, not a retry loop: with the owner gone it must recover
         assert reconcile_ingestions(engine) == 1
         with Session(engine) as session:
             request = session.get(IngestionRequest, attempt)
