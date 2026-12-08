@@ -29,6 +29,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 import httpx
 
 from src.core.config import MODEL_CATALOG_TTL_SECONDS
+from src.core.logging_config import describe_error
 
 logger = logging.getLogger(__name__)
 
@@ -89,7 +90,10 @@ async def get_catalog(
         models = await fetcher(entry)
     except Exception as e:  # noqa: BLE001 - any fetch error degrades gracefully
         logger.warning(
-            "Model catalog fetch failed for %s (%s): %s", cache_key, provider, e
+            "Model catalog fetch failed for %s (%s): %s",
+            cache_key,
+            provider,
+            describe_error(e),
         )
         if cached is not None:
             return cached.models, True, True

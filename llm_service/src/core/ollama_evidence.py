@@ -13,6 +13,7 @@ from litellm.llms.ollama.completion.transformation import OllamaConfig
 from litellm.types.llms.openai import AllMessageValues
 
 from src.core import provider_capture
+from src.core.logging_config import describe_error
 from src.core.generation_settings import native_ollama_parts
 from src.core.config import MAX_TRANSIENT_RETRIES, RETRY_BACKOFF_BASE_SECONDS
 from src.core.prompts import PROMPT_TEMPLATE_VERSION, build_messages
@@ -182,8 +183,10 @@ async def _dispatch(client, candidate, body, context, query):
                 "body": body,
             }
             capture.record["not_observable"] = "Token IDs are internal to Ollama."
-        except Exception:
-            logger.exception("Could not initialize native Ollama capture")
+        except Exception as exc:
+            logger.warning(
+                "Could not initialize native Ollama capture: %s", describe_error(exc)
+            )
             capture = None
     try:
         with capture.bound() if capture else nullcontext():
