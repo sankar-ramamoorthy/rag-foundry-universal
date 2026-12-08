@@ -43,8 +43,9 @@ tools or keep run state (#207 is unchanged).
 | `POST /v1/gateway/admin/revoke` | Revoke every outstanding pin (admin) |
 
 Request and reply follow the OpenAI chat-completions shape, with the pin in a
-header and a `foundry` object in replies and errors. No streaming. Exact field
-names are fixed with the interface agreement.
+header and a `foundry` object in replies and errors. No streaming. The
+[proposed names](#proposed-names-and-errors-not-yet-agreed) below are not final
+until the interface agreement.
 
 ## Requirements
 
@@ -66,7 +67,14 @@ names are fixed with the interface agreement.
   existing resolver already knows: an alias, an endpoint (any model on it) or a
   provider prefix (`provider/model` strings, which use that provider's
   environment credential).
-- **FR-026**: Nothing is approved on a new installation. An approval records the
+- **FR-026**: Access is denied by default. The installation policy carries one
+  approval from first start, for the standard local Ollama server: a registry
+  entry whose provider is Ollama and whose resolved address is
+  `host.docker.internal`, `localhost`, `127.0.0.1` or `::1`, on port 11434. It
+  needs no admin step, shows in the settings and can be withdrawn, and a
+  withdrawal survives restarts. It does not cover Ollama cloud models (a tag of
+  `cloud` or ending `-cloud`). Hosted providers and every other address,
+  including a remote Ollama, need explicit approval. An approval records the
   provider, so an alias repointed to another provider needs approval again for
   new pins.
 - **FR-027**: Approval is checked when a pin is issued and on every call.
@@ -82,20 +90,24 @@ names are fixed with the interface agreement.
 - **FR-004**: Before any provider call the gateway checks signature, expiry,
   approval and fingerprint. A failure sends nothing.
 - **FR-005**: Credentials are looked up by connection name at call time, so
-  rotating a key or credential header does not break a run.
+  rotating one does not break a run. Only these are credentials: the
+  connection's API key, a user or password in its address, the `Authorization`,
+  `Proxy-Authorization`, `x-api-key` and `api-key` headers, and headers the
+  registry entry lists under `credential_headers`.
 - **FR-006**: A request cannot change the model or a fixed setting, or exceed a
   pinned bound. Repointing an alias to another model does not change an
   existing pin.
 - **FR-028**: The fingerprint covers the provider, the address without any user
-  or password, an API version if configured, and header names. Header values
-  count as credentials unless the registry entry lists the header under
-  `routing_headers`; listed values are fingerprinted. The gateway passes the
-  fingerprinted address to the library explicitly. Account selectors taken from
-  environment variables, such as an organization, are not covered.
+  or password, an API version if configured, every header name, and the value of
+  every header that is not a credential under FR-005. An unclassified header is
+  therefore never treated as rotatable. The gateway sends to the fingerprinted
+  address. Account selectors taken from environment variables, such as an
+  organization, are not covered.
 - **FR-029**: The pin request states the run's admitted duration. The pin lives
-  that long plus a margin (default 5 minutes, at most 15). A duration over the
-  gateway's ceiling is refused, not shortened. There is no renewal. Expiry is
-  checked when a call starts.
+  that long plus a bounded operational margin. The gateway's run-duration
+  ceiling follows the product-level limit on investigation wall time; that limit
+  and the margin are not yet set. A longer request is refused, not shortened.
+  There is no renewal. Expiry is checked when a call starts.
 - **FR-007**: Revocation is either of every pin, by replacing the signing key,
   or of a connection, by withdrawing approval. One pin cannot be revoked alone.
   Calls already in flight are not interrupted.
@@ -121,14 +133,27 @@ names are fixed with the interface agreement.
 - **FR-010**: If the caller disconnects, the gateway closes the provider
   connection. The provider may still finish and bill.
 
+### No other network activity
+
+- **FR-040**: Serving a request causes no network traffic except that one
+  inference request: no model-detail, price or metadata lookup, no followed
+  redirect and no tokenizer or file download.
+- **FR-041**: Message content is text only. Image, file and audio parts, and
+  URLs supplied as content parts, are a 422 before the model library sees them.
+- **FR-042**: For Ollama the gateway builds and sends the native chat request
+  itself through its own transport, without the model library.
+- **FR-043**: The model service starts with the library's price-table fetch and
+  tokenizer downloads turned off. This applies to the whole process, Ask
+  included.
+
 ### Tools, JSON and model controls
 
 - **FR-011**: Tool definitions, tool choice, tool calls and tool results pass
-  through natively. Arguments are returned as the provider sent them, not
-  repaired. Foundry never executes a tool.
+  through natively. Arguments are not repaired. Where Ollama sends arguments as
+  an object they are returned as JSON text, and where a provider gives a call no
+  identifier the gateway assigns one. Foundry never executes a tool.
 - **FR-012**: Tool calls are never emulated in the prompt. Ollama uses its chat
-  route; the generate route is never given tools, because the library then
-  changes process-wide state that would affect Ask.
+  API, never its generate API.
 - **FR-013**: JSON object response mode is supported where the connection kind
   has it and rejected with a 422 where it does not. JSON schema mode is not in
   V1.
@@ -149,8 +174,8 @@ names are fixed with the interface agreement.
 
 - **FR-015**: Usage and finish reason are read from the provider's raw reply,
   never from the model library's normalised reply. Usage is labelled
-  `provider`, `estimated` or `unknown`. A missing count is `unknown`, never
-  zero.
+  `provider` or `unknown`. A missing count is `unknown`, never zero. The label
+  `estimated` is reserved: the V1 gateway does not estimate.
 - **FR-016**: A truncated reply is reported as truncated even when it contains
   tool calls. A missing finish reason is `unknown`.
 - **FR-033**: `input_tokens` counts all billed input, including cache reads and
@@ -220,11 +245,12 @@ All against a mock provider; no live inference.
 
 1. No token, wrong token and unconfigured token are all refused. The caller
    token is refused on the admin routes.
-2. An unapproved connection cannot be pinned. Withdrawing approval stops an
-   existing pin with no provider request.
-3. Repointing a connection's address or routing header refuses its pins with no
-   provider request. Rotating its credential does not. Repointing an alias to
-   another model leaves a pin on the old model.
+2. The standard local Ollama can be pinned on a new installation; a hosted
+   connection, a remote Ollama and an Ollama cloud model cannot. Withdrawing
+   approval stops an existing pin with no provider request.
+3. Changing a connection's address or any non-credential header refuses its
+   pins with no provider request. Rotating its credential does not. Repointing
+   an alias to another model leaves a pin on the old model.
 4. An expired pin, a revoked pin and a too-long run duration are refused.
 5. For success, 429, 500, redirect, timeout, hang-up, refused connection and
    cancellation, with capture off and on, the mock receives at most one request
@@ -239,14 +265,55 @@ All against a mock provider; no live inference.
     an issued pin.
 11. Synthetic credentials and content markers appear in no log or error reply.
 12. FR-024.
+13. A call reaches the mock once and nothing else, on every supported route; a
+    non-text content part is refused. Tests refuse every connection outside
+    their mocks.
 
-## Feasibility
+## Provider support
 
-[Offline results, 2026-12-08](/DOCS/test_results/2026-12-08-516-gateway-raw-reply-feasibility.md):
-FR-008, FR-009, FR-015 and FR-016 are achievable on `openai`, `nvidia_nim`,
-`groq`, `openrouter`, `anthropic` and `ollama_chat` routes with a gateway-owned
-transport. A provider outside that list is refused until it has the same tests.
-The results list what still needs live verification.
+The initial scope is the six routes tested offline: `openai` (custom address),
+`nvidia_nim`, `groq`, `openrouter`, `anthropic` and Ollama chat. Any other
+provider is refused until it has the same tests.
+
+| Level | Meaning | Status |
+| --- | --- | --- |
+| Offline protocol | The route behaves as required against a mock | Shown for the pinned library ([results](/DOCS/test_results/2026-12-08-516-gateway-raw-reply-feasibility.md)); the direct Ollama request (FR-042) is tested with implementation |
+| Live compatibility | A real provider accepts the requests and replies as expected | Not verified |
+| Investigation quality | A given model uses the tools well | Not assessed and not claimed |
+
+## Proposed names and errors, not yet agreed
+
+- Caller token: `Authorization: Bearer`. Pin: request header `X-Foundry-Pin`.
+- Pin request: `model`, `run_seconds`, `max_output_tokens`, `settings`
+  (`temperature`, `top_p`, `seed`, `reasoning`, `context_window`) and
+  `price_currency` when money will be enforced.
+- Pin reply: `pin`, `pin_id`, `expires_at`, `connection`, `model`,
+  `context_window`, `max_output_tokens`, `max_request_bytes`,
+  `timeout_seconds` and `price` (`currency`, `input_per_million`,
+  `output_per_million`, `valid_until`; amounts as decimal strings).
+- `context_window` is what the gateway will apply, for Ollama only. Otherwise it
+  is null: the gateway does not know a hosted model's context size, so planning
+  against it is the runtime's job.
+- Completion request: `messages`, `tools`, `tool_choice`, `response_format`,
+  `max_tokens`. A `model` field, if sent, must equal the pinned model.
+- Reply: `choices` as usual, with a null `finish_reason` when unknown, and no
+  top-level `usage`. `foundry` holds `provider_attempt`,
+  `provider_finish_reason`, `usage` (`source`, `input_tokens`,
+  `output_tokens`, `cache_read_tokens`, `cache_write_tokens`,
+  `reasoning_tokens`; each count may be null), `connection`, `model` and
+  `continuation`.
+- Error: `error.code`, `error.message` and `foundry.provider_attempt`.
+
+| Status | Codes |
+| --- | --- |
+| 401 | `unauthorized` (caller token only, so a re-read is the right response) |
+| 403 | `connection_not_approved` |
+| 409 | `pin_invalid`, `pin_expired`, `pin_connection_changed` |
+| 413 | `request_too_large` |
+| 422 | `invalid_request`, `unsupported_setting`, `unsupported_content`, `unsupported_provider`, `run_too_long`, `price_not_declared`, `price_currency_mismatch`, `price_expires_too_soon` |
+| 502 | `provider_error` (with the provider's status), `provider_unreachable` |
+| 503 | `gateway_unavailable` |
+| 504 | `provider_timeout` |
 
 ## Before implementation
 
@@ -259,6 +326,7 @@ The results list what still needs live verification.
 ## Out of scope
 
 The investigation adapter and run lifecycle, React controls, packaging beyond
-FR-002, runtime connection or credential management (#493), cumulative token or
-money enforcement, streaming, JSON schema mode, pin renewal. Authentication and
-port exposure of the existing routes (#519).
+FR-002, non-text content, network egress rules, runtime connection or
+credential management (#493), cumulative token or money enforcement,
+streaming, JSON schema mode, pin renewal. Authentication and port exposure of
+the existing routes (#519).

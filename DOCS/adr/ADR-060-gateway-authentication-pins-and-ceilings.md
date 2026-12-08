@@ -48,7 +48,11 @@ per-call enforcement and must not keep either.
   existing registry alias, registry endpoint or provider prefix, with the
   provider it had when approved. It holds no address, credential or model list,
   so it is a filter over the registry, not a second one.
-- A new installation approves nothing.
+- Access is denied by default. The one exception is written into the policy at
+  first start: the standard local Ollama server, recognised by provider and
+  resolved address (loopback or `host.docker.internal`, port 11434), without
+  Ollama cloud models. It can be withdrawn. Hosted providers and other
+  addresses need explicit approval.
 - Approval is checked at pin issue and on every call, so withdrawing it stops
   running work on that connection without per-pin state.
 
@@ -64,20 +68,30 @@ per-call enforcement and must not keep either.
   does not change an existing pin.
 - A keyed fingerprint, under a second key that revocation does not replace,
   covers the provider, address without user or password, API version if any,
-  header names, and the values of headers the registry entry lists as
-  `routing_headers`. Other header values and keys are credentials and may
+  header names, and every header value except explicitly classified
+  credentials: the standard authorization and API key headers, and headers the
+  registry entry lists as `credential_headers`. Only classified credentials may
   rotate.
-- The address that was fingerprinted is passed to the library explicitly.
-- Lifetime is the admitted run duration plus a bounded margin. No renewal.
+- The request is sent to the address that was fingerprinted.
+- Lifetime is the admitted run duration plus a bounded margin, within the
+  product-level limit on investigation wall time (not yet set). No renewal.
 - Revocation replaces the signing key (all pins) or withdraws an approval (one
   connection).
 
-### One owned transport per call
+### One owned transport per call, and no other traffic
 
 - Each call gets its own HTTP client with a transport that sends one request and
   refuses a second. It keeps the raw reply and records whether the request was
-  certainly not sent, possibly sent or answered.
+  certainly not sent, possibly sent or answered. Redirects are not followed.
 - Usage and finish reason come from that raw reply.
+- Owning the transport does not stop requests the model library makes beside it,
+  so those are removed at their source:
+  - Ollama is called directly, not through the library, which otherwise requests
+    model details from a different address and can attach `OLLAMA_API_KEY`.
+  - Message content is text only, because the library fetches some URLs itself.
+  - The library's price-table fetch and tokenizer downloads are turned off at
+    service start.
+- Tests refuse every connection outside their mocks.
 
 ### Runtime settings
 
@@ -92,7 +106,9 @@ per-call enforcement and must not keep either.
 ## Consequences
 
 - No per-run storage or database. Any worker on the same volume can check a pin.
-- Before the first investigation an administrator must approve a connection.
+- A default installation can investigate with local Ollama without an admin
+  step. Anything else needs one approval, including a remote Ollama.
+- The cloud-model exclusion goes by name; a renamed cloud model is not detected.
 - The caller token allows any model on an approved endpoint or provider prefix.
   There is no per-model allow list.
 - Pins can be replayed until they expire; per-call bounds are the only limit the
@@ -102,18 +118,28 @@ per-call enforcement and must not keep either.
 - The gateway adds no TLS. V1 supports a runtime on the same Compose network or
   host.
 - On a bind-mounted directory, file permissions follow the host.
-- A header that reroutes requests but is not listed in `routing_headers` can
-  change without invalidating a pin.
+- A custom header that carries a rotating credential must be listed in
+  `credential_headers`, or rotating it ends running pins.
 - An owned transport does not apply proxy environment variables. This is
   expected HTTP library behaviour and has not been tested.
-- The design depends on library internals that the feasibility tests pin. An
-  upgrade must rerun them.
+- The design depends on library internals that the feasibility tests pin. CI
+  runs them, so an upgrade that changes one shows there.
+- The Ollama request and reply mapping is Foundry code to maintain.
+- The checks run inside the process. They cannot see networking by native code,
+  and Foundry provides no network egress rules.
+- Support starts with the six routes tested offline. That is not live
+  compatibility or a judgement of any model.
 
 ## Rejected
 
 - **Stored pins or sessions**: gives the gateway run state.
 - **Reusing the admin secret for callers**: lets a runtime widen its own access.
 - **Approving individual models**: a capability database by another name.
+- **Calling Ollama through the model library**: side requests the gateway cannot
+  control.
+- **Ollama's OpenAI-compatible API**: cannot set the context window.
+- **Treating unlisted header values as credentials**: a routing change would
+  pass unnoticed.
 - **Relying on library retry settings**: one route retried with both set to
   zero, and five tried again after a refused connection.
 - **The model library's price table**: not an administrator's statement of what
