@@ -72,6 +72,11 @@ To disable capture, remove the line and recreate the container.
   retention will otherwise delete it. When a tracked document needs the
   evidence, write a separate sanitized copy for review and commit only that,
   never the original. Records also contain the provider's `api_base` host.
+  `.gitignore` covers `volumes/`, `provider-capture(s)/`,
+  `investigation-records/`, `logs/`, `*.log` and replay records, which the
+  replay tool writes next to the capture unless `--out` says otherwise. A
+  capture copied elsewhere under another name is **not** ignored. Automated
+  enforcement is [proposed, not built](/DOCS/proposals/raw-artifact-commit-enforcement.md).
 - **Credentials.** Sensitive headers (`Authorization`, API-key headers,
   cookies) and credential-like URL query parameters (`key`, `api_key`,
   `token` and similar) are redacted. Values of credential-like environment

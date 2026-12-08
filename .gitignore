@@ -1524,3 +1524,14 @@ volumes/ingestion-db/postgresql.auto.conf
 volumes/ingestion-db/postgresql.conf
 volumes/ingestion-db/postmaster.opts
 volumes/ingestion-db/postmaster.pid
+
+# Raw runtime artifacts never enter Git (#514): provider captures and replay
+# records, raw investigation records and runtime logs. Keep them outside the
+# working tree where you can; these catch the usual places inside it.
+# (volumes/, *.log and DOCS/test_results/_raw/ are covered above.)
+provider-capture/
+provider-captures/
+*.replay-*.json
+investigation-records/
+logs/
+llm-log-review/
