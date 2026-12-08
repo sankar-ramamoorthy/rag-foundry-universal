@@ -62,7 +62,9 @@ version the root lock already had. The service lock also drops an unused
 
 ## Limits
 
-- No live provider and no deployed host was used.
+- No live provider and no deployed host was used. **The newly locked
+  transitive dependencies have not been verified through live provider calls.**
+  The first deployment of this image is the first time they serve real traffic.
 - The versions of LiteLLM's own dependencies on the deployed host are unknown;
   they were resolved at container start and may differ from this lock.
 - LiteLLM still downloads its price table at start when it can, and falls back
