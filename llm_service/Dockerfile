@@ -1,20 +1,23 @@
 # llm_service/Dockerfile
 FROM astral/uv:python3.12-bookworm-slim
 
-WORKDIR /app
+# #507: the service's own locked environment is built into the image and the
+# container starts it directly. Nothing is resolved or downloaded at start.
+WORKDIR /app/llm_service
 
 # Copy dependency files first for better caching
-COPY pyproject.toml uv.lock ./
+COPY llm_service/pyproject.toml llm_service/uv.lock ./
 
-# Install dependencies
-RUN uv sync
+# --locked fails the build if the lockfile no longer matches pyproject.toml
+RUN uv sync --locked --no-dev
 
 # Copy the package source
 COPY shared /app/shared
-COPY llm_service/ ./llm_service/
+COPY llm_service/ /app/llm_service/
 
 # Set PYTHONPATH so imports work in Docker
-ENV PYTHONPATH=/app:/app/llm_service
+ENV PYTHONPATH=/app:/app/llm_service \
+    PATH=/app/llm_service/.venv/bin:$PATH
 
 ARG GIT_SHA=unknown
 ARG BUILD_DATE=unknown
@@ -37,8 +40,5 @@ LABEL org.opencontainers.image.source="https://github.com/sankar-ramamoorthy/rag
 EXPOSE 8000
 
 # Run the FastAPI app
-CMD ["uv", "run", "--directory", "/app/llm_service", \
-     "uvicorn", "src.api.v1.main:app", \
+CMD ["/app/llm_service/.venv/bin/uvicorn", "src.api.v1.main:app", \
      "--host", "0.0.0.0", "--port", "8000"]
-
-#CMD ["uvicorn", "src.api.v1.main:app", "--host", "0.0.0.0", "--port", "8000"]
