@@ -1300,6 +1300,14 @@ concurrent export is a new exposure; no concurrency limit was added. This does
 ([#270](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/270)).
 Not deployed; deployment is operator-owned.
 
+## Model service log privacy (#505)
+
+`llm_service` no longer logs questions, context, replies, summaries or provider
+error text, and logging is configured at startup. Opt-in capture is unchanged.
+Other services still log some content at `DEBUG`; see #505 for the follow-up
+list. See
+[the operator notes](/DOCS/deployment/llm-provider-request-capture.md).
+
 ## Production release
 
 - Current pinned deployment SHA and the audited-release history live

@@ -88,6 +88,19 @@ To disable capture, remove the line and recreate the container.
   can cause records to be written, within the caps above. Enable capture
   only for an investigation, and disable it afterwards.
 
+## Capture is the only place for content (#505)
+
+Service logs carry the model, error type and HTTP status of a failure. They do
+not carry questions, context, replies, summaries or exception messages, which
+can echo a request and its credential. To see what was sent, use a capture
+record.
+
+- `LOG_LEVEL` (default `INFO`) applies to the service's own messages only.
+- `LITELLM_LOG` is the one switch for LiteLLM's output. `DEBUG` writes whole
+  requests to the logs; leave it unset.
+- Logs written before this change may contain repository content. Their
+  retention and rotation are the operator's decision.
+
 ## What a record contains (`llm_provider_capture.v1`)
 
 There is one JSON file per fallback candidate:

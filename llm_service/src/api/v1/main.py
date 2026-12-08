@@ -1,6 +1,7 @@
 # llm-service/src/api/v1/main.py - MS7-IS2 FIXED
 import asyncio
 import logging
+from contextlib import asynccontextmanager
 
 from typing import Annotated, Literal
 
@@ -17,6 +18,11 @@ from src.core.config import (
 )
 from src.core import model_catalog, provider_capture
 from src.core import generation_settings
+from src.core.logging_config import (
+    configure_logging,
+    describe_error,
+    error_location,
+)
 from src.core.generation_settings import SettingsError, kind_for, kind_of
 from src.core.rag_capacity import CapacityError, RagCapacity
 from src.core.llm_client import AllProvidersFailedError, generate_completion
@@ -26,7 +32,16 @@ from src.core.model_registry import (
     get_registry,
 )
 
-app = FastAPI(title="LLM Service")
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    configure_logging()  # issue #505: at startup, not on import
+    yield
+
+
+app = FastAPI(title="LLM Service", lifespan=lifespan)
 install_version_route(app, "llm_service")
 
 # 🔥 MS7-IS2: Add summarize router FIRST (prefix=/v1/summarize)
@@ -99,13 +114,19 @@ async def generate(
         return JSONResponse(status_code=400, content={"error": str(e)})
     except AllProvidersFailedError as e:
         # WP-M2: actionable outage message, not a stack trace
-        logging.error("All LLM providers failed: %s", e)
+        logger.error(
+            "All LLM providers failed: attempted=%s %s",
+            ",".join(e.attempted),
+            describe_error(e.last_error),
+        )
         return JSONResponse(
             status_code=503,
             content={"error": str(e), "attempted_models": e.attempted},
         )
     except Exception as e:
-        logging.exception("Error in /generate")
+        logger.error(
+            "Error in /generate: %s\n%s", describe_error(e), error_location(e)
+        )
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 async def _endpoint_inventory(endpoint: dict) -> dict:

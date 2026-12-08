@@ -24,6 +24,7 @@ from src.core.rag_capacity import CapacityError, RagCapacity, check_candidate
 from src.core import provider_capture
 from src.core.ollama_evidence import complete_evidence
 from src.core.config import MAX_TRANSIENT_RETRIES, RETRY_BACKOFF_BASE_SECONDS
+from src.core.logging_config import describe_error
 from src.core.model_registry import ResolvedModel, get_registry
 from src.core.prompts import PROMPT_TEMPLATE_VERSION, build_messages
 
@@ -209,9 +210,11 @@ async def generate_completion(
         except Exception as e:  # noqa: BLE001 - any provider error → next
             last_error = e
             logger.warning(
-                "LLM candidate failed, %s remaining",
+                "LLM candidate failed: model=%s %s, %s remaining",
+                candidate.model,
+                describe_error(e),
                 len(chain) - position - 1,
-                extra={"failed_model": candidate.model, "error": str(e)},
+                extra={"failed_model": candidate.model},
             )
             continue
 
@@ -298,12 +301,14 @@ async def _acompletion_with_backoff(kwargs: dict):
                 raise
             delay = RETRY_BACKOFF_BASE_SECONDS * (2**attempt)
             logger.warning(
-                "Transient LLM error, retrying same candidate after backoff",
+                "Transient LLM error, retrying: model=%s %s attempt=%s",
+                kwargs["model"],
+                describe_error(e),
+                attempt + 1,
                 extra={
                     "model": kwargs["model"],
                     "attempt": attempt + 1,
                     "delay_s": delay,
-                    "error": str(e),
                 },
             )
             await asyncio.sleep(delay)
@@ -336,7 +341,9 @@ async def _complete_captured(
             else None
         )
     except Exception as e:  # noqa: BLE001 - capture must not fail generation
-        logger.warning("provider capture setup failed, not capturing: %s", e)
+        logger.warning(
+            "provider capture setup failed, not capturing: %s", describe_error(e)
+        )
         return await _acompletion_with_backoff(kwargs)
 
     call_kwargs = dict(kwargs)
