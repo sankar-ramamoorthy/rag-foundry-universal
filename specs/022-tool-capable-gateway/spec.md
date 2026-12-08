@@ -21,6 +21,11 @@ tools or keep run state (#207 is unchanged).
 
 ## Boundaries
 
+- **The calling runtime owns every cumulative budget**: tokens, money and
+  per-investigation accounting.
+- **The gateway owns per-call enforcement** and gives the caller what it needs
+  to enforce its budgets: bounds and price before a call, usage after it.
+- The gateway keeps no investigation state, no running totals and no agent loop.
 - `/generate`, summarization and Ask keep their behaviour.
 - No second provider registry and no capability database: connections, aliases
   and credentials come from the existing resolver and `models.yaml`.
@@ -34,6 +39,8 @@ tools or keep run state (#207 is unchanged).
 | `POST /v1/gateway/pins` | Resolve a model and settings once, return a signed pin |
 | `POST /v1/chat/completions` | One model turn under a pin |
 | `GET /v1/gateway/limits` | Current gateway defaults and ceilings |
+| `PUT /v1/gateway/admin/settings` | Change ceilings and declared prices (admin) |
+| `POST /v1/gateway/admin/revoke` | Revoke every outstanding pin (admin) |
 
 Request and reply follow the OpenAI chat-completions shape, with the pin in a
 header and a `foundry` object in the reply. Exact field names are fixed with
@@ -43,8 +50,10 @@ the interface agreement.
 
 ### Access
 
-- **FR-001**: All gateway routes require a bearer token, compared in constant
-  time. Without a configured token the routes are disabled, never open.
+- **FR-001**: The pin, completion and limits routes require a bearer token; the
+  admin routes require a separate admin secret, and the token does not open
+  them. Both are compared in constant time. Without one configured its routes
+  are disabled, never open.
 - **FR-002**: An operator never has to write the token by hand: if none is
   supplied, the service creates one in its runtime volume, owner-readable.
 
@@ -109,10 +118,21 @@ the interface agreement.
 - **FR-020**: A change applies to pins issued afterwards. A run keeps the
   bounds in its pin; revocation (FR-007) is the exception.
 
+### Price
+
+- **FR-025**: A price is reliable only when the administrator has declared it
+  for that connection and model: input and output rates that are upper bounds
+  for everything the provider bills, a currency and a date. A model library's
+  price table is not used. No price is required to use a model.
+- **FR-026**: A pin request says whether money will be enforced. If it will and
+  there is no declared price, the pin is refused and nothing is sent.
+- **FR-027**: The pin reply states the rates and the output-token bound before
+  any call. They are fixed in the pin. The caller estimates its own input size.
+
 ### Privacy and capture
 
 - **FR-021**: Logs carry the model, a pin identifier, status and sizes. No
-  messages, tool arguments, tool results, replies, token or pin.
+  messages, tool arguments, tool results, replies, token, admin secret or pin.
 - **FR-022**: Error replies have configured credentials removed, within the
   limits recorded in #511.
 - **FR-023**: Capture is off unless requested, uses the existing storage,
@@ -129,7 +149,8 @@ the interface agreement.
 
 All against a mock provider; no live inference.
 
-1. No token, wrong token and unconfigured token are all refused.
+1. No token, wrong token and unconfigured token are all refused. The caller
+   token is refused on the admin routes.
 2. Repointing a connection refuses its pins with no provider request; rotating
    its credential does not.
 3. For success, 429, 500, timeout and disconnect, with capture off and on, the
@@ -142,28 +163,49 @@ All against a mock provider; no live inference.
 7. Lowering a ceiling affects new pins and not existing ones.
 8. Synthetic credentials and content markers appear in no log or error reply.
 9. FR-024.
+10. A pin that will enforce money is refused without a declared price, with no
+    provider request. With one, the pin reply states the rates, and a later
+    price change does not alter that pin.
 
 ## Open points for the interface agreement
 
 | # | Question | Proposal |
 | --- | --- | --- |
-| 1 | Who enforces cumulative tokens and a money ceiling? A stateless gateway cannot | The runtime, from per-call usage and the pinned price |
-| 2 | Pin lifetime and renewal | Longer than the longest allowed run; no renewal in V1 |
-| 3 | Streaming | Not in V1 |
-| 4 | JSON object only, or JSON schema | Object only |
-| 5 | Some providers need reasoning blocks returned with tool results | Pass them through opaquely; unverified |
-| 6 | How the runtime receives the token | Packaging decision, without hand-editing `.env` |
+| 1 | Pin lifetime and renewal | Longer than the longest allowed run; no renewal in V1 |
+| 2 | Streaming | Not in V1 |
+| 3 | JSON object only, or JSON schema | Object only |
+| 4 | Some providers need reasoning blocks returned with tool results | Pass them through opaquely; unverified |
+| 5 | How the runtime receives the token | Packaging decision, without hand-editing `.env` |
 
 ## Before implementation
 
 - The interface agreement is final and the owner authorizes #516.
-- An ADR records authentication, the signed pin and the runtime ceiling store.
-- A short spike confirms the raw provider reply can be read for each connection
-  kind (FR-015, FR-016). If the model library cannot expose it, that is
-  reported before choosing another path.
+- [ADR-060](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md)
+  (authentication, signed pins, runtime ceilings) is accepted.
+- The feasibility test below passes (FR-015, FR-016). A route that fails is
+  reported before another path is chosen.
+
+### Feasibility test: reading the provider's own reply
+
+One offline test file with `llm_service`'s locked dependencies, a stub provider
+on the loopback address and synthetic credentials. No gateway route, token or
+pin is built. Today the raw reply is recorded for Ollama routes only.
+
+Routes: `ollama_chat/`, `openai/` (with a custom address), `anthropic/`,
+`groq/`, `openrouter/`, `nvidia_nim/`. Each gets three stub replies:
+
+| Stub reply | Must show |
+| --- | --- |
+| Truncated tool call, with usage and finish reason | Both are read from that call's raw body, as sent |
+| No usage, no finish reason | Both stay absent. What the library reports instead is recorded |
+| HTTP 500 | The stub receives exactly one request |
+
+It also runs two overlapping calls and shows neither reads the other's body, and
+that no process-wide client or setting is left changed.
 
 ## Out of scope
 
 The investigation adapter and run lifecycle, React controls, packaging,
-runtime connection or credential management (#493), cost enforcement,
-streaming. Authentication for the existing unauthenticated routes.
+runtime connection or credential management (#493), cumulative token or money
+enforcement, streaming. Authentication for the existing unauthenticated
+routes.
