@@ -77,6 +77,14 @@ jobs:
           uv sync --locked
           uv run --locked pytest tests/ -q
 
+      # #516: offline library behaviour the gateway design depends on. Its own
+      # process because it installs a network guard that is never removed.
+      - name: llm_service gateway feasibility tests
+        working-directory: llm_service
+        env:
+          FOUNDRY_FEASIBILITY: "1"
+        run: uv run --locked pytest tests/feasibility -q
+
       - name: rag_orchestrator tests
         working-directory: rag_orchestrator
         run: ../.venv/bin/python -m pytest -q
