@@ -417,6 +417,30 @@ def test_acknowledged_http_batches_survive_later_failure(corpus, vector_http_url
         assert progress["chunks_persisted"] == 14 and progress["stage"] == "failed"
 
 
+def _attempt_lock_holders(attempt):
+    """Postgres backends holding the ownership lock of this attempt."""
+    from src.core.ingestion_ownership import lock_key
+
+    with get_engine().connect() as connection:
+        return list(connection.execute(text(
+            "SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND granted "
+            "AND objsubid = 1 "
+            "AND ((classid::bigint << 32) | objid::bigint) = :key"
+        ), {"key": lock_key("attempt", attempt)}).scalars())
+
+
+def _wait_for_lock_release(attempt, timeout=30.0):
+    """#500: a killed client is not yet a closed session. Postgres drops its
+    locks only once the backend reads the disconnect, which can be after the
+    process has already been reaped."""
+    deadline = time.monotonic() + timeout
+    while holders := _attempt_lock_holders(attempt):
+        assert time.monotonic() < deadline, (
+            f"backend {holders} still holds the dead worker's lock"
+        )
+        time.sleep(0.05)
+
+
 def test_hard_kill_after_vector_ack_retains_data_and_recovers(corpus, vector_http_url):
     """#161: a real process dies after 14 acknowledged HTTP vector writes."""
     import queue
@@ -481,9 +505,12 @@ time.sleep(60)
         ).start()
         assert ready.get(timeout=20).strip() == "ready"
         assert len(_stored_vectors(factory, attempt)) == 14
+        assert len(_attempt_lock_holders(attempt)) == 1
         assert reconcile_ingestions(get_engine()) == 0
         child.kill()
         child.communicate(timeout=10)
+        _wait_for_lock_release(attempt)
+        # one sweep, not a retry loop: with the owner gone it must recover
         assert reconcile_ingestions(get_engine()) == 1
         assert len(_stored_vectors(factory, attempt)) == 14
         with factory() as session:
