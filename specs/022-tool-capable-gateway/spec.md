@@ -351,6 +351,8 @@ field names await confirmation by the runtime side.
 - Completion request: `messages`, `tools`, `tool_choice`, `response_format`,
   and optionally `max_tokens` and `timeout_seconds` (FR-044). A `model` field,
   if sent, must equal the pinned model.
+- Returning continuation data: the caller puts the reply's `foundry.continuation`
+  unchanged on that assistant message, as `foundry.continuation`.
 - Reply: `choices` as usual, with a null `finish_reason` when unknown, and no
   top-level `usage`. `foundry` holds `provider_attempt`,
   `provider_finish_reason`, `usage` (`source`, `input_tokens`,
