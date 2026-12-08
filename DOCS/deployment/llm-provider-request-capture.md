@@ -62,18 +62,23 @@ To disable capture, remove the line and recreate the container.
   delay the `/generate` response. Write errors are logged and dropped.
   Records still pending when the container stops are lost.
 - **Source code at rest.** Records contain the full prompt, including
-  repository source text, in plaintext. Files are created owner-only (`0600`,
-  directories `0700`) with exclusive create, so nothing is overwritten. Keep
-  the directory out of git. If you need a record as evidence, copy it into
-  `DOCS/test_results/_raw/` and index it in `raw-index.json`; retention will
-  otherwise delete it. Records also contain the provider's `api_base` host:
-  do not paste them into tracked docs.
+  proprietary repository source and any sensitive text in it, in plaintext.
+  Files are created owner-only (`0600`, directories `0700`) with exclusive
+  create, so nothing is overwritten.
+- **Raw records never enter Git.** This covers capture and replay records, raw
+  investigation records and runtime logs. Prefer keeping them outside any
+  repository working tree. If you keep a record as evaluation evidence, use
+  the git-ignored `DOCS/test_results/_raw/` and index it in `raw-index.json`;
+  retention will otherwise delete it. When a tracked document needs the
+  evidence, write a separate sanitized copy for review and commit only that,
+  never the original. Records also contain the provider's `api_base` host.
 - **Credentials.** Sensitive headers (`Authorization`, API-key headers,
   cookies) and credential-like URL query parameters (`key`, `api_key`,
   `token` and similar) are redacted. Values of credential-like environment
   variables (names containing KEY, TOKEN, SECRET, PASSWORD or CREDENTIAL,
-  8+ characters) are scrubbed from the whole record. That covers a provider
-  echoing a key in an error body or exception message.
+  8+ characters) are scrubbed from the whole record, as are configured
+  endpoint keys, header values and URL passwords. That covers a provider
+  echoing one of them verbatim. See the limits below.
 - **Caller headers are data, never paths.** `X-Trace-Id` and the other
   correlation headers are recorded as field values only. File names come
   solely from the server-generated `capture_id`.
@@ -99,12 +104,23 @@ record.
 - `LITELLM_LOG`, `OPENAI_LOG` and `LITELLM_PRINT_STANDARD_LOGGING_PAYLOAD`
   are ignored, with a startup warning. The libraries' own redaction misses
   credentials in custom headers, so no setting can make their dumps safe.
-- Configured credentials (endpoint keys, header values, URL passwords and
-  credential-named environment variables of 8 characters or more) are also
-  removed from error replies. A shortened or re-encoded echo is not caught.
+- Configured credentials are also removed from error replies.
 - Logs written before this change may contain repository content and
   credentials. See
   [the proposed handling](/DOCS/deployment/llm-credential-log-exposure.md).
+
+### Limits of credential redaction
+
+Redaction lowers the risk. It is **not** comprehensive credential-leak
+prevention, so treat every record and log as if it could hold a secret.
+Not caught (tracked in #511):
+
+- values shorter than 8 characters;
+- shortened, masked, split or re-encoded copies, such as base64;
+- credentials the service was not configured with, including any secret that
+  is part of the repository content being sent;
+- a request-dumping switch added by a future library version;
+- the logs of the other services, which this change does not cover.
 
 ## What a record contains (`llm_provider_capture.v1`)
 
