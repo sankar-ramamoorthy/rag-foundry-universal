@@ -186,6 +186,8 @@ verification. [LLM Provider-Request Capture and Replay](/DOCS/deployment/llm-pro
 (#344) is the opt-in record of exactly what llm_service sends to the
 inference provider (flattened prompt, options, raw response, effective
 Ollama context length), plus a replay tool.
+[Credentials in older model-service logs](/DOCS/deployment/llm-credential-log-exposure.md)
+(#505) is the proposed procedure for finding, rotating and removing them.
 
 `DOCS/releases/` holds production release records. The four API services now
 report `prod-2026-11-17-1447pm` / `e958052`; the

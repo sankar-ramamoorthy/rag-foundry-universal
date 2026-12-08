@@ -6,16 +6,14 @@ import httpx
 from fastapi import APIRouter, HTTPException, Query
 
 from src.core.llm_client import generate_completion
+from src.core.logging_config import describe_error, error_location
 from src.core.model_registry import get_registry
+from src.core.provider_capture import scrub_secrets
 
 router = APIRouter(prefix="/v1/summarize", tags=["summaries"])
-logging.basicConfig(level=logging.DEBUG)
 logger = logging.getLogger(__name__)
-logger.setLevel(logging.DEBUG)
 
 INGESTION_SERVICE_URL = "http://ingestion_service:8000"
-
-logger.warning("🔍 summarize.py VERSION: INGESTION_SERVICE_URL build")
 
 async def fetch_chunks(ingestion_id: str) -> List[str]:
     """
@@ -41,7 +39,6 @@ async def update_document_summary(ingestion_id: str, summary: str):
     """Update document_nodes.summary via ingestion_service."""
     ingestion_service_url = f"{INGESTION_SERVICE_URL}/v1/summary"
     logger.info(f"summarize.py update_document_summary: {ingestion_service_url}")
-    logger.info(f"summarize.py update_document_summary summary: {summary[:100]}")
 
     async with httpx.AsyncClient(timeout=100) as client:
         resp = await client.post(
@@ -109,10 +106,12 @@ async def generate_summary(
         summary = result.get("response", "Summary generation failed")
 
         # 5. Save summary back to ingestion_service
-        logger.info(f"summarize.py saving summary for {ingestion_id}: {summary[:100]}")
+        logger.info(
+            f"summarize.py saving summary for {ingestion_id}: {len(summary)} chars"
+        )
         await update_document_summary(ingestion_id, summary)
 
-        logger.info(f"✅ MS7 COMPLETE: {ingestion_id} → {summary[:100]}...")
+        logger.info(f"✅ MS7 COMPLETE: {ingestion_id}")
         return {
             "status": "summary_generated",
             "summary": summary,
@@ -122,8 +121,11 @@ async def generate_summary(
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid ingestion_id format")
     except httpx.HTTPStatusError as e:
-        logger.error(f"❌ MS7 HTTP error: {e}")
-        raise HTTPException(status_code=500, detail=f"Service unavailable: {e}")
+        logger.error(f"❌ MS7 HTTP error: {describe_error(e)}")
+        detail = scrub_secrets(f"Service unavailable: {e}")
+        raise HTTPException(status_code=500, detail=detail)
     except Exception as e:
-        logger.exception(f"❌ MS7 FAILED {ingestion_id}: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(
+            f"❌ MS7 FAILED {ingestion_id}: {describe_error(e)}\n{error_location(e)}"
+        )
+        raise HTTPException(status_code=500, detail=scrub_secrets(str(e)))

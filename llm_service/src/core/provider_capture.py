@@ -66,6 +66,8 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import httpx
 from litellm.integrations.custom_logger import CustomLogger
 
+from src.core.logging_config import describe_error
+
 logger = logging.getLogger(__name__)
 
 SCHEMA = "llm_provider_capture.v1"
@@ -594,7 +596,9 @@ class Attempt:
             _PENDING.add(task)
             task.add_done_callback(_PENDING.discard)
         except Exception as e:  # noqa: BLE001
-            logger.warning("provider capture scheduling failed: %s", e)
+            logger.warning(
+                "provider capture scheduling failed: %s", describe_error(e)
+            )
 
     async def write(self) -> Optional[Path]:
         """Best-effort: never raises."""
@@ -611,7 +615,7 @@ class Attempt:
                 )
             return await asyncio.to_thread(_write_record, self.record)
         except Exception as e:  # noqa: BLE001
-            logger.warning("provider capture write failed: %s", e)
+            logger.warning("provider capture write failed: %s", describe_error(e))
             return None
 
 

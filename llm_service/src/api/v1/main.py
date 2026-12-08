@@ -1,6 +1,7 @@
 # llm-service/src/api/v1/main.py - MS7-IS2 FIXED
 import asyncio
 import logging
+from contextlib import asynccontextmanager
 
 from typing import Annotated, Literal
 
@@ -17,6 +18,11 @@ from src.core.config import (
 )
 from src.core import model_catalog, provider_capture
 from src.core import generation_settings
+from src.core.logging_config import (
+    configure_logging,
+    describe_error,
+    error_location,
+)
 from src.core.generation_settings import SettingsError, kind_for, kind_of
 from src.core.rag_capacity import CapacityError, RagCapacity
 from src.core.llm_client import AllProvidersFailedError, generate_completion
@@ -26,12 +32,27 @@ from src.core.model_registry import (
     get_registry,
 )
 
-app = FastAPI(title="LLM Service")
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    configure_logging()  # issue #505: at startup, not on import
+    yield
+
+
+app = FastAPI(title="LLM Service", lifespan=lifespan)
 install_version_route(app, "llm_service")
 
 # 🔥 MS7-IS2: Add summarize router FIRST (prefix=/v1/summarize)
 app.include_router(summarize.router)
 app.include_router(admin.router)
+
+
+def _reply_text(exc: Exception) -> str:
+    """Issue #505: an error returned to a caller keeps its message, but a
+    provider that echoed a configured credential does not hand it back."""
+    return provider_capture.scrub_secrets(str(exc))
 
 @app.post("/generate")
 async def generate(
@@ -87,7 +108,7 @@ async def generate(
         )
     except CapacityError as exc:
         return JSONResponse(
-            status_code=413, content={"error": "capacity", "detail": str(exc)}
+            status_code=413, content={"error": "capacity", "detail": _reply_text(exc)}
         )
     except UnknownModelAliasError as e:
         # WP-M1: unknown alias is a client error, with the valid menu
@@ -96,17 +117,23 @@ async def generate(
             content={"error": str(e), "valid_aliases": e.valid_aliases},
         )
     except ValueError as e:
-        return JSONResponse(status_code=400, content={"error": str(e)})
+        return JSONResponse(status_code=400, content={"error": _reply_text(e)})
     except AllProvidersFailedError as e:
         # WP-M2: actionable outage message, not a stack trace
-        logging.error("All LLM providers failed: %s", e)
+        logger.error(
+            "All LLM providers failed: attempted=%s %s",
+            ",".join(e.attempted),
+            describe_error(e.last_error),
+        )
         return JSONResponse(
             status_code=503,
-            content={"error": str(e), "attempted_models": e.attempted},
+            content={"error": _reply_text(e), "attempted_models": e.attempted},
         )
     except Exception as e:
-        logging.exception("Error in /generate")
-        return JSONResponse(status_code=500, content={"error": str(e)})
+        logger.error(
+            "Error in /generate: %s\n%s", describe_error(e), error_location(e)
+        )
+        return JSONResponse(status_code=500, content={"error": _reply_text(e)})
 
 async def _endpoint_inventory(endpoint: dict) -> dict:
     """issue #43: enrich a named endpoint with its live model list so
@@ -122,6 +149,7 @@ async def _endpoint_inventory(endpoint: dict) -> dict:
     kind = kind_for(provider or "ollama", entry.get("api_base"))
     entry["kind"] = kind
     entry["hosted"] = kind != "ollama"
+    models = None
     if provider == "ollama":
         models, _stale, _configured = await model_catalog.get_catalog(
             entry["name"], "ollama", entry
@@ -134,10 +162,10 @@ async def _endpoint_inventory(endpoint: dict) -> dict:
         models, _stale, _configured = await model_catalog.get_catalog(
             entry["name"], "openai_endpoint", fetch_entry
         )
-    else:
-        return entry
     if models:
         entry["available_models"] = [m.id for m in models]
+    # Issue #505: a password written into the address is a credential too.
+    entry["api_base"] = provider_capture.scrub_secrets(entry["api_base"])
     return entry
 
 

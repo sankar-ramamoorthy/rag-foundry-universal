@@ -314,3 +314,43 @@ def test_models_listing_reports_configured_never_the_key(monkeypatch, tmp_path):
     endpoints = {e["name"]: e for e in response.json()["endpoints"]}
     assert endpoints["near"]["api_key_configured"] is True
     assert endpoints["plain"]["api_key_configured"] is False
+
+
+# ------------------------------------- issue #505: passwords inside api_base
+
+URL_PASSWORD = "synthetic-url-password-505"
+URL_WITH_PASSWORD = f"http://svc:{URL_PASSWORD}@box.example.invalid:11434"
+
+
+def test_a_password_inside_api_base_is_treated_as_a_credential():
+    ModelRegistry(
+        {"endpoints": {"box": {"provider": "ollama", "api_base": URL_WITH_PASSWORD}}}
+    )
+
+    assert URL_PASSWORD not in provider_capture.scrub_secrets(URL_WITH_PASSWORD)
+
+
+@pytest.mark.asyncio
+async def test_endpoint_listing_hides_the_password_but_discovery_still_uses_it(
+    monkeypatch,
+):
+    from src.api.v1 import main
+
+    ModelRegistry(
+        {"endpoints": {"box": {"provider": "ollama", "api_base": URL_WITH_PASSWORD}}}
+    )
+    used = []
+
+    async def catalog(name, family, entry):
+        used.append(entry["api_base"])
+        return [], False, True
+
+    monkeypatch.setattr(main.model_catalog, "get_catalog", catalog)
+
+    listed = await main._endpoint_inventory(
+        {"name": "box", "provider": "ollama", "api_base": URL_WITH_PASSWORD}
+    )
+
+    assert used == [URL_WITH_PASSWORD]
+    assert URL_PASSWORD not in json.dumps(listed)
+    assert listed["api_base"].endswith("@box.example.invalid:11434")
