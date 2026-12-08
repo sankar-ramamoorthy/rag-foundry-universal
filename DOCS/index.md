@@ -111,8 +111,10 @@ returns a node's original source text by canonical id and decides on one bounded
 generation-fenced, read-only `POST` endpoint, for the statement-level E1
 experiment (#276). Accepting it authorizes no implementation by itself.
 
-[ADR-060: gateway authentication, signed model pins and runtime ceilings](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md)
+[ADR-060: gateway authentication, approved connections, signed pins and runtime settings](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md)
 is proposed for the tool-capable gateway (#516). Nothing in it is implemented.
+The [offline feasibility results](/DOCS/test_results/2026-12-08-516-gateway-raw-reply-feasibility.md)
+record what the model library does and what still needs live verification.
 
 ## Audit & Planning
 
