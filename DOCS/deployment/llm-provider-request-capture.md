@@ -96,10 +96,15 @@ can echo a request and its credential. To see what was sent, use a capture
 record.
 
 - `LOG_LEVEL` (default `INFO`) applies to the service's own messages only.
-- `LITELLM_LOG` is the one switch for LiteLLM's output. `DEBUG` writes whole
-  requests to the logs; leave it unset.
-- Logs written before this change may contain repository content. Their
-  retention and rotation are the operator's decision.
+- `LITELLM_LOG`, `OPENAI_LOG` and `LITELLM_PRINT_STANDARD_LOGGING_PAYLOAD`
+  are ignored, with a startup warning. The libraries' own redaction misses
+  credentials in custom headers, so no setting can make their dumps safe.
+- Configured credentials (endpoint keys, header values, URL passwords and
+  credential-named environment variables of 8 characters or more) are also
+  removed from error replies. A shortened or re-encoded echo is not caught.
+- Logs written before this change may contain repository content and
+  credentials. See
+  [the proposed handling](/DOCS/deployment/llm-credential-log-exposure.md).
 
 ## What a record contains (`llm_provider_capture.v1`)
 

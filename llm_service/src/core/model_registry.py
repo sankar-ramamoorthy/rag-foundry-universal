@@ -48,6 +48,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -91,6 +92,9 @@ def _entry_secrets(entries: List[Dict[str, Any]]) -> List[str]:
         headers = entry.get("extra_headers")
         if isinstance(headers, dict):
             values.extend(str(v) for v in headers.values() if v)
+        password = urlsplit(str(entry.get("api_base") or "")).password
+        if password:
+            values.append(password)
     return values
 
 

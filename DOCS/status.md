@@ -1311,7 +1311,11 @@ Not deployed; deployment is operator-owned.
 ## Model service log privacy (#505)
 
 `llm_service` no longer logs questions, context, replies, summaries or provider
-error text, and logging is configured at startup. Opt-in capture is unchanged.
+error text, and logging is configured at startup. Library debug switches are
+ignored, and configured credentials are removed from error replies, the model
+list and capture records. Older host logs may still hold content and
+credentials: see
+[the proposed handling](/DOCS/deployment/llm-credential-log-exposure.md).
 Other services still log some content at `DEBUG`; see #505 for the follow-up
 list. See
 [the operator notes](/DOCS/deployment/llm-provider-request-capture.md).

@@ -48,6 +48,12 @@ install_version_route(app, "llm_service")
 app.include_router(summarize.router)
 app.include_router(admin.router)
 
+
+def _reply_text(exc: Exception) -> str:
+    """Issue #505: an error returned to a caller keeps its message, but a
+    provider that echoed a configured credential does not hand it back."""
+    return provider_capture.scrub_secrets(str(exc))
+
 @app.post("/generate")
 async def generate(
     request: GenerateRequest,
@@ -102,7 +108,7 @@ async def generate(
         )
     except CapacityError as exc:
         return JSONResponse(
-            status_code=413, content={"error": "capacity", "detail": str(exc)}
+            status_code=413, content={"error": "capacity", "detail": _reply_text(exc)}
         )
     except UnknownModelAliasError as e:
         # WP-M1: unknown alias is a client error, with the valid menu
@@ -111,7 +117,7 @@ async def generate(
             content={"error": str(e), "valid_aliases": e.valid_aliases},
         )
     except ValueError as e:
-        return JSONResponse(status_code=400, content={"error": str(e)})
+        return JSONResponse(status_code=400, content={"error": _reply_text(e)})
     except AllProvidersFailedError as e:
         # WP-M2: actionable outage message, not a stack trace
         logger.error(
@@ -121,13 +127,13 @@ async def generate(
         )
         return JSONResponse(
             status_code=503,
-            content={"error": str(e), "attempted_models": e.attempted},
+            content={"error": _reply_text(e), "attempted_models": e.attempted},
         )
     except Exception as e:
         logger.error(
             "Error in /generate: %s\n%s", describe_error(e), error_location(e)
         )
-        return JSONResponse(status_code=500, content={"error": str(e)})
+        return JSONResponse(status_code=500, content={"error": _reply_text(e)})
 
 async def _endpoint_inventory(endpoint: dict) -> dict:
     """issue #43: enrich a named endpoint with its live model list so
@@ -143,6 +149,7 @@ async def _endpoint_inventory(endpoint: dict) -> dict:
     kind = kind_for(provider or "ollama", entry.get("api_base"))
     entry["kind"] = kind
     entry["hosted"] = kind != "ollama"
+    models = None
     if provider == "ollama":
         models, _stale, _configured = await model_catalog.get_catalog(
             entry["name"], "ollama", entry
@@ -155,10 +162,10 @@ async def _endpoint_inventory(endpoint: dict) -> dict:
         models, _stale, _configured = await model_catalog.get_catalog(
             entry["name"], "openai_endpoint", fetch_entry
         )
-    else:
-        return entry
     if models:
         entry["available_models"] = [m.id for m in models]
+    # Issue #505: a password written into the address is a credential too.
+    entry["api_base"] = provider_capture.scrub_secrets(entry["api_base"])
     return entry
 
 

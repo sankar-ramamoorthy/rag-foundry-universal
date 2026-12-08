@@ -1,10 +1,11 @@
 """Logging setup and safe failure descriptions (issue #505).
 
 Logging is configured once, when the service starts. Only this service's own
-loggers follow LOG_LEVEL. Third-party libraries can write whole requests at
-DEBUG (LiteLLM, the OpenAI SDK), so the root logger stays at WARNING whatever
-LOG_LEVEL says. LITELLM_LOG is the one explicit switch for LiteLLM's own
-output; setting it to DEBUG records request content in the logs.
+loggers follow LOG_LEVEL. LiteLLM, the OpenAI SDK and httpx can write whole
+requests, including credential headers their own filters do not recognise, so
+they are held at WARNING and the environment switches that turn that output on
+are ignored. Per-request capture is the supported way to see a request: it is
+opt-in, redacted, size-limited and readable by its owner only.
 
 Exception messages are never logged: a provider's error text can echo the
 request, and the credential sent with it.
@@ -15,7 +16,21 @@ import os
 import traceback
 
 APP_LOGGERS = ("src", "shared")
-LITELLM_LOGGERS = ("LiteLLM", "LiteLLM Router", "LiteLLM Proxy")
+LIBRARY_LOGGERS = (
+    "LiteLLM",
+    "LiteLLM Router",
+    "LiteLLM Proxy",
+    "openai",
+    "httpx",
+    "httpcore",
+)
+DUMP_SWITCHES = (
+    "LITELLM_LOG",
+    "OPENAI_LOG",
+    "LITELLM_PRINT_STANDARD_LOGGING_PAYLOAD",
+)
+
+logger = logging.getLogger(__name__)
 
 
 def _level(variable: str, default: int) -> int:
@@ -28,8 +43,16 @@ def configure_logging() -> None:
     logging.getLogger().setLevel(logging.WARNING)
     for name in APP_LOGGERS:
         logging.getLogger(name).setLevel(_level("LOG_LEVEL", logging.INFO))
-    for name in LITELLM_LOGGERS:
-        logging.getLogger(name).setLevel(_level("LITELLM_LOG", logging.WARNING))
+    for name in LIBRARY_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
+    for switch in DUMP_SWITCHES:
+        # popped, not only overridden: LiteLLM re-reads some of these per call
+        if os.environ.pop(switch, None) is not None:
+            logger.warning(
+                "%s is ignored: it writes requests and credentials to the logs. "
+                "Use per-request capture instead.",
+                switch,
+            )
 
 
 def describe_error(exc: BaseException) -> str:

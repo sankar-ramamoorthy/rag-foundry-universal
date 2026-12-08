@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Query
 from src.core.llm_client import generate_completion
 from src.core.logging_config import describe_error, error_location
 from src.core.model_registry import get_registry
+from src.core.provider_capture import scrub_secrets
 
 router = APIRouter(prefix="/v1/summarize", tags=["summaries"])
 logger = logging.getLogger(__name__)
@@ -121,9 +122,10 @@ async def generate_summary(
         raise HTTPException(status_code=400, detail="Invalid ingestion_id format")
     except httpx.HTTPStatusError as e:
         logger.error(f"❌ MS7 HTTP error: {describe_error(e)}")
-        raise HTTPException(status_code=500, detail=f"Service unavailable: {e}")
+        detail = scrub_secrets(f"Service unavailable: {e}")
+        raise HTTPException(status_code=500, detail=detail)
     except Exception as e:
         logger.error(
             f"❌ MS7 FAILED {ingestion_id}: {describe_error(e)}\n{error_location(e)}"
         )
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=scrub_secrets(str(e)))
