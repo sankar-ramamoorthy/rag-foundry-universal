@@ -9,7 +9,7 @@ dependencies = [
   "httpx",
   "python-dotenv",
   "pydantic",
-  "litellm",        # WP-M1: provider-agnostic LLM routing
+  "litellm==1.112.2",  # WP-M1 routing; exact pin, same as root (#507)
   "pyyaml",         # WP-M1: models.yaml registry
   "python-multipart" # add this line
 ]

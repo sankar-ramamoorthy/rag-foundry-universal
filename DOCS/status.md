@@ -1168,6 +1168,14 @@ range; the audit (seed 416, 1,000 passages) found no wrong range, with 33 Markdo
 does not serve Markdown; `/v1/rag` citations with a range rose from 1 of 5 to 18 of 19. See
 [the results](/DOCS/test_results/2026-11-22-416-live-verification.md).
 
+## Model service dependencies (#507)
+
+`llm_service` pins LiteLLM 1.112.2 in both project files and builds its image
+from its own lockfile, so a container start resolves and downloads nothing. A
+deployed host picks this up at its next image rebuild. Other services still
+resolve at start (#41). See
+[the comparison with 1.93.0](/DOCS/test_results/2026-12-07-507-litellm-pin-compatibility.md).
+
 ## Known issues
 
 **Production-correctness track (WP-R1–R8) is substantially closed.**
