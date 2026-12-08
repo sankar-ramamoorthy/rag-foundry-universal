@@ -1485,28 +1485,66 @@ def _apply_delivery_receipt(assembled, plan, capacity, claim_type):
     return chunks
 
 
-_CAPACITY_FIELDS = (
-    "method",
-    "window_tokens",
-    "output_reserve_tokens",
-    "prompt_bytes",
-    "evidence_allowance_bytes",
-    "delivered_passage_count",
-    "skipped_candidates",
-)
+_ADMISSION_BASIS = {
+    # llm_service capacity `method` -> (admission, how the window was known)
+    "unknown_legacy_primary": ("unverified", "unknown"),
+    "ollama_utf8_upper_bound": ("profile", "profile"),
+    "ollama_profile": ("profile", "profile"),
+    "ollama_rendered_utf8": ("runner", "runner"),
+}
 
 
-def _effective_with_capacity(result: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """Issue #490: the effective record plus a bounded summary of the
-    evidence-capacity admission that shaped this answer, so the UI can say
-    why it was limited. Digests and token-level detail are left out."""
+def _effective_with_capacity(
+    result: Dict[str, Any],
+    budget_trace: Dict[str, Any],
+    delivered_passages: int,
+    reserve_configured: int,
+) -> Optional[Dict[str, Any]]:
+    """Issue #490/#502: the effective record plus a bounded account of how
+    evidence capacity shaped this answer, with four kinds of value kept apart.
+
+    configured: the deployment's output reserve and evidence budget.
+    requested:  the evidence bytes this request asked for.
+    measured:   passages and bytes actually delivered; a window only when a
+                profile or the serving runner verified it, otherwise None.
+    enforced:   what was actually sent to the provider (`num_ctx`, output
+                limit). A reserve that was only a header is not enforced.
+    Digests and token-level detail are left out."""
     effective = result.get("effective")
+    if effective is None:
+        return None
+    effective = {k: v for k, v in effective.items() if k != "enforced"}
+    enforced = (result.get("effective") or {}).get("enforced") or {}
     capacity = result.get("capacity")
-    if effective is None or not isinstance(capacity, dict):
+    if not isinstance(capacity, dict):
         return effective
+    admission, basis = _ADMISSION_BASIS.get(
+        capacity.get("method"), ("unverified", "unknown")
+    )
+    window = capacity.get("window_tokens")
     return {
         **effective,
-        "capacity": {k: capacity[k] for k in _CAPACITY_FIELDS if k in capacity},
+        "capacity": {
+            "admission": admission,
+            "method": capacity.get("method"),
+            "evidence": {
+                "policy": budget_trace.get("policy"),
+                "requested_bytes": budget_trace.get("requested_evidence_bytes"),
+                "budget_bytes": budget_trace.get("effective_evidence_bytes"),
+                "delivered_bytes": budget_trace.get("delivered_evidence_bytes"),
+                "delivered_passages": delivered_passages,
+            },
+            "window": {
+                "tokens": window if basis != "unknown" else None,
+                "basis": basis,
+                "enforced": "num_ctx" in enforced,
+            },
+            "output": {
+                "reserve_tokens_configured": reserve_configured,
+                "limit_enforced": enforced.get("max_tokens"),
+            },
+            "skipped_candidates": list(capacity.get("skipped_candidates") or []),
+        },
     }
 
 
@@ -1739,7 +1777,10 @@ async def run_rag(
         model_used=result.get("model"),
         model_alias=result.get("model_alias"),
         fallback_from=result.get("fallback_from"),
-        effective=_effective_with_capacity(result),
+        effective=_effective_with_capacity(
+            result, budget_trace, len(chunks_in_final_context),
+            settings.OUTPUT_RESERVE_TOKENS,
+        ),
         trace_id=trace_id,
         reranked=rerank_active,
     )

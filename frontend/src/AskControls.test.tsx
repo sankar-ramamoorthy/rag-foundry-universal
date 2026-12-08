@@ -5,6 +5,7 @@ import { App } from "./App";
 import {
   GEN_A,
   REPO_A,
+  askProfiled,
   askWithEffective,
   fail,
   makeApi,
@@ -118,6 +119,9 @@ describe("Ask model and settings controls", () => {
     await user.click(screen.getByText("Advanced settings"));
     expect(screen.queryByLabelText(/context window/i)).toBeNull();
     expect(screen.getByText(/context window is set by evidence capacity/i)).toBeInTheDocument();
+    // An intended reserve is not an enforced cap.
+    expect(screen.queryByText(/answer length is capped/i)).toBeNull();
+    expect(screen.getByText(/no output limit is sent/i)).toBeInTheDocument();
     const maxTokens = screen.getByLabelText("Max output tokens") as HTMLInputElement;
     expect(maxTokens.max).toBe(String(productModels.ask_capacity.max_tokens_limit));
   });
@@ -176,7 +180,7 @@ describe("Ask model and settings controls", () => {
     expect(screen.queryByLabelText(/capture this request/i)).toBeNull();
   });
 
-  it("shows what actually ran, with the capacity explanation", async () => {
+  it("separates configured, measured and enforced values when nothing was verified", async () => {
     const api = makeApi({ ask: async () => ok(askWithEffective) });
     const user = await openRepo(api);
     await ask(user);
@@ -185,8 +189,54 @@ describe("Ask model and settings controls", () => {
     expect(article).toHaveTextContent("ollama/qwen3:4b");
     expect(article).toHaveTextContent(/not hosted/i);
     expect(article).toHaveTextContent("temperature");
-    expect(article).toHaveTextContent(/window 4096/i);
-    expect(article).toHaveTextContent(/2 passages/i);
+    // measured
+    expect(article).toHaveTextContent(/7 passages delivered/i);
+    expect(article).toHaveTextContent(/3900 of a 4096-byte/i);
+    // not verified, not enforced: never a number or a zero in their place
+    expect(article).toHaveTextContent(/window was not verified/i);
+    expect(article).toHaveTextContent(/no output limit was sent/i);
+    expect(article).toHaveTextContent(/2048 tokens.*configured.*not enforced/i);
+    expect(article).not.toHaveTextContent(/unknown tokens/i);
+    expect(article).not.toHaveTextContent(/0 passages/i);
+  });
+
+  it("reports a verified window and an enforced output limit as enforced", async () => {
+    const api = makeApi({ ask: async () => ok(askProfiled) });
+    const user = await openRepo(api);
+    await ask(user);
+    const article = await screen.findByRole("article");
+    await user.click(within(article).getByText("Execution details"));
+    expect(article).toHaveTextContent(/window 8192 tokens.*verified.*profile.*sent to the provider/i);
+    expect(article).toHaveTextContent(/output limit 2048 tokens.*sent to the provider/i);
+    expect(article).toHaveTextContent(/5 passages delivered/i);
+  });
+
+  it("calls a preset a preset and shows an endpoint only when there is one", async () => {
+    const preset = makeApi({ ask: async () => ok(askWithEffective) });
+    let user = await openRepo(preset);
+    await ask(user);
+    let article = await screen.findByRole("article");
+    await user.click(within(article).getByText("Execution details"));
+    expect(article).toHaveTextContent(/preset default/i);
+    expect(article).not.toHaveTextContent(/endpoint default/i);
+    expect(article).not.toHaveTextContent(/endpoint /i);
+  });
+
+  it("names the endpoint when the request addressed one", async () => {
+    const effective = {
+      ...askWithEffective.effective!,
+      alias: null,
+      endpoint: "near",
+    };
+    const api = makeApi({
+      ask: async () => ok({ ...askWithEffective, effective }),
+    });
+    const user = await openRepo(api);
+    await ask(user);
+    const article = await screen.findByRole("article");
+    await user.click(within(article).getByText("Execution details"));
+    expect(article).toHaveTextContent(/endpoint near/i);
+    expect(article).not.toHaveTextContent(/preset/i);
   });
 
   it("states a fallback plainly", async () => {

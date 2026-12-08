@@ -210,12 +210,14 @@ def test_effective_record_without_settings(monkeypatch, provider):
     assert effective == {
         "model": "ollama/qwen3:4b",
         "requested_model": "ollama/qwen3:4b",
-        "endpoint": "main",
+        "alias": "main",
+        "endpoint": None,
         "kind": "ollama",
         "hosted": False,
         "route": "litellm",
         "settings": {},
         "provider_params": {},
+        "enforced": {},
         "fallback_used": False,
         "attempted_models": ["ollama/qwen3:4b"],
     }
@@ -228,6 +230,8 @@ def test_effective_record_reports_what_was_applied(monkeypatch, provider):
     ).json()["effective"]
     assert effective["kind"] == "openai_compatible"
     assert effective["hosted"] is True
+    # Issue #502: `<endpoint>/<model>` names an endpoint; a preset does not.
+    assert (effective["alias"], effective["endpoint"]) == (None, "compat")
     assert effective["settings"] == {"temperature": 0.4, "reasoning": "high"}
     assert effective["provider_params"] == {
         "temperature": 0.4,
@@ -476,3 +480,74 @@ def test_capacity_owned_settings_are_rejected_with_no_provider_call(
     assert response.status_code == 422
     assert response.json()["field"] == field
     assert requests == []
+
+
+
+# ---------------------------------------- issue #502: enforced vs configured values
+
+
+def _capacity_call(model, settings=None):
+    return client.post(
+        f"/generate?model={model}",
+        json={
+            "query": "q",
+            "context": "c",
+            **({"settings": settings} if settings is not None else {}),
+        },
+        headers={"X-RAG-Capacity": "compatibility", "X-RAG-Output-Reserve": "2048"},
+    )
+
+
+def test_unprofiled_primary_enforces_no_window_and_no_output_limit(
+    monkeypatch, provider
+):
+    """The reserve header is an intent: with no capacity profile nothing is
+    sent, and the record says so."""
+    _registry(monkeypatch, CONFIG)
+    body = _capacity_call("main").json()
+    assert body["capacity"]["method"] == "unknown_legacy_primary"
+    assert body["effective"]["enforced"] == {}
+    sent = provider["calls"][-1]
+    assert "num_ctx" not in sent and "max_tokens" not in sent
+
+
+def test_a_user_output_limit_is_reported_as_enforced(monkeypatch, provider):
+    _registry(monkeypatch, CONFIG)
+    body = _capacity_call("main", {"max_tokens": 100}).json()
+    assert body["effective"]["enforced"] == {"max_tokens": 100}
+    assert provider["calls"][-1]["max_tokens"] == 100
+
+
+def test_native_evidence_path_reports_the_window_and_reserve_it_sent(monkeypatch):
+    requests: list = []
+    response = _evidence_call(monkeypatch, requests, None)
+    assert response.json()["effective"]["enforced"] == {
+        "num_ctx": 8192,
+        "max_tokens": 128,
+    }
+    assert requests[-1]["options"] == {"num_ctx": 8192, "num_predict": 128}
+
+
+def test_native_evidence_path_reports_a_user_limit_over_the_reserve(monkeypatch):
+    requests: list = []
+    response = _evidence_call(monkeypatch, requests, {"max_tokens": 64})
+    assert response.json()["effective"]["enforced"]["max_tokens"] == 64
+
+
+def test_profile_admission_options_are_reported_as_enforced():
+    from src.core.llm_client import _enforced_values
+    from src.core.model_registry import ResolvedModel
+
+    candidate = ResolvedModel(
+        alias=None, model="ollama/m", api_base="http://h", timeout=1
+    )
+    options = {"num_ctx": 4096, "max_tokens": 2048}
+    assert _enforced_values(options, None, candidate) == options
+    from src.core.generation_settings import GenerationSettings
+
+    explicit = GenerationSettings(max_tokens=10)
+    assert _enforced_values(options, explicit, candidate) == {
+        "num_ctx": 4096,
+        "max_tokens": 10,
+    }
+    assert _enforced_values({}, GenerationSettings(temperature=0.2), candidate) == {}

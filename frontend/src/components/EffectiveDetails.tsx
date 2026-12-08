@@ -24,13 +24,14 @@ export function EffectiveDetails({ effective }: { effective: Effective }) {
           {effective.requested_model !== effective.model
             ? ` (requested ${effective.requested_model})`
             : ""}
+          {effective.alias ? `, preset ${effective.alias}` : ""}
           {effective.endpoint ? `, endpoint ${effective.endpoint}` : ""} (
           {effective.kind}, route {effective.route})
         </li>
         <li>
           {effective.hosted
             ? "Hosted provider: the question and retrieved passages left this machine."
-            : "Not hosted: the call stayed on a local endpoint."}
+            : "Not hosted: the call stayed on a local machine."}
         </li>
         <li>{applied ? `Settings applied: ${applied}` : "No settings were changed."}</li>
         {sent ? <li>Sent to the provider: {sent}</li> : null}
@@ -40,18 +41,7 @@ export function EffectiveDetails({ effective }: { effective: Effective }) {
             {effective.attempted_models.join(", ")}.
           </li>
         ) : null}
-        {capacity ? (
-          <li>
-            Evidence capacity: context window {capacity.window_tokens ?? "unknown"}{" "}
-            tokens, {capacity.output_reserve_tokens ?? "unknown"} reserved for
-            the answer; {plural(capacity.delivered_passage_count ?? 0, "passage")}{" "}
-            delivered
-            {capacity.evidence_allowance_bytes != null
-              ? ` within an allowance of ${capacity.evidence_allowance_bytes} bytes`
-              : ""}
-            .
-          </li>
-        ) : null}
+        {capacity ? <CapacityLines capacity={capacity} /> : null}
         {(capacity?.skipped_candidates ?? []).map((skipped) => (
           <li key={skipped.model}>
             Skipped: {skipped.model}: {skipped.reason}
@@ -65,5 +55,46 @@ export function EffectiveDetails({ effective }: { effective: Effective }) {
         {effective.capture_note ? <li>{effective.capture_note}</li> : null}
       </ul>
     </details>
+  );
+}
+
+/** Configured, measured and enforced values, kept apart: a value that was not
+ * verified or not sent is said so, never shown as a number or a zero. */
+function CapacityLines({
+  capacity,
+}: {
+  capacity: NonNullable<Effective["capacity"]>;
+}) {
+  const { evidence, window, output } = capacity;
+  return (
+    <>
+      <li>
+        Evidence: {plural(evidence.delivered_passages, "passage")} delivered
+        {evidence.delivered_bytes != null && evidence.budget_bytes != null
+          ? ` (${evidence.delivered_bytes} of a ${evidence.budget_bytes}-byte budget` +
+            (evidence.requested_bytes != null
+              ? `; ${evidence.requested_bytes} requested)`
+              : ")")
+          : ""}
+        .
+      </li>
+      <li>
+        {window.tokens != null
+          ? `Context window ${window.tokens} tokens, verified from ${window.basis}; ` +
+            (window.enforced
+              ? "sent to the provider."
+              : "not sent to the provider.")
+          : "Capacity admission is not verified for this model, so the context " +
+            "window was not verified and none was sent; the provider used its own default."}
+      </li>
+      <li>
+        {output.limit_enforced != null
+          ? `Output limit ${output.limit_enforced} tokens, sent to the provider.`
+          : "No output limit was sent."}
+        {output.limit_enforced == null
+          ? ` A reserve of ${output.reserve_tokens_configured} tokens is configured but not enforced for this model.`
+          : ""}
+      </li>
+    </>
   );
 }

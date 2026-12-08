@@ -1,0 +1,87 @@
+{
+  "body": {
+    "answer": "It does X.",
+    "citations": [
+      {
+        "canonical_id": "pkg/mod.py",
+        "chunk_id": "c-1",
+        "document_id": "doc-0",
+        "end_line": 2,
+        "generation_id": "00000000-0000-4000-8000-000000000002",
+        "path": "pkg/mod.py",
+        "range_reason": null,
+        "repo_id": "00000000-0000-4000-8000-000000000001",
+        "start_line": 1,
+        "text_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    ],
+    "effective": {
+      "alias": "default",
+      "attempted_models": [
+        "ollama/qwen3:4b"
+      ],
+      "capacity": {
+        "admission": "profile",
+        "evidence": {
+          "budget_bytes": 4096,
+          "delivered_bytes": 3900,
+          "delivered_passages": 5,
+          "policy": "compatibility_v1",
+          "requested_bytes": 4096
+        },
+        "method": "ollama_utf8_upper_bound",
+        "output": {
+          "limit_enforced": 2048,
+          "reserve_tokens_configured": 2048
+        },
+        "skipped_candidates": [
+          {
+            "model": "ollama/other",
+            "reason": "candidate has no verified capacity profile"
+          }
+        ],
+        "window": {
+          "basis": "profile",
+          "enforced": true,
+          "tokens": 8192
+        }
+      },
+      "capture_ids": [],
+      "endpoint": null,
+      "fallback_used": false,
+      "hosted": false,
+      "kind": "ollama",
+      "model": "ollama/qwen3:4b",
+      "provider_params": {},
+      "requested_model": "ollama/qwen3:4b",
+      "route": "litellm",
+      "settings": {}
+    },
+    "envelope": {
+      "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "coverage": "partial",
+      "generation_id": "00000000-0000-4000-8000-000000000002",
+      "limitations": [
+        "ranked, bounded retrieval: evidence is a subset of the repository"
+      ],
+      "repo_id": "00000000-0000-4000-8000-000000000001",
+      "schema_version": "1"
+    },
+    "generation_id": "00000000-0000-4000-8000-000000000002",
+    "mode": "ask",
+    "model_used": "m1",
+    "question": "What does it do?",
+    "repo_id": "00000000-0000-4000-8000-000000000001",
+    "run_id": "00000000-0000-4000-8000-0000000000aa",
+    "sources": [
+      "pkg/mod.py"
+    ],
+    "trace_id": "t1"
+  },
+  "description": "Evidence admission against an operator capacity profile: the verified window and the output limit were sent to the provider.",
+  "request": {
+    "method": "POST",
+    "path": "/v1/product/repos/{repo_id}/ask"
+  },
+  "status": 200
+}
