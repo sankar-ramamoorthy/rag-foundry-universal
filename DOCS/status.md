@@ -1321,6 +1321,12 @@ Other services still log some content at `DEBUG`; see #505 for the follow-up
 list. See
 [the operator notes](/DOCS/deployment/llm-provider-request-capture.md).
 
+## Raw artifacts and Git (#514)
+
+Raw captures, replay and investigation records and logs must not be committed;
+`.gitignore` covers the usual locations. Automated enforcement is
+[proposed](/DOCS/proposals/raw-artifact-commit-enforcement.md), not built.
+
 ## Production release
 
 - Current pinned deployment SHA and the audited-release history live
