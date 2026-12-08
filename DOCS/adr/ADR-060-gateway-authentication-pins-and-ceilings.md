@@ -10,7 +10,8 @@ related:
 
 # Gateway authentication, approved connections, signed pins and runtime settings
 
-Proposed. Nothing here is implemented (#516).
+Proposed. The owner accepted the architecture in principle on 2026-12-08; it is
+final after the interface agreement. Nothing here is implemented (#516).
 
 ## Context
 
@@ -46,8 +47,10 @@ per-call enforcement and must not keep either.
 
 - The gateway keeps an installation-wide list of approvals. Each names an
   existing registry alias, registry endpoint or provider prefix, with the
-  provider it had when approved. It holds no address, credential or model list,
-  so it is a filter over the registry, not a second one.
+  provider and a keyed fingerprint of the address it had when approved. It
+  holds no readable address, credential or model list, so it is a filter over
+  the registry, not a second one.
+- A name given a new provider or address is not approved until approved again.
 - Access is denied by default. The one exception is written into the policy at
   first start: the standard local Ollama server, recognised by provider and
   resolved address (loopback or `host.docker.internal`, port 11434), without
@@ -78,6 +81,14 @@ per-call enforcement and must not keep either.
 - Revocation replaces the signing key (all pins) or withdraws an approval (one
   connection).
 
+### One interface, provider translation behind it
+
+- Ollama has a Foundry-owned native adapter. The other five routes use the
+  model library through the gateway's transport.
+- The library is a dependency of a route, not the provider architecture: a
+  route can move off it without changing the interface or adding a registry.
+- Ask's provider implementation is not modified.
+
 ### One owned transport per call, and no other traffic
 
 - Each call gets its own HTTP client with a transport that sends one request and
@@ -89,8 +100,10 @@ per-call enforcement and must not keep either.
   - Ollama is called directly, not through the library, which otherwise requests
     model details from a different address and can attach `OLLAMA_API_KEY`.
   - Message content is text only, because the library fetches some URLs itself.
-  - The library's price-table fetch and tokenizer downloads are turned off at
-    service start.
+- No process-wide library setting is changed, because that would change Ask
+  (#523).
+- A call's timeout is a deadline for the whole attempt. A call may lower it and
+  the output bound below the pinned maximums, never raise them.
 - Tests refuse every connection outside their mocks.
 
 ### Runtime settings
@@ -108,7 +121,12 @@ per-call enforcement and must not keep either.
 - No per-run storage or database. Any worker on the same volume can check a pin.
 - A default installation can investigate with local Ollama without an admin
   step. Anything else needs one approval, including a remote Ollama.
-- The cloud-model exclusion goes by name; a renamed cloud model is not detected.
+- Automatic approval trusts the operator's local Ollama. The cloud-model
+  exclusion goes by name, so a renamed cloud model, or other forwarding by
+  Ollama, is not detected.
+- An approved remote server reached by IP address needs approval again when the
+  address changes. A stable host name avoids this.
+- Ask may still make the library's Ollama side request (unverified, #522).
 - The caller token allows any model on an approved endpoint or provider prefix.
   There is no per-model allow list.
 - Pins can be replayed until they expire; per-call bounds are the only limit the

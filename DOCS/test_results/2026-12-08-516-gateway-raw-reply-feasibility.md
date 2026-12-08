@@ -77,7 +77,17 @@ An earlier version of this record said the Ollama lookup carries no key. That
 was measured with the key variable removed and was wrong.
 
 The lookup comes from the library's general completion path, so it is expected
-for Ask's Ollama calls too; Ask was not measured.
+for Ask's Ollama calls too; Ask was not measured (#522).
+
+### Tokenizer loading while serving
+
+A one-off probe on Windows, not one of the 110 cases and not in CI. No download
+switch was set, the tokenizer loader was replaced by a recorder, and the model
+names contained `llama-3`, `llama-2` or `command-r`. Counting tokens directly
+asked for a download (the control). Completions on the five library routes asked
+for none. Replies carried no usage, except on `anthropic`, where the library
+raises without it, so the probe supplied it. Spec 022 acceptance 13 makes this
+a test at implementation.
 
 ### Continuation data
 

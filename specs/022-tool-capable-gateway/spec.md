@@ -4,7 +4,9 @@
 
 **Created**: 2026-12-08
 
-**Status**: Draft. Not authorized for implementation.
+**Status**: Draft. Architecture accepted in principle (2026-12-08). The
+interface awaits confirmation by the runtime side. Not authorized for
+implementation.
 
 **Tracking Issue**: #516
 
@@ -25,8 +27,15 @@ tools or keep run state (#207 is unchanged).
   per-investigation accounting.
 - **The gateway owns per-call enforcement** and gives the caller what it needs
   to enforce its budgets: bounds and price before a call, usage after it.
+- The gateway never estimates usage. Estimating, and the conservative budget
+  charge for a call whose usage is unknown, are the runtime's.
 - The gateway keeps no investigation state, no running totals and no agent loop.
-- `/generate`, summarization and Ask keep their behaviour.
+- `/generate`, summarization and Ask keep their behaviour. Ask's provider
+  implementation is not modified.
+- Provider translation sits behind the one gateway interface: a Foundry-owned
+  native adapter for Ollama, and the model library through the gateway's
+  transport for the other routes. Both use the existing resolver, credential
+  handling and settings validation.
 - No second provider registry and no capability database: connections, aliases
   and credentials come from the existing resolver and `models.yaml`.
 - No per-model registration or qualification.
@@ -42,10 +51,11 @@ tools or keep run state (#207 is unchanged).
 | `PUT /v1/gateway/admin/settings` | Change approvals, ceilings and prices (admin) |
 | `POST /v1/gateway/admin/revoke` | Revoke every outstanding pin (admin) |
 
-Request and reply follow the OpenAI chat-completions shape, with the pin in a
-header and a `foundry` object in replies and errors. No streaming. The
-[proposed names](#proposed-names-and-errors-not-yet-agreed) below are not final
-until the interface agreement.
+This is an OpenAI-shaped Foundry contract, not an OpenAI-compatible service: it
+adds a mandatory pin and a `foundry` object in replies and errors, so an
+unmodified OpenAI client will not work. No streaming. The runtime requests a
+pin when it admits an investigation and sends it with every inference call.
+See [names and errors](#names-and-errors).
 
 ## Requirements
 
@@ -59,6 +69,8 @@ until the interface agreement.
   supplied, the service creates one in a directory that holds nothing else. The
   packaged runtime mounts that directory read-only, reads the token from it and
   reads it again after a 401. The signing key and admin secret are not there.
+  Re-reading does not resend the refused call: no authentication or pin error
+  causes an automatic inference retry.
 
 ### Approved connections
 
@@ -74,9 +86,13 @@ until the interface agreement.
   needs no admin step, shows in the settings and can be withdrawn, and a
   withdrawal survives restarts. It does not cover Ollama cloud models (a tag of
   `cloud` or ending `-cloud`). Hosted providers and every other address,
-  including a remote Ollama, need explicit approval. An approval records the
-  provider, so an alias repointed to another provider needs approval again for
-  new pins.
+  including a remote Ollama, need explicit approval. This approval trusts the
+  operator's own Ollama installation: the exclusion goes by name and does not
+  guarantee that Ollama never forwards a request elsewhere.
+- **FR-045**: An approval is bound to the provider and the address the
+  connection had when approved. If the registry or environment changes either,
+  the connection is not approved until approved again, even under the same
+  name.
 - **FR-027**: Approval is checked when a pin is issued and on every call.
   Withdrawing it is a security revocation and stops existing pins.
 
@@ -121,6 +137,11 @@ until the interface agreement.
   retry, redirect or fallback model, with capture off or on. The gateway
   enforces this in an HTTP transport it owns; library retry settings alone do
   not (see the feasibility results).
+- **FR-044**: A pin holds the maximum output tokens and call timeout. Each call
+  may lower either, with `max_tokens` and `timeout_seconds`; omitted means the
+  pinned maximum. A higher value is a 422 with nothing sent, never silently
+  reduced. The timeout is a deadline for the whole provider attempt, not for
+  each read, so the runtime can pass the time it has left.
 - **FR-009**: Every reply and error states `provider_attempt`:
 
   | Value | Meaning |
@@ -129,7 +150,13 @@ until the interface agreement.
   | `response_received` | A provider status came back. This says nothing about billing |
   | `possibly_sent` | Anything else, including a timeout or a dropped connection |
 
-  A caller that gets no gateway reply treats the call as `possibly_sent`.
+  A caller that gets no gateway reply treats the call as `possibly_sent`. The
+  runtime charges no inference tokens or money for `not_sent`, and keeps its
+  conservative reservation whenever a call may have been sent and usage is
+  unknown.
+- **FR-046**: A reply the model library cannot parse is still
+  `response_received`, never unreachable or not sent. It is a `provider_error`,
+  carrying whatever usage the raw reply states.
 - **FR-010**: If the caller disconnects, the gateway closes the provider
   connection. The provider may still finish and bill.
 
@@ -142,16 +169,18 @@ until the interface agreement.
   URLs supplied as content parts, are a 422 before the model library sees them.
 - **FR-042**: For Ollama the gateway builds and sends the native chat request
   itself through its own transport, without the model library.
-- **FR-043**: The model service starts with the library's price-table fetch and
-  tokenizer downloads turned off. This applies to the whole process, Ask
-  included.
+- **FR-043**: The feature changes no process-wide library setting, so Ask is
+  unaffected. FR-040 has to hold without one. The library's price-table fetch
+  at process start is not part of serving a request; stopping that and other
+  unexpected downloads is #523.
 
 ### Tools, JSON and model controls
 
 - **FR-011**: Tool definitions, tool choice, tool calls and tool results pass
   through natively. Arguments are not repaired. Where Ollama sends arguments as
   an object they are returned as JSON text, and where a provider gives a call no
-  identifier the gateway assigns one. Foundry never executes a tool.
+  identifier the gateway assigns one. The caller treats identifiers as opaque.
+  Foundry never executes a tool.
 - **FR-012**: Tool calls are never emulated in the prompt. Ollama uses its chat
   API, never its generate API.
 - **FR-013**: JSON object response mode is supported where the connection kind
@@ -178,10 +207,23 @@ until the interface agreement.
   `estimated` is reserved: the V1 gateway does not estimate.
 - **FR-016**: A truncated reply is reported as truncated even when it contains
   tool calls. A missing finish reason is `unknown`.
-- **FR-033**: `input_tokens` counts all billed input, including cache reads and
-  writes, and `output_tokens` all billed output, including reasoning. Where a
-  provider reports these separately the gateway adds them and also reports the
-  parts. If the total cannot be established, usage is `unknown`.
+- **FR-033**: `input_tokens` is all billed input and `output_tokens` all billed
+  output. Each route has a fixed rule for which reported fields are totals and
+  which are parts of a total, and a part is never added to a total that already
+  includes it. The cache and reasoning counts are a breakdown, which the caller
+  does not add to the totals. If a total cannot be established, usage is
+  `unknown`.
+
+  | Route | Input | Output |
+  | --- | --- | --- |
+  | `openai`, `nvidia_nim`, `groq`, `openrouter` | `prompt_tokens`, which includes cached tokens | `completion_tokens`, which includes reasoning tokens |
+  | `anthropic` | `input_tokens` plus cache creation and cache read, reported apart | `output_tokens`, which includes thinking |
+  | Ollama | `prompt_eval_count` | `eval_count` |
+
+  On the first four routes a `total_tokens` that differs from input plus output
+  makes usage `unknown`. These rules follow provider documentation and are not
+  verified live. Whether Ollama counts a reused prompt prefix is not
+  established.
 - **FR-017**: The reply names the model and connection that served it
   (constitution IV).
 
@@ -247,7 +289,8 @@ All against a mock provider; no live inference.
    token is refused on the admin routes.
 2. The standard local Ollama can be pinned on a new installation; a hosted
    connection, a remote Ollama and an Ollama cloud model cannot. Withdrawing
-   approval stops an existing pin with no provider request.
+   approval stops an existing pin with no provider request. An approved name
+   given a new address cannot be pinned until approved again.
 3. Changing a connection's address or any non-credential header refuses its
    pins with no provider request. Rotating its credential does not. Repointing
    an alias to another model leaves a pin on the old model.
@@ -257,17 +300,23 @@ All against a mock provider; no live inference.
    and `provider_attempt` is correct.
 6. A two-turn tool exchange with continuation data round-trips on an
    OpenAI-compatible, an Anthropic and an Ollama mock.
-7. Replies without usage or finish reason are reported `unknown`; a truncated
-   tool call is reported truncated; cached and reasoning tokens are counted.
+7. Replies without usage or finish reason are reported `unknown`, or as
+   FR-046 where the library cannot parse them; a truncated tool call is
+   reported truncated. For every route, a reply with cache and reasoning counts
+   gives the expected totals with nothing counted twice; a disagreeing
+   `total_tokens` gives `unknown`.
 8. Each unsupported control is a 422 with no provider request.
 9. Lowering a ceiling affects new pins and not existing ones.
 10. Each refusal in FR-036 sends nothing. A later price change does not alter
     an issued pin.
 11. Synthetic credentials and content markers appear in no log or error reply.
 12. FR-024.
-13. A call reaches the mock once and nothing else, on every supported route; a
-    non-text content part is refused. Tests refuse every connection outside
-    their mocks.
+13. A call reaches the mock once and nothing else, and loads no tokenizer, on
+    every supported route; a non-text content part is refused. Tests refuse
+    every connection outside their mocks.
+14. A lower `max_tokens` and `timeout_seconds` take effect; higher ones are
+    refused with nothing sent. A provider that replies slowly in pieces is cut
+    off at the deadline.
 
 ## Provider support
 
@@ -281,28 +330,35 @@ provider is refused until it has the same tests.
 | Live compatibility | A real provider accepts the requests and replies as expected | Not verified |
 | Investigation quality | A given model uses the tools well | Not assessed and not claimed |
 
-## Proposed names and errors, not yet agreed
+## Names and errors
+
+Accepted by the owner: the bearer token, the `X-Foundry-Pin` header, pin errors
+as machine-readable 409s, and usage labelled `provider` or `unknown`. The other
+field names await confirmation by the runtime side.
 
 - Caller token: `Authorization: Bearer`. Pin: request header `X-Foundry-Pin`.
-- Pin request: `model`, `run_seconds`, `max_output_tokens`, `settings`
-  (`temperature`, `top_p`, `seed`, `reasoning`, `context_window`) and
-  `price_currency` when money will be enforced.
+- Pin request: `model`, `run_seconds`, `settings` (`temperature`, `top_p`,
+  `seed`, `reasoning`, `context_window`), `price_currency` when money will be
+  enforced, and optionally `max_output_tokens` and `timeout_seconds` to set the
+  pin's maximums below the gateway's ceilings.
 - Pin reply: `pin`, `pin_id`, `expires_at`, `connection`, `model`,
   `context_window`, `max_output_tokens`, `max_request_bytes`,
   `timeout_seconds` and `price` (`currency`, `input_per_million`,
   `output_per_million`, `valid_until`; amounts as decimal strings).
 - `context_window` is what the gateway will apply, for Ollama only. Otherwise it
-  is null: the gateway does not know a hosted model's context size, so planning
-  against it is the runtime's job.
+  is null: the gateway does not know a hosted model's context size. The
+  runtime's planning budget is its own setting, independent of this one.
 - Completion request: `messages`, `tools`, `tool_choice`, `response_format`,
-  `max_tokens`. A `model` field, if sent, must equal the pinned model.
+  and optionally `max_tokens` and `timeout_seconds` (FR-044). A `model` field,
+  if sent, must equal the pinned model.
 - Reply: `choices` as usual, with a null `finish_reason` when unknown, and no
   top-level `usage`. `foundry` holds `provider_attempt`,
   `provider_finish_reason`, `usage` (`source`, `input_tokens`,
   `output_tokens`, `cache_read_tokens`, `cache_write_tokens`,
   `reasoning_tokens`; each count may be null), `connection`, `model` and
   `continuation`.
-- Error: `error.code`, `error.message` and `foundry.provider_attempt`.
+- Error: `error.code`, `error.message`, `foundry.provider_attempt`, and
+  `foundry.usage` when a provider reply stated it.
 
 | Status | Codes |
 | --- | --- |
@@ -317,7 +373,7 @@ provider is refused until it has the same tests.
 
 ## Before implementation
 
-- The interface agreement is final.
+- The interface agreement is final, with the runtime side's confirmation.
 - This specification and
   [ADR-060](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md) are
   accepted.
