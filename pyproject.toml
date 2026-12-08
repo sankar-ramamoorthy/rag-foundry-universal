@@ -22,7 +22,7 @@ dependencies = [
     "pytesseract>=0.3.13",
     "pymupdf>=1.22.5",
     "gradio>=6.2.0",
-    "litellm>=1.93.0",
+    "litellm==1.112.2",
     "pyyaml>=6.0.3",
     "tree_sitter>=0.20.0",
     # WP-L5 (issue #134): tree-sitter==0.26.0 causes native access

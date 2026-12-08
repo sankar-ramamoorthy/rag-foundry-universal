@@ -70,9 +70,12 @@ jobs:
         working-directory: vector_store_service
         run: ../.venv/bin/python -m pytest -m unit -q
 
+      # #507: run against the lockfile the image is built from, not the root one
       - name: llm_service tests
         working-directory: llm_service
-        run: ../.venv/bin/python -m pytest tests/ -q
+        run: |
+          uv sync --locked
+          uv run --locked pytest tests/ -q
 
       - name: rag_orchestrator tests
         working-directory: rag_orchestrator
