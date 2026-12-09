@@ -1,5 +1,9 @@
 # Slice 1: gateway control plane, no provider calls
 
+**Status: delivered.** Accepted by the owner at commit 05341a3 after two source
+reviews, and merged with PR #517. Evidence:
+[the verification record](/DOCS/test_results/2026-12-08-516-slice-1-verification.md).
+
 Part of #516, spec 022. **Authorized by the owner (2026-12-08), for this slice
 only.** Slice 2 and later need their own authorization. Plan and tasks:
 [plan.md](plan.md), [tasks.md](tasks.md).

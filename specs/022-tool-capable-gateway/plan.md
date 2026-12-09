@@ -2,13 +2,13 @@
 
 Implements [spec.md](spec.md) under #516, one slice at a time. Each slice is
 test-first, mergeable on its own and needs the owner's authorization before it
-starts. **Slice 1 is authorized; the others are not.**
+starts. **Slice 1 is delivered (PR #517); the others are not authorized.**
 
 ## Slices
 
 | Slice | Content | Status |
 | --- | --- | --- |
-| 1 | Control plane: credentials, approvals, ceilings, signed pins, limits, admin routes, errors ([slice-1-control-plane.md](slice-1-control-plane.md)) | Authorized |
+| 1 | Control plane: credentials, approvals, ceilings, signed pins, limits, admin routes, errors ([slice-1-control-plane.md](slice-1-control-plane.md)) | Delivered, merged with PR #517 |
 | 2 | Completion route, owned transport, OpenAI-compatible route, usage and finish reason | Not authorized |
 | 3 | `nvidia_nim`, `groq`, `openrouter`, `anthropic` routes | Not authorized |
 | 4 | Native Ollama adapter | Not authorized |

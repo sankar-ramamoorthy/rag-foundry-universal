@@ -44,6 +44,6 @@ refer to [spec.md](spec.md).
       baseline; sanitized evidence recorded.
 - [x] T021 Full `llm_service` suite and ruff pass; results recorded in
       `DOCS/test_results/`.
-- [ ] T022 Draft PR #517 updated; report to the owner.
+- [x] T022 Draft PR #517 updated; report to the owner.
 
 Not in this slice: the completion route, transport, adapters, prices, capture.

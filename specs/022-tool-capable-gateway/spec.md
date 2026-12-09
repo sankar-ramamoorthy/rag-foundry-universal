@@ -5,8 +5,9 @@
 **Created**: 2026-12-08
 
 **Status**: Accepted at revision 550a2da (owner, 2026-12-08); interface
-agreed with the runtime side. **Slice 1 only is authorized**
-([plan](plan.md), [tasks](tasks.md)). Later slices are not.
+agreed with the runtime side. **Slice 1 (the control plane) is delivered**
+and merged with PR #517. Later slices are not authorized
+([plan](plan.md), [tasks](tasks.md)).
 
 **Tracking Issue**: #516
 

@@ -13,6 +13,9 @@ related:
 
 # Gateway slice 1: verification
 
+**Outcome:** accepted by the owner at commit 05341a3, with all five CI checks
+passing on it, and merged with PR #517.
+
 Part of #516, Phase 6 workstream A. Synthetic credentials and temporary state
 directories only. No live inference, no provider traffic, no deployment.
 
