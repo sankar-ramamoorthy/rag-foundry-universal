@@ -60,28 +60,28 @@ failing test first. Authorized 2026-12-09, for this slice only.
 
 - [x] S2-0 Slice document, tasks, plan and spec status updated before any code;
       branch `feat/516-gateway-slice-2-openai-transport`; draft PR.
-- [ ] S2-1 Mock provider (loopback, scripted replies, request recorder) and the
+- [x] S2-1 Mock provider (loopback, scripted replies, request recorder) and the
       guard extension that allows only the mock's address and port.
 
 ## Tests first, then code
 
-- [ ] S2-2 Errors: `provider_attempt`, `provider_status` and `usage` on the
+- [x] S2-2 Errors: `provider_attempt`, `provider_status` and `usage` on the
       envelope; the 413 states its limit (criteria 2, FR-051).
-- [ ] S2-3 Connection snapshot carries its account selectors; the fingerprint is
+- [x] S2-3 Connection snapshot carries its account selectors; the fingerprint is
       computed from the snapshot alone (criteria 6, 8).
-- [ ] S2-4 Request validation: bounded reading, text only, tools, tool choice,
+- [x] S2-4 Request validation: bounded reading, text only, tools, tool choice,
       response format, per-call bounds, continuation, refusals (criteria 2, 3, 4).
-- [ ] S2-5 OpenAI-compatible outbound request: pinned model, routing inputs equal
+- [x] S2-5 OpenAI-compatible outbound request: pinned model, routing inputs equal
       to the fingerprint, settings applied or refused, credentials by precedence
       (criteria 5, 6, 7).
-- [ ] S2-6 Transport: one attempt, total deadline, bounded and decoded reply,
+- [x] S2-6 Transport: one attempt, total deadline, bounded and decoded reply,
       attempt states, resources released, proxy and certificate environment
       ignored (criteria 9, 10, 11, 13).
-- [ ] S2-7 Reply parsing: malformed replies, usage, finish reason, overflow
+- [x] S2-7 Reply parsing: malformed replies, usage, finish reason, overflow
       signal, continuation (criteria 12, 14, 15, 16, 17).
-- [ ] S2-8 The route: order of checks, no second resolution, the reply and error
+- [x] S2-8 The route: order of checks, no second resolution, the reply and error
       shapes, logging (criteria 1, 8, 18).
-- [ ] S2-9 Ask and `/generate` unchanged, no network except the mock, no
+- [x] S2-9 Ask and `/generate` unchanged, no network except the mock, no
       tokenizer (criteria 13, 19, 20).
 
 ## Finish

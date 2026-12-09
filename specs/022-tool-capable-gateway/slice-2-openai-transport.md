@@ -1,6 +1,6 @@
 # Slice 2: completion route and owned transport, OpenAI-compatible route
 
-**Status: in progress, under review.** Part of #516, spec 022. **Authorized by
+**Status: implemented and verified offline; awaiting owner review (draft PR #524).** Part of #516, spec 022. **Authorized by
 the owner (2026-12-09), for this slice only.** Plan and tasks: [plan.md](plan.md),
 [tasks.md](tasks.md). Baseline: main at 3dccaa6 (slice 1 merged, PR #517).
 
@@ -160,6 +160,17 @@ refer to this slice; spec acceptance numbers are in brackets.
     changes. [12]
 20. The control plane's 411 tests and the rest of the model service suite pass
     unchanged.
+
+## Outcome
+
+Implemented in `llm_service/src/gateway/` (`completions.py`, `completion_request.py`,
+`transport.py`, `openai_route.py`, `body.py`) with 382 new tests; evidence in
+[the verification record](/DOCS/test_results/2026-12-09-516-slice-2-verification.md).
+Deviations from the proposal: none in scope. Decisions taken while building, all
+recorded there: one cached verifying TLS context instead of one per call (a
+per-call context cost 260 to 590 ms of blocking work inside the deadline); no use of
+the model library on this route; the registry-header and credential rules; the
+reply size formula.
 
 ## Not decided here
 

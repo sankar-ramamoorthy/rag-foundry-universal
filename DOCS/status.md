@@ -1176,23 +1176,33 @@ deployed host picks this up at its next image rebuild. Other services still
 resolve at start (#41). See
 [the comparison with 1.93.0](/DOCS/test_results/2026-12-07-507-litellm-pin-compatibility.md).
 
-## Inference gateway, control plane (spec 022, #516)
+## Inference gateway (spec 022, #516)
 
-Slice 1 of the tool-capable inference gateway is merged (PR #517). It adds
+**Slice 1, the control plane, is merged (PR #517).** It adds
 `llm_service/src/gateway/` and four routes under `/v1/gateway`: pin issue and
 limits (caller token) and settings and revoke (admin secret). It holds the
 credentials, approved connections, ceilings, signed pins and their verification.
-It makes **no provider call**: there is no completion route, transport, adapter,
-price or capture yet, and nothing uses the routes. Ask is unchanged. Nothing is
-deployed. A native Windows run needs `LLM_GATEWAY_STATE_DIR` and
-`LLM_GATEWAY_TOKEN_DIR`, or the gateway stays unavailable.
+A native Windows run needs `LLM_GATEWAY_STATE_DIR` and `LLM_GATEWAY_TOKEN_DIR`,
+or the gateway stays unavailable.
 
-Evidence: 411 gateway tests, the existing `llm_service` suite and all five CI
-checks, after two independent source reviews. See
-[the verification record](/DOCS/test_results/2026-12-08-516-slice-1-verification.md),
-[spec 022](/specs/022-tool-capable-gateway/spec.md) and
+**Slice 2, the completion route, is implemented and awaiting owner review (draft
+PR #524, not merged).** `POST /v1/chat/completions` runs one model turn under a
+pin through an HTTP transport the gateway owns, for the `openai` route with a
+custom address only: one attempt, one deadline for the whole of it, a bounded and
+decoded reply, no redirects, retries, proxy or certificate environment, TLS
+verification on. Usage, finish reason and overflow come from the provider's raw
+reply. Verified offline against a mock provider only: nothing has run against a
+live provider, and nothing is deployed. The other routes (Anthropic, Groq, NVIDIA
+NIM, OpenRouter, native Ollama), prices, capture, cancellation and product
+integration are not built. Ask is unchanged.
+
+Evidence: 793 gateway tests, the 1,025-test `llm_service` suite, ruff, Pyright
+unchanged at 637 errors. See the
+[slice 1](/DOCS/test_results/2026-12-08-516-slice-1-verification.md) and
+[slice 2](/DOCS/test_results/2026-12-09-516-slice-2-verification.md) verification
+records, [spec 022](/specs/022-tool-capable-gateway/spec.md) and
 [ADR-060](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md).
-Slices 2 to 6 are not authorized. #516 stays open for them.
+Slices 3 to 6 are not authorized. #516 stays open for them.
 
 ## Known issues
 
