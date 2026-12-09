@@ -86,10 +86,10 @@ failing test first. Authorized 2026-12-09, for this slice only.
 
 ## Finish
 
-- [ ] S2-10 Ruff, Pyright comparison (no new diagnostics), full `llm_service`
+- [x] S2-10 Ruff, Pyright comparison (no new diagnostics), full `llm_service`
       suite, CI on the final commit; verification record in `DOCS/test_results/`;
       `DOCS/status.md` updated.
-- [ ] S2-11 Draft PR updated; report to the owner with commit references,
+- [x] S2-11 Draft PR updated; report to the owner with commit references,
       deviations and unresolved blockers.
 
 Not in this slice: other routes, prices, capture, cancellation, product

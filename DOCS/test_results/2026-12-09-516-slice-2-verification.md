@@ -32,7 +32,7 @@ provider spending, no deployment, no container recreation.
 | Ruff, `llm_service/src` and `llm_service/tests` | clean |
 | Pyright, whole project | 637 errors before and after; 561 files before, 574 after (the new files); no file's count changed |
 | Deliberate breaks of the new code | 28 tried, 28 caught (one needed a new test first, below) |
-| CI | see the pull request; recorded when the checks finish |
+| CI (Linux), all five required checks on `34e7a3c` | lint, unit-tests, integration-tests, bounded-memory and frontend-contract passed |
 
 The local `pyright` hook was skipped for the code commit only, under the owner's
 scoped exception for #516. Pyright was run first: the new and modified code adds
@@ -133,8 +133,8 @@ restored.
   cancelled (tested), but a disconnecting caller does not yet cancel the attempt.
 - **Enterprise proxy and private certificate authority support** is a future,
   explicit capability, outside this slice.
-- **Windows only.** The tests ran on Windows with the root virtual environment;
-  the packaged runtime is Linux. CI runs them on Linux.
+- **Platform.** The tests were run locally on Windows with the root virtual
+  environment; CI ran them on Linux, the packaged runtime's platform, and passed.
 
 ## Not done, by design
 
