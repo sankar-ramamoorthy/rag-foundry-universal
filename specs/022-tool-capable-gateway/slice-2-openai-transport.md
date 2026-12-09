@@ -39,7 +39,8 @@ model library is not used on this route.
 | Module | Responsibility |
 | --- | --- |
 | `completions.py` | The route: authenticate, verify the pin, read the body, validate, call, reply |
-| `requests.py` | Bounded, validated completion request: messages, tools, tool choice, response format, per-call bounds |
+| `body.py` | Bounded incremental reading of a JSON body; shared with the control-plane routes |
+| `completion_request.py` | Validated completion request: messages, tools, tool choice, response format, per-call bounds |
 | `transport.py` | The owned HTTP exchange: one attempt, total deadline, bounded and decoded body, attempt state |
 | `openai_route.py` | The OpenAI-compatible adapter: outbound request, reply parsing, usage, finish reason, overflow signal |
 

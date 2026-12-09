@@ -13,6 +13,7 @@ from src.api.v1.models import GenerateRequest
 from src.api.v1 import admin  # WP-M7: runtime model policy admin endpoints
 from src.api.v1 import summarize  # 🔥 MS7-IS2: Import summarize module
 from src import gateway  # spec 022: inference gateway (control plane)
+from src.gateway import completions as gateway_completions
 from src.gateway import routes as gateway_routes
 from src.core.config import (
     DEFAULT_LLM_PROVIDER,
@@ -51,6 +52,7 @@ install_version_route(app, "llm_service")
 app.include_router(summarize.router)
 app.include_router(admin.router)
 app.include_router(gateway_routes.router)  # spec 022 (#516)
+app.include_router(gateway_completions.router)  # spec 022 slice 2 (#516)
 
 
 def _reply_text(exc: Exception) -> str:

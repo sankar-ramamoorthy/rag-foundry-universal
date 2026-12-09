@@ -83,6 +83,9 @@ class Connection:
     # The configuration this connection was built from: the snapshot that the
     # fingerprint and the transport use. Holds credentials, so never shown.
     resolved: ResolvedModel = field(repr=False, compare=False)
+    # The account selectors the environment held when this snapshot was made (FR-028).
+    # The fingerprint and the transport use these, never a later reading.
+    selectors: Dict[str, str] = field(default_factory=dict, repr=False, compare=False)
 
 
 def _provider_of(route: str) -> str:
@@ -148,6 +151,7 @@ def _build(identity_kind: str, name: str, resolved: ResolvedModel) -> Connection
         kind="hosted" if hosted else "ollama",
         address=address,
         resolved=resolved,
+        selectors=account_selectors(provider),
     )
 
 
@@ -200,23 +204,52 @@ def _keyed(label: str, value: str) -> str:
     return hmac.new(key, message, hashlib.sha256).hexdigest()
 
 
-def fingerprint_of(connection: Connection) -> str:
-    """A keyed fingerprint of where and as whom requests to this connection go,
-    computed from the connection's own snapshot."""
+@dataclass(frozen=True)
+class RoutingInputs:
+    """Everything that decides where a request goes and as whom, taken from one
+    connection snapshot. The fingerprint is computed from these and a transport
+    sends from them, so the two cannot differ (FR-028)."""
+
+    provider: str
+    address: str
+    # Every header of the registry entry, credentials included: never shown.
+    headers: Dict[str, str] = field(repr=False)
+    credential_names: frozenset = field(repr=False)  # lower case
+    selectors: Dict[str, str] = field(repr=False)
+
+
+def routing_inputs(connection: Connection) -> RoutingInputs:
     resolved = connection.resolved
     classified: set[str] = set(CREDENTIAL_HEADERS)
     classified.update(h.lower() for h in resolved.credential_headers or ())
+    return RoutingInputs(
+        provider=connection.provider,
+        address=connection.address,
+        headers=dict(resolved.extra_headers or {}),
+        credential_names=frozenset(classified),
+        selectors=dict(connection.selectors),
+    )
+
+
+def fingerprint_inputs(inputs: RoutingInputs) -> str:
+    """A keyed fingerprint of where and as whom requests go. Credential header
+    values are left out, so only they may rotate."""
     headers = sorted(
-        (header.lower(), None if header.lower() in classified else value)
-        for header, value in (resolved.extra_headers or {}).items()
+        (header.lower(), None if header.lower() in inputs.credential_names else value)
+        for header, value in inputs.headers.items()
     )
     routing: Dict[str, Any] = {
-        "provider": connection.provider,
-        "address": connection.address,
+        "provider": inputs.provider,
+        "address": inputs.address,
         "headers": headers,
-        "selectors": account_selectors(connection.provider),
+        "selectors": inputs.selectors,
     }
     return _keyed("routing", json.dumps(routing, sort_keys=True, separators=(",", ":")))
+
+
+def fingerprint_of(connection: Connection) -> str:
+    """The fingerprint of a connection, from its own snapshot."""
+    return fingerprint_inputs(routing_inputs(connection))
 
 
 def fingerprint(identity_kind: str, name: str) -> str:

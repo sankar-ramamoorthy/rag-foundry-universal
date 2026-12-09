@@ -9,7 +9,7 @@ import asyncio.proactor_events
 import asyncio.selector_events
 import socket
 import threading
-from typing import Any, List, Tuple
+from typing import Any, List, Set, Tuple
 
 import pytest
 
@@ -19,6 +19,22 @@ _local = threading.local()
 class Guard:
     def __init__(self) -> None:
         self.attempts: List[Tuple[str, Any]] = []
+        self.allowed: Set[Tuple[str, int]] = set()
+        self.reached: List[Tuple[str, int]] = []
+
+    def allow(self, host: str, port: int) -> None:
+        """Let a test connect to its own mock provider, and nothing else."""
+        self.allowed.add((host, port))
+
+    def permits(self, address: Any) -> bool:
+        try:
+            target = (str(address[0]), int(address[1]))
+        except (TypeError, IndexError, ValueError):
+            return False
+        if target in self.allowed:
+            self.reached.append(target)
+            return True
+        return False
 
     def refuse(self, what: str, target: Any) -> None:
         self.attempts.append((what, target))
@@ -34,14 +50,20 @@ def install(monkeypatch: pytest.MonkeyPatch) -> Guard:
     connect, connect_ex = socket.socket.connect, socket.socket.connect_ex
     pair = socket.socketpair
 
+    def check(what, sock, address):
+        if (
+            _internet(sock)
+            and not getattr(_local, "pairing", False)
+            and not guard.permits(address)
+        ):
+            guard.refuse(what, address)
+
     def guarded_connect(sock, address):
-        if _internet(sock) and not getattr(_local, "pairing", False):
-            guard.refuse("connect", address)
+        check("connect", sock, address)
         return connect(sock, address)
 
     def guarded_connect_ex(sock, address):
-        if _internet(sock) and not getattr(_local, "pairing", False):
-            guard.refuse("connect_ex", address)
+        check("connect_ex", sock, address)
         return connect_ex(sock, address)
 
     def guarded_lookup(host, *args, **kwargs):
@@ -67,8 +89,7 @@ def install(monkeypatch: pytest.MonkeyPatch) -> Guard:
         original = loop_class.sock_connect
 
         async def guarded_sock_connect(loop, sock, address, _original=original):
-            if _internet(sock) and not getattr(_local, "pairing", False):
-                guard.refuse("sock_connect", address)
+            check("sock_connect", sock, address)
             return await _original(loop, sock, address)
 
         monkeypatch.setattr(loop_class, "sock_connect", guarded_sock_connect)

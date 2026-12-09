@@ -11,9 +11,7 @@ reply, including an error, passes the credential scrubber.
 from __future__ import annotations
 
 import hmac
-import json
 import logging
-import math
 import re
 from datetime import datetime, timezone
 from typing import Any, Dict
@@ -22,6 +20,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from src.core import provider_capture
+from src.gateway import body as bodies
 from src.gateway import connections, credentials, limits, pins, settings
 from src.gateway.errors import GatewayError
 
@@ -107,47 +106,8 @@ def _admin(request: Request) -> None:
         raise GatewayError.of("admin_unauthorized", "missing or invalid admin secret")
 
 
-def _no_constant(name: str) -> Any:
-    raise ValueError(f"{name} is not allowed")  # NaN, Infinity, -Infinity
-
-
-def _finite_float(text: str) -> float:
-    value = float(text)
-    if not math.isfinite(value):  # 1e999 overflows to infinity
-        raise ValueError("number out of range")
-    return value
-
-
 async def _json_body(request: Request) -> Dict[str, Any]:
-    """The request's JSON object, read in pieces and never more than the limit.
-
-    A declared length over the limit is refused without reading (an early exit
-    only: the length can be missing or wrong, so the count below is the guard).
-    """
-    too_large = GatewayError.of("request_too_large", "the request body is too large")
-    declared = request.headers.get("content-length", "")
-    if declared.isdigit() and int(declared) > limits.MAX_CONTROL_BODY_BYTES:
-        raise too_large
-    received = bytearray()
-    async for chunk in request.stream():
-        if len(received) + len(chunk) > limits.MAX_CONTROL_BODY_BYTES:
-            raise too_large
-        received.extend(chunk)
-    try:
-        body = json.loads(
-            bytes(received).decode("utf-8"),
-            parse_constant=_no_constant,
-            parse_float=_finite_float,
-        )
-    except (UnicodeDecodeError, ValueError) as exc:
-        raise GatewayError.of(
-            "invalid_request", "the body is not valid JSON", field="body"
-        ) from exc
-    if not isinstance(body, dict):
-        raise GatewayError.of(
-            "invalid_request", "the body must be a JSON object", field="body"
-        )
-    return body
+    return await bodies.json_object(request, limits.MAX_CONTROL_BODY_BYTES)
 
 
 def _current_settings() -> Dict[str, Any]:

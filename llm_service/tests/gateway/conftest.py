@@ -5,7 +5,9 @@ credentials, a registry built from a dictionary, and a guard that fails any
 test that touches the network.
 """
 
+import copy
 import os
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Dict
@@ -15,8 +17,9 @@ from fastapi.testclient import TestClient
 
 from src.core import model_registry
 from src.core.model_registry import ModelRegistry
-from src.gateway import credentials
+from src.gateway import credentials, pins
 from tests.gateway import network_guard
+from tests.gateway.mock_provider import MockProvider
 
 CALLER_TOKEN = "caller-token-synthetic-0123456789abcdef"
 ADMIN_SECRET = "admin-secret-synthetic-0123456789abcdef"
@@ -86,6 +89,16 @@ def gw(tmp_path: Path, monkeypatch):
         "OPENAI_ORGANIZATION",
         "OPENAI_ORG_ID",
         "OPENAI_PROJECT_ID",
+        "OPENAI_API_KEY",
+        "OPENAI_API_BASE",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "REQUESTS_CA_BUNDLE",
+        "CURL_CA_BUNDLE",
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("MODEL_POLICY_PATH", str(tmp_path / "model-policy.json"))
@@ -115,3 +128,82 @@ ADMIN = {"X-Admin-Secret": ADMIN_SECRET}
 
 def posix_mode(path: Path) -> int:
     return os.stat(path).st_mode & 0o777
+
+
+# ------------------------------------------------------------- mock provider
+
+
+def provider_config(url: str) -> Dict[str, Any]:
+    """The registry with connections that point at the mock provider."""
+    config = copy.deepcopy(CONFIG)
+    config["models"]["mock"] = {
+        "model": "openai/mock-model",
+        "api_base": f"{url}/v1",
+        "api_key": ENDPOINT_KEY,
+        "extra_headers": {"X-Tenant": "team-a", "X-Api-Token": HEADER_SECRET},
+        "credential_headers": ["X-Api-Token"],
+    }
+    config["models"]["mock-plain"] = {
+        "model": "openai/mock-model",
+        "api_base": f"{url}/v1",
+    }
+    config["models"]["mock-other"] = {
+        "model": "openai/other-model",
+        "api_base": f"{url}/v1",
+        "api_key": ENDPOINT_KEY,
+        "extra_headers": {"X-Tenant": "team-a", "X-Api-Token": HEADER_SECRET},
+        "credential_headers": ["X-Api-Token"],
+    }
+    config["endpoints"]["mockep"] = {
+        "provider": "openai",
+        "api_base": f"{url}/v1",
+        "api_key": ENDPOINT_KEY,
+    }
+    return config
+
+
+@pytest.fixture()
+def provider(network):
+    """A mock OpenAI-compatible provider; the guard allows this one address."""
+    server = MockProvider()
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+    )
+    thread.start()
+    network.allow("127.0.0.1", server.port)
+    yield server
+    server.stop()
+    thread.join(timeout=5)
+
+
+APPROVED = ("mock", "mock-plain", "mock-other")
+
+
+@pytest.fixture()
+def served(creds, provider, monkeypatch):
+    """Operator credentials, the mock provider, approved aliases and a client."""
+    from src.api.v1.main import app
+
+    use_registry(monkeypatch, provider_config(provider.url))
+    api = TestClient(app)
+    approvals = [{"kind": "alias", "name": n} for n in APPROVED]
+    approvals.append({"kind": "endpoint", "name": "mockep"})
+    response = api.put(
+        "/v1/gateway/admin/settings", json={"approve": approvals}, headers=ADMIN
+    )
+    assert response.status_code == 200, response.text
+    state = SimpleNamespace(client=api, provider=provider, monkeypatch=monkeypatch)
+
+    def pin(model: str = "mock", run_seconds: int = 300, **options: Any) -> str:
+        return pins.issue(model, run_seconds=run_seconds, **options).token
+
+    def call(body=None, *, token=None, headers=None, model: str = "mock", **extra):
+        sent = {**CALLER, "X-Foundry-Pin": token or pin(model)}
+        sent.update(headers or {})
+        payload = {"messages": [{"role": "user", "content": "hello"}]}
+        payload.update(body or {})
+        return api.post("/v1/chat/completions", json=payload, headers=sent, **extra)
+
+    state.pin = pin
+    state.call = call
+    return state
