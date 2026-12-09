@@ -4,9 +4,8 @@
 
 **Created**: 2026-12-08
 
-**Status**: Draft. Architecture accepted in principle (2026-12-08). The
-interface awaits confirmation by the runtime side. Not authorized for
-implementation.
+**Status**: Draft. Architecture accepted and interface agreed with the
+runtime side (2026-12-08). Not authorized for implementation.
 
 **Tracking Issue**: #516
 
@@ -47,7 +46,7 @@ tools or keep run state (#207 is unchanged).
 | --- | --- |
 | `POST /v1/gateway/pins` | Resolve a model and settings once, return a signed pin |
 | `POST /v1/chat/completions` | One model turn under a pin |
-| `GET /v1/gateway/limits` | Ceilings, defaults and approved connection names |
+| `GET /v1/gateway/limits` | Ceilings, defaults, and each approved connection with its kind |
 | `PUT /v1/gateway/admin/settings` | Change approvals, ceilings and prices (admin) |
 | `POST /v1/gateway/admin/revoke` | Revoke every outstanding pin (admin) |
 
@@ -69,8 +68,17 @@ See [names and errors](#names-and-errors).
   supplied, the service creates one in a directory that holds nothing else. The
   packaged runtime mounts that directory read-only, reads the token from it and
   reads it again after a 401. The signing key and admin secret are not there.
-  Re-reading does not resend the refused call: no authentication or pin error
-  causes an automatic inference retry.
+- **FR-047**: A generated token is the file `caller-token` in that directory,
+  `/gateway-token` in the model service unless `LLM_GATEWAY_TOKEN_DIR` says
+  otherwise. It holds only the token, 43 URL-safe characters (32 random
+  bytes, base64url, no padding), with at most one trailing newline. It is
+  replaced atomically, so a reader never sees part of a token. No file is
+  written when an operator supplies the token. The runtime may read it on
+  every run.
+- **FR-048**: After a 401 the runtime reads the file again and may repeat a
+  **pin request** once; that is a control-plane operation. An inference call
+  is never retried after an authentication or pin error, by the runtime or
+  the gateway.
 
 ### Approved connections
 
@@ -119,11 +127,23 @@ See [names and errors](#names-and-errors).
   therefore never treated as rotatable. The gateway sends to the fingerprinted
   address. Account selectors taken from environment variables, such as an
   organization, are not covered.
-- **FR-029**: The pin request states the run's admitted duration. The pin lives
-  that long plus a bounded operational margin. The gateway's run-duration
-  ceiling follows the product-level limit on investigation wall time; that limit
-  and the margin are not yet set. A longer request is refused, not shortened.
-  There is no renewal. Expiry is checked when a call starts.
+- **FR-029**: The pin request states `run_seconds`: the longest the run's
+  worker can live, which the runtime sets to the investigation's effective
+  wall time plus 15 seconds. The pin expires `run_seconds` plus a fixed 60
+  seconds after it is issued. The margin is a constant, not a share of
+  `run_seconds`, and `expires_at` in the reply states the result. The
+  run-duration ceiling is a setting. It starts at 315 seconds, for the
+  current 300-second investigation limit, and accepts at most 3,615 seconds,
+  for the eventual 3,600-second limit, which depends on lifecycle safeguards
+  in the runtime and is not activated here. The longest pin life is therefore
+  3,675 seconds. A longer request is a 422 `over_ceiling`, never shortened.
+  There is no renewal. Expiry is checked when a call starts. The interval
+  between a pin request and the worker's start is unmeasured and is checked
+  during integration.
+- **FR-049**: A serialized pin, with its encoding and signature, is at most
+  4,096 bytes. The gateway fixes a maximum length for each variable field so
+  that the worst case fits, and refuses a pin that would not fit (422
+  `invalid_request`, field `model`) rather than truncating it.
 - **FR-007**: Revocation is either of every pin, by replacing the signing key,
   or of a connection, by withdrawing approval. One pin cannot be revoked alone.
   Calls already in flight are not interrupted.
@@ -139,8 +159,9 @@ See [names and errors](#names-and-errors).
   not (see the feasibility results).
 - **FR-044**: A pin holds the maximum output tokens and call timeout. Each call
   may lower either, with `max_tokens` and `timeout_seconds`; omitted means the
-  pinned maximum. A higher value is a 422 with nothing sent, never silently
-  reduced. The timeout is a deadline for the whole provider attempt, not for
+  pinned maximum. A higher value is a 422 `over_ceiling` with nothing sent,
+  never silently reduced. The timeout is a deadline for the whole provider
+  attempt, not for
   each read, so the runtime can pass the time it has left.
 - **FR-009**: Every reply and error states `provider_attempt`:
 
@@ -158,7 +179,14 @@ See [names and errors](#names-and-errors).
   `response_received`, never unreachable or not sent. It is a `provider_error`,
   carrying whatever usage the raw reply states.
 - **FR-010**: If the caller disconnects, the gateway closes the provider
-  connection. The provider may still finish and bill.
+  connection. The provider may still finish and bill. A killed call gets no
+  usage record; the runtime's reservation for it stands.
+- **FR-050**: `foundry.provider_status` is the provider's HTTP status as an
+  integer, or null when no response was received. A provider 400 is not
+  taken to mean a context overflow. Where a route's documented error code or
+  message reliably identifies one, the error is 502 `context_exceeded`;
+  otherwise it stays `provider_error`. Each route's signals are listed in the
+  implementation and tested.
 
 ### No other network activity
 
@@ -186,9 +214,12 @@ See [names and errors](#names-and-errors).
 - **FR-013**: JSON object response mode is supported where the connection kind
   has it and rejected with a 422 where it does not. JSON schema mode is not in
   V1.
-- **FR-014**: Context window applies to Ollama only. Reasoning values follow the
-  connection kind, as in spec 021. An unsupported field or value is a 422
-  naming it, before any provider call. Nothing is silently dropped.
+- **FR-014**: Context window applies to Ollama only. In the initial scope the
+  reasoning values are `default` and `off`, as in spec 021 with no mapping
+  layer, and `off` is supported for Ollama only. The other spec 021 values
+  (`on`, `low`, `medium`, `high`) are a 422 `unsupported_setting` until a
+  route is tested for them. An unsupported field or value is a 422 naming it
+  in `error.field`, before any provider call. Nothing is silently dropped.
 
 ### Provider continuation data
 
@@ -203,10 +234,16 @@ See [names and errors](#names-and-errors).
 
 - **FR-015**: Usage and finish reason are read from the provider's raw reply,
   never from the model library's normalised reply. Usage is labelled
-  `provider` or `unknown`. A missing count is `unknown`, never zero. The label
-  `estimated` is reserved: the V1 gateway does not estimate.
-- **FR-016**: A truncated reply is reported as truncated even when it contains
-  tool calls. A missing finish reason is `unknown`.
+  `provider` only when both `input_tokens` and `output_tokens` are known;
+  otherwise it is `unknown`. Counts the provider did report are kept either
+  way, and a partial count never implies that complete consumption is known.
+  A missing count is null, never zero. The label `estimated` is reserved: the
+  V1 gateway does not estimate.
+- **FR-016**: `finish_reason` is `stop`, `length`, `tool_calls`,
+  `content_filter` or null, mapped from the provider's own reason by a fixed
+  table for each route. The original stays in `foundry.provider_finish_reason`.
+  A truncated reply is `length` even when it contains tool calls: truncation
+  takes precedence. A missing or unmapped reason is null.
 - **FR-033**: `input_tokens` is all billed input and `output_tokens` all billed
   output. Each route has a fixed rule for which reported fields are totals and
   which are parts of a total, and a part is never added to a total that already
@@ -231,6 +268,14 @@ See [names and errors](#names-and-errors).
 
 - **FR-018**: The gateway has its own ceilings for output tokens, timeout,
   context window, request size and run duration, separate from Ask's.
+- **FR-051**: A pin request or call value above a ceiling is a 422
+  `over_ceiling`. Every 422 names the offending request field in `error.field`,
+  and states `error.limit` where the limit is a number. A request larger than
+  the size ceiling is a 413 `request_too_large`.
+- **FR-052**: The limits reply gives, for each approved connection, whether it
+  is `ollama` or `hosted`, and the ceilings: output tokens, timeout, context
+  window, request bytes, run seconds and the pin margin. The runtime uses it
+  to say which settings a model supports before a call.
 - **FR-019**: They are changed at run time through the admin route and persist,
   with no `.env` edit or restart.
 - **FR-020**: A change applies to pins issued afterwards. An existing pin keeps
@@ -300,11 +345,13 @@ All against a mock provider; no live inference.
    and `provider_attempt` is correct.
 6. A two-turn tool exchange with continuation data round-trips on an
    OpenAI-compatible, an Anthropic and an Ollama mock.
-7. Replies without usage or finish reason are reported `unknown`, or as
-   FR-046 where the library cannot parse them; a truncated tool call is
-   reported truncated. For every route, a reply with cache and reasoning counts
-   gives the expected totals with nothing counted twice; a disagreeing
-   `total_tokens` gives `unknown`.
+7. Replies without usage or finish reason are reported `unknown` and null, or
+   as FR-046 where the library cannot parse them. For every route, a reply
+   with cache and reasoning counts gives the expected totals with nothing
+   counted twice; a disagreeing `total_tokens` gives `unknown`; a reply with
+   one total missing is `unknown` and keeps the other count. A truncated
+   tool call is `length` and the original reason is kept; an unmapped reason
+   is null.
 8. Each unsupported control is a 422 with no provider request.
 9. Lowering a ceiling affects new pins and not existing ones.
 10. Each refusal in FR-036 sends nothing. A later price change does not alter
@@ -317,6 +364,20 @@ All against a mock provider; no live inference.
 14. A lower `max_tokens` and `timeout_seconds` take effect; higher ones are
     refused with nothing sent. A provider that replies slowly in pieces is cut
     off at the deadline.
+15. The worst-case pin (longest allowed names, every setting, the largest
+    numbers, a price) serializes to at most 4,096 bytes; one that cannot fit
+    is refused.
+16. A value above each ceiling (output tokens, timeout, context window, run
+    seconds) is `over_ceiling` with `error.field` and `error.limit`. The run
+    ceiling starts at 315 seconds; 3,615 can be set and 3,616 is refused. A
+    pin expires 60 seconds after `run_seconds`.
+17. A generated token is the single file FR-047 describes, replaced without a
+    partial read, and absent when the operator supplies one. `reasoning`
+    accepts `default` and `off`, and `off` is refused outside Ollama.
+18. On each route, a provider 400 with a recognised overflow signal is
+    `context_exceeded`, any other 400 is `provider_error` with
+    `provider_status` 400.
+19. The limits reply lists each approved connection's kind and the ceilings.
 
 ## Provider support
 
@@ -332,9 +393,7 @@ provider is refused until it has the same tests.
 
 ## Names and errors
 
-Accepted by the owner: the bearer token, the `X-Foundry-Pin` header, pin errors
-as machine-readable 409s, and usage labelled `provider` or `unknown`. The other
-field names await confirmation by the runtime side.
+Agreed with the runtime side on 2026-12-08.
 
 - Caller token: `Authorization: Bearer`. Pin: request header `X-Foundry-Pin`.
 - Pin request: `model`, `run_seconds`, `settings` (`temperature`, `top_p`,
@@ -357,10 +416,13 @@ field names await confirmation by the runtime side.
   top-level `usage`. `foundry` holds `provider_attempt`,
   `provider_finish_reason`, `usage` (`source`, `input_tokens`,
   `output_tokens`, `cache_read_tokens`, `cache_write_tokens`,
-  `reasoning_tokens`; each count may be null), `connection`, `model` and
-  `continuation`.
-- Error: `error.code`, `error.message`, `foundry.provider_attempt`, and
+  `reasoning_tokens`; each count may be null), `provider_status`,
+  `connection`, `model` and `continuation`.
+- Error: `error.code`, `error.message`, `error.field` and `error.limit` where
+  they apply, `foundry.provider_attempt`, `foundry.provider_status`, and
   `foundry.usage` when a provider reply stated it.
+- Limits reply: per approved connection, `kind` (`ollama` or `hosted`); and
+  the ceilings and the pin margin.
 
 | Status | Codes |
 | --- | --- |
@@ -368,14 +430,14 @@ field names await confirmation by the runtime side.
 | 403 | `connection_not_approved` |
 | 409 | `pin_invalid`, `pin_expired`, `pin_connection_changed` |
 | 413 | `request_too_large` |
-| 422 | `invalid_request`, `unsupported_setting`, `unsupported_content`, `unsupported_provider`, `run_too_long`, `price_not_declared`, `price_currency_mismatch`, `price_expires_too_soon` |
-| 502 | `provider_error` (with the provider's status), `provider_unreachable` |
+| 422 | `invalid_request`, `unsupported_setting`, `unsupported_content`, `unsupported_provider`, `over_ceiling`, `price_not_declared`, `price_currency_mismatch`, `price_expires_too_soon` |
+| 502 | `provider_error`, `context_exceeded`, `provider_unreachable` |
 | 503 | `gateway_unavailable` |
 | 504 | `provider_timeout` |
 
 ## Before implementation
 
-- The interface agreement is final, with the runtime side's confirmation.
+- Done: the interface is agreed with the runtime side (2026-12-08).
 - This specification and
   [ADR-060](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md) are
   accepted.

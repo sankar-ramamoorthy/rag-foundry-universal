@@ -10,8 +10,9 @@ related:
 
 # Gateway authentication, approved connections, signed pins and runtime settings
 
-Proposed. The owner accepted the architecture in principle on 2026-12-08; it is
-final after the interface agreement. Nothing here is implemented (#516).
+Proposed. The owner accepted the architecture on 2026-12-08 and the interface
+is agreed with the runtime side. This becomes accepted when the owner accepts
+this text with #516. Nothing here is implemented.
 
 ## Context
 
@@ -36,9 +37,10 @@ per-call enforcement and must not keep either.
   admin routes only; the existing policy routes are unchanged.
 - The caller token never grants admin access, so a runtime cannot approve a
   connection or raise a ceiling.
-- A generated token is written to a dedicated directory holding nothing else,
-  on a volume the packaged runtime mounts read-only. The admin secret and keys
-  stay in `/runtime/gateway/`, which the runtime never mounts.
+- A generated token is written, as the file `caller-token`, to a dedicated
+  directory holding nothing else, on a volume the packaged runtime mounts
+  read-only. The admin secret and keys stay in `/runtime/gateway/`, which the
+  runtime never mounts.
 - Both credentials are compared in constant time and registered, with the
   signing key, for log, error and capture redaction. If none can be read the
   routes are refused.
@@ -63,7 +65,8 @@ per-call enforcement and must not keep either.
 
 - HMAC-SHA256 over a versioned JSON payload, using the standard library. Signed,
   not encrypted: the holder can read it. It holds no credential and no readable
-  address.
+  address. It is at most 4,096 bytes serialized, because the runtime passes it
+  to its worker in a small request file.
 - It records the connection name and kind (alias, endpoint or provider), the
   resolved model route, fixed settings, per-call bounds, price if requested and
   expiry.
@@ -76,8 +79,10 @@ per-call enforcement and must not keep either.
   registry entry lists as `credential_headers`. Only classified credentials may
   rotate.
 - The request is sent to the address that was fingerprinted.
-- Lifetime is the admitted run duration plus a bounded margin, within the
-  product-level limit on investigation wall time (not yet set). No renewal.
+- Lifetime is `run_seconds` plus a fixed 60 seconds. `run_seconds` is the
+  investigation's wall time plus 15 seconds. The run-duration ceiling is a
+  setting: 315 seconds now, at most 3,615 later for the eventual 3,600-second
+  investigation limit. No renewal.
 - Revocation replaces the signing key (all pins) or withdraws an approval (one
   connection).
 
@@ -94,7 +99,9 @@ per-call enforcement and must not keep either.
 - Each call gets its own HTTP client with a transport that sends one request and
   refuses a second. It keeps the raw reply and records whether the request was
   certainly not sent, possibly sent or answered. Redirects are not followed.
-- Usage and finish reason come from that raw reply.
+- Usage and finish reason come from that raw reply. Usage is `provider` only
+  when both totals are known. Finish reasons are normalised to a closed set,
+  with truncation taking precedence over tool calls and the original kept.
 - Owning the transport does not stop requests the model library makes beside it,
   so those are removed at their source:
   - Ollama is called directly, not through the library, which otherwise requests
@@ -131,6 +138,8 @@ per-call enforcement and must not keep either.
   There is no per-model allow list.
 - Pins can be replayed until they expire; per-call bounds are the only limit the
   gateway applies.
+- The runtime may repeat a pin request once after a 401 and a token re-read.
+  Inference is never retried after an authentication or pin error.
 - This does not restrict anyone else's spending: `/generate` stays
   unauthenticated and ports stay published (#519).
 - The gateway adds no TLS. V1 supports a runtime on the same Compose network or
