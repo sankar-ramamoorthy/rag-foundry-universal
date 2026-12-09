@@ -4,6 +4,7 @@
 import asyncio
 import json
 import math
+from typing import Any, Dict
 
 import pytest
 
@@ -376,3 +377,82 @@ def test_ollama_only_settings_are_refused_on_hosted_routes(client, alias, settin
     )
 
     assert code_of(response) == "unsupported_setting"
+
+
+# --- very large integers (review of 38eef7e, correction 1) ------------------
+
+HUGE = 10**400  # math.isfinite(HUGE) raises OverflowError
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"timeout_seconds": HUGE},
+        {"timeout_seconds": -HUGE},
+        {"max_output_tokens": HUGE},
+        {"settings": {"temperature": HUGE}},
+        {"settings": {"temperature": -HUGE}},
+        {"settings": {"top_p": HUGE}},
+        {"settings": {"top_p": -HUGE}},
+        {"settings": {"seed": HUGE}},
+        {"settings": {"context_window": HUGE}},
+        {"run_seconds": HUGE},
+    ],
+)
+def test_a_400_digit_integer_is_a_controlled_client_error(client, arguments):
+    body = {"model": "local", "run_seconds": 300, **arguments}
+    text = json.dumps(body)
+    assert len(str(HUGE)) == 401
+
+    response = raw_post(client, text)
+
+    assert response.status_code == 422
+    assert code_of(response) in ("invalid_request", "over_ceiling")
+    assert response.json()["foundry"]["provider_attempt"] == "not_sent"
+
+
+@pytest.mark.parametrize("value", [HUGE, -HUGE])
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"timeout_seconds": None},
+        {"settings": {"temperature": None}},
+        {"settings": {"top_p": None}},
+    ],
+)
+def test_the_validation_itself_handles_huge_integers(creds, arguments, value):
+    filled: Dict[str, Any] = {
+        key: (dict.fromkeys(inner, value) if isinstance(inner, dict) else value)
+        for key, inner in arguments.items()
+    }
+
+    with pytest.raises(GatewayError) as caught:
+        pins.issue("local", run_seconds=300, **filled)
+
+    assert caught.value.status == 422
+
+
+def test_a_huge_integer_in_an_admin_update_changes_nothing(client):
+    before = client.put(SETTINGS, json={}, headers=ADMIN).json()
+
+    response = raw_post(
+        client, '{"ceilings": {"timeout_seconds": %d}}' % HUGE, SETTINGS, ADMIN, "put"
+    )
+
+    assert response.status_code == 422
+    assert client.put(SETTINGS, json={}, headers=ADMIN).json() == before
+
+
+def test_ordinary_integers_are_still_numbers(client):
+    response = client.post(
+        PIN,
+        json={
+            "model": "local",
+            "run_seconds": 300,
+            "timeout_seconds": 30,
+            "settings": {"temperature": 1, "top_p": 1},
+        },
+        headers=CALLER,
+    )
+
+    assert response.status_code == 200

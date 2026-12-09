@@ -5,13 +5,15 @@ A request, authenticated or not, never creates a directory or a file. Native
 development on Windows never writes to the drive root. A missing or damaged
 credential makes the routes refuse, not fall back."""
 
+import json
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from src.api.v1.main import app
-from src.gateway import credentials
+from src.gateway import credentials, limits, settings
+from src.gateway.errors import GatewayError
 from tests.gateway.conftest import ADMIN_SECRET, CALLER_TOKEN
 
 PIN = "/v1/gateway/pins"
@@ -223,3 +225,124 @@ def test_an_operator_supplied_token_works_without_any_file(gw, monkeypatch):
 
     assert response.status_code == 200
     assert not (gw.tokens / credentials.TOKEN_FILE).exists()
+
+
+# --- native Windows does not consume drive-root credentials ------------------
+# (review of 38eef7e, correction 3)
+
+
+def plant_defaults(gw, monkeypatch, native_windows):
+    """Valid synthetic credentials and settings already sitting in the default
+    locations, as an earlier container run or another program might leave them."""
+    root = gw.tmp / "default-root"
+    state = root / "runtime" / "gateway"
+    tokens = root / "gateway-token"
+    monkeypatch.setattr(credentials, "DEFAULT_STATE_DIR", state)
+    monkeypatch.setattr(credentials, "DEFAULT_TOKEN_DIR", tokens)
+    monkeypatch.setattr(credentials, "NATIVE_WINDOWS", native_windows)
+    # Make the credentials with the configured directories, then move them.
+    credentials.ensure()
+    state.parent.mkdir(parents=True)
+    gw.state.rename(state)
+    gw.tokens.rename(tokens)
+    (state / "settings.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "ceilings": {**limits.BUILTIN, "max_output_tokens": 1234},
+                "local_ollama": {"enabled": True, "id": "builtin"},
+                "approvals": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("LLM_GATEWAY_STATE_DIR")
+    monkeypatch.delenv("LLM_GATEWAY_TOKEN_DIR")
+    return root, state, tokens
+
+
+def test_native_windows_ignores_credentials_found_in_the_default_paths(gw, monkeypatch):
+    root, state, tokens = plant_defaults(gw, monkeypatch, native_windows=True)
+    planted = (tokens / credentials.TOKEN_FILE).read_text().strip()
+    before = snapshot(root)
+
+    assert credentials.caller_token() is None
+    assert credentials.admin_secret() is None
+    assert credentials.signing_key() is None
+    assert credentials.fingerprint_key() is None
+    client = TestClient(app)
+    for headers in ({}, {"Authorization": f"Bearer {planted}"}):
+        for response in every_route(client, headers):
+            assert response.status_code == 503
+            assert response.json()["error"]["code"] == "gateway_unavailable"
+    admin = (state / credentials.ADMIN_FILE).read_text().strip()
+    response = client.put(SETTINGS, json={}, headers={"X-Admin-Secret": admin})
+    assert response.status_code == 503
+    assert snapshot(root) == before  # nothing read became a write
+
+
+def test_native_windows_with_supplied_secrets_but_no_directories_stays_closed(
+    gw, monkeypatch
+):
+    root, state, tokens = plant_defaults(gw, monkeypatch, native_windows=True)
+    monkeypatch.setenv("LLM_GATEWAY_TOKEN", CALLER_TOKEN)
+    monkeypatch.setenv("LLM_ADMIN_SECRET", ADMIN_SECRET)
+    before = snapshot(root)
+    client = TestClient(app)
+
+    for response in (
+        client.get(LIMITS, headers={"Authorization": f"Bearer {CALLER_TOKEN}"}),
+        client.put(SETTINGS, json={}, headers={"X-Admin-Secret": ADMIN_SECRET}),
+        client.put(
+            SETTINGS,
+            json={"ceilings": {"timeout_seconds": 60}},
+            headers={"X-Admin-Secret": ADMIN_SECRET},
+        ),
+        client.post(REVOKE, headers={"X-Admin-Secret": ADMIN_SECRET}),
+    ):
+        assert response.status_code == 503
+
+    assert snapshot(root) == before  # settings and keys in the defaults untouched
+
+
+def test_the_defaults_are_not_read_for_settings_either(gw, monkeypatch):
+    plant_defaults(gw, monkeypatch, native_windows=True)
+
+    with pytest.raises(settings.SettingsUnreadable):
+        settings.load()
+    with pytest.raises(GatewayError) as caught:
+        settings.apply_update({"ceilings": {"timeout_seconds": 60}})
+    assert caught.value.code == "gateway_unavailable"
+
+
+def test_native_windows_with_only_one_directory_uses_only_that_one(gw, monkeypatch):
+    root, state, tokens = plant_defaults(gw, monkeypatch, native_windows=True)
+    configured = gw.tmp / "configured-state"
+    monkeypatch.setenv("LLM_GATEWAY_STATE_DIR", str(configured))
+
+    credentials.ensure()
+
+    assert credentials.signing_key() is not None  # the configured state directory
+    assert credentials.caller_token() is None  # the default token directory is not read
+    assert (configured / credentials.SIGNING_FILE).is_file()
+    assert snapshot(root) == snapshot(root)  # and nothing was written there
+    assert not any(
+        p.name == credentials.SIGNING_FILE
+        and root in p.parents
+        and p.stat().st_size == 0
+        for p in root.rglob("*")
+    )
+
+
+def test_the_container_uses_credentials_in_the_default_paths(gw, monkeypatch):
+    root, state, tokens = plant_defaults(gw, monkeypatch, native_windows=False)
+    planted = (tokens / credentials.TOKEN_FILE).read_text().strip()
+
+    credentials.ensure()  # a restart: finds them, changes nothing
+    client = TestClient(app)
+
+    assert credentials.caller_token() == planted
+    assert credentials.signing_key() is not None
+    response = client.get(LIMITS, headers={"Authorization": f"Bearer {planted}"})
+    assert response.status_code == 200
+    assert response.json()["ceilings"]["max_output_tokens"] == 1234  # the planted file

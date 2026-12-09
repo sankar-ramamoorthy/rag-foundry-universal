@@ -55,11 +55,13 @@ def _check_stored(data: Any) -> Dict[str, Any]:
     try:
         if not isinstance(data, dict) or data.get("version") != VERSION:
             raise ValueError("version")
-        ceilings = {**limits.BUILTIN, **data["ceilings"]}
+        ceilings = data["ceilings"]
+        # Exactly the expected fields: a file that lacks one is damaged, and the
+        # missing limit must not quietly come back as a built-in default.
+        if not isinstance(ceilings, dict) or set(ceilings) != set(limits.BUILTIN):
+            raise ValueError("ceilings")
         for name, value in ceilings.items():
-            if name not in limits.HIGHEST or not _whole_number(value):
-                raise ValueError("ceilings")
-            if not 0 < value <= limits.HIGHEST[name]:
+            if not _whole_number(value) or not 0 < value <= limits.HIGHEST[name]:
                 raise ValueError("ceilings")
         local = data["local_ollama"]
         if not isinstance(local["enabled"], bool) or not isinstance(local["id"], str):
@@ -74,16 +76,25 @@ def _check_stored(data: Any) -> Dict[str, Any]:
                 raise ValueError("approvals")
     except (KeyError, TypeError, ValueError) as exc:
         raise SettingsUnreadable("the settings file is malformed") from exc
-    return {**data, "ceilings": ceilings}
+    return {**data, "ceilings": dict(ceilings)}
 
 
 def load() -> Dict[str, Any]:
-    path = settings_path()
-    if not path.exists():
-        return _defaults()
+    """The stored settings, the defaults while there is no file, or
+    ``SettingsUnreadable``. Only a file that genuinely does not exist means
+    defaults; any other failure to read it (permission, a directory in its place,
+    damage) refuses, because approvals cannot then be known."""
+    if not credentials.state_usable():
+        raise SettingsUnreadable("the gateway state directory is not configured")
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+        text = settings_path().read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return _defaults()
+    except OSError as exc:
+        raise SettingsUnreadable("the settings file cannot be read") from exc
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError) as exc:
         raise SettingsUnreadable("the settings file cannot be read") from exc
     return _check_stored(data)
 

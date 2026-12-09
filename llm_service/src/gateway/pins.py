@@ -98,12 +98,14 @@ def _current_settings() -> Dict[str, Any]:
 
 def _number(value: Any) -> bool:
     """A real, finite number. NaN and the infinities are not numbers here: they
-    pass every ordered comparison the wrong way."""
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-    )
+    pass every ordered comparison the wrong way. An integer of any size is finite,
+    and ``math.isfinite`` would overflow on a huge one, so integers are decided
+    first; the bounds checks then refuse the ones that are out of range."""
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return True
+    return isinstance(value, float) and math.isfinite(value)
 
 
 def _whole(value: Any) -> bool:

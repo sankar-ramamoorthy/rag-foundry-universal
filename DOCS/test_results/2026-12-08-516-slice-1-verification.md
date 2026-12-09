@@ -3,7 +3,7 @@ title: "Gateway slice 1 (control plane): verification"
 date: 2026-12-08
 type: test-result
 status: current
-summary: "Offline: 366 new tests pass; full llm_service suite 598 passed; ruff clean; whole-project Pyright unchanged at 637 errors. No provider call, completion, adapter, price or capture work is in this slice."
+summary: "Offline: 411 new tests pass; full llm_service suite 643 passed; ruff clean; whole-project Pyright unchanged at 637 errors. No provider call, completion, adapter, price or capture work is in this slice."
 tags: [llm-service, gateway, phase-6]
 related:
   - "[Spec 022](/specs/022-tool-capable-gateway/spec.md)"
@@ -20,8 +20,8 @@ directories only. No live inference, no provider traffic, no deployment.
 
 | Check | Result |
 |---|---|
-| New gateway tests (`llm_service/tests/gateway/`) | 366 passed, 1 skipped (POSIX file modes, skipped on Windows) |
-| Full `llm_service` suite | 598 passed, 2 skipped |
+| New gateway tests (`llm_service/tests/gateway/`) | 411 passed, 1 skipped (POSIX file modes, skipped on Windows) |
+| Full `llm_service` suite | 643 passed, 2 skipped |
 | Ruff on every changed and new file | clean |
 | Pyright, new gateway code, its tests, `model_registry.py` | 0 diagnostics |
 | Pyright, `main.py` | 6, the same 6 as before this slice |
@@ -88,6 +88,27 @@ directories were synthetic. The cause of their recreation at 1:41 PM on
 2026-12-09 is still unidentified: the test suite was shown not to touch those
 paths, and the review's mechanism (request-time creation under native Windows
 defaults) now cannot occur from any request.
+
+## Second review round (2026-12-09, on `38eef7e`)
+
+The reviewer accepted the five corrections above and found three narrow problems.
+Each was reproduced by failing tests first (23 failed, then all passed).
+
+| # | Finding | Fix | Tests |
+|---|---|---|---|
+| 1 | `math.isfinite` raises `OverflowError` on a very large integer, so a 400-digit number in a pin request was a server error | Integers are decided before floats (any integer is finite); the existing bounds checks refuse the out-of-range ones | 400-digit values in `timeout_seconds`, `max_output_tokens`, `temperature`, `top_p`, `seed`, `context_window`, `run_seconds`, positive and negative, over HTTP and direct; an admin update; ordinary integers still accepted |
+| 2 | A stored version-1 file that lacked a ceiling field was silently completed with built-in values | The file must hold exactly the expected ceiling fields, or it is refused. Absence is decided by reading: only a file that does not exist means defaults; permission errors, a directory in its place, or damage refuse (503, never a server error) | Each ceiling removed in turn; no, empty, extra, mistyped and out-of-range ceilings; routes close and the file is not rewritten; absent file and absent directory give defaults |
+| 3 | The accessors still read the default locations on native Windows, so credentials already sitting at the drive root would have been used | Without a named directory, native Windows reads, creates and trusts nothing from the default for that directory, and the routes and settings refuse. The container still uses the defaults | Valid synthetic credentials and settings planted in simulated default paths are ignored (token, admin secret, both keys, settings), including when the token and admin secret are supplied by environment; nothing in the planted tree changes; one directory named and one not; the container uses the planted defaults |
+
+The process that recreated the earlier stray directories remains unidentified and
+is not being pursued: every access path that could create or read them from this
+code is now closed and tested.
+
+## Slice 2 acceptance criteria added
+
+Recorded in `specs/022-tool-capable-gateway/plan.md`; none is implemented:
+the transport sends `verified.claims.route`; the routing inputs it sends equal
+those that were fingerprinted; unsupported settings are refused, not dropped.
 
 ## Limits accepted for the first release
 

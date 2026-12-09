@@ -60,8 +60,19 @@ def token_dir() -> Path:
     return Path(configured) if configured else DEFAULT_TOKEN_DIR
 
 
-def _may_create(variable: str) -> bool:
+def _usable(variable: str) -> bool:
+    """A directory is used only if it was named, or if this is not native Windows,
+    where the defaults would be directories at the drive root. When unusable
+    nothing is read from it, created in it or trusted from it."""
     return bool(os.getenv(variable)) or not NATIVE_WINDOWS
+
+
+def state_usable() -> bool:
+    return _usable("LLM_GATEWAY_STATE_DIR")
+
+
+def token_usable() -> bool:
+    return _usable("LLM_GATEWAY_TOKEN_DIR")
 
 
 def new_token() -> str:
@@ -82,11 +93,17 @@ def _supplied(name: str) -> Optional[str]:
 
 
 def caller_token() -> Optional[str]:
-    return _supplied("LLM_GATEWAY_TOKEN") or _read(token_dir() / TOKEN_FILE)
+    supplied = _supplied("LLM_GATEWAY_TOKEN")
+    if supplied:
+        return supplied
+    return _read(token_dir() / TOKEN_FILE) if token_usable() else None
 
 
 def admin_secret() -> Optional[str]:
-    return _supplied("LLM_ADMIN_SECRET") or _read(state_dir() / ADMIN_FILE)
+    supplied = _supplied("LLM_ADMIN_SECRET")
+    if supplied:
+        return supplied
+    return _read(state_dir() / ADMIN_FILE) if state_usable() else None
 
 
 def credentials_distinct() -> bool:
@@ -96,7 +113,7 @@ def credentials_distinct() -> bool:
 
 
 def _key(name: str) -> Optional[bytes]:
-    text = _read(state_dir() / name)
+    text = _read(state_dir() / name) if state_usable() else None
     if text is None:
         return None
     return base64.urlsafe_b64decode(text + "=")
@@ -120,6 +137,8 @@ def write_token_file(token: str) -> None:
 
 def replace_signing_key() -> None:
     """Revoke every pin by replacing the key that signs them."""
+    if not state_usable():
+        raise OSError("the gateway state directory is not configured")
     directory = state_dir()
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     with store.locked(directory / ".lock"):
@@ -162,8 +181,9 @@ def register() -> None:
 
 def _register() -> None:
     values: List[Optional[str]] = [caller_token(), admin_secret()]
-    for name in (SIGNING_FILE, FINGERPRINT_FILE):
-        values.append(_read(state_dir() / name))
+    if state_usable():
+        for name in (SIGNING_FILE, FINGERPRINT_FILE):
+            values.append(_read(state_dir() / name))
     provider_capture.register_secrets([v for v in values if v])
 
 
@@ -179,7 +199,7 @@ def ensure() -> None:
         (_ensure_token, "caller token", "LLM_GATEWAY_TOKEN_DIR"),
     )
     for step, what, variable in steps:
-        if not _may_create(variable):
+        if not _usable(variable):
             logger.info("gateway %s not created: set %s to enable", what, variable)
             continue
         try:

@@ -49,8 +49,14 @@ Decisions that follow from the spec:
 - **Start-up creates, requests read.** `gateway.start()` runs `credentials.ensure()`
   once. A request never creates a file or a directory; a missing or damaged
   credential makes the routes refuse with `gateway_unavailable`. On native
-  Windows nothing is created at the drive root unless
-  `LLM_GATEWAY_STATE_DIR` and `LLM_GATEWAY_TOKEN_DIR` name a directory.
+  Windows the gateway is unavailable unless `LLM_GATEWAY_STATE_DIR` and
+  `LLM_GATEWAY_TOKEN_DIR` name a directory: nothing is created at the drive root,
+  and nothing already in the default locations is read or trusted. The packaged
+  Linux container still provisions the defaults automatically.
+- **Stored settings must be complete.** A version-1 file lacking a ceiling field,
+  or holding an unknown one, is refused (`gateway_unavailable`), never merged
+  with the built-in values. Only a file that genuinely does not exist means
+  defaults; a permission error or a directory in its place refuses.
 - **One registry reading per operation.** Issuing and verifying a pin read the
   registry once; the route, the approval and the fingerprint come from that
   `Connection` snapshot. The registry is replaced when a policy changes, so
@@ -71,6 +77,23 @@ Decisions that follow from the spec:
 - No deployment, live inference or credential change.
 
 ## Carried into slice 2
+
+### Acceptance criteria added by the reviews
+
+- **The pinned model is the model sent.** The transport sends
+  `verified.claims.route`. It never uses the connection snapshot's own route,
+  which is a probe model for endpoint and provider connections, nor the model an
+  alias points to now.
+- **Routing inputs equal what was fingerprinted.** The address, the header names
+  and values, and the account selectors (the OpenAI organization and project
+  variables) that the transport sends must be exactly the ones in the verified
+  fingerprint. A test fails if the transport adds, drops or changes one.
+- **Unsupported settings are refused, not dropped.** The transport applies every
+  fixed setting in the pin or refuses the call; none is silently omitted. The
+  provider table starts with `seed` refused for Anthropic and `reasoning: off` and
+  `context_window` refused outside Ollama.
+
+### Earlier requirements
 
 - **The transport uses the verified snapshot.** `pins.verify_connection` returns
   the claims and the `Connection` that was checked. The outbound request must be

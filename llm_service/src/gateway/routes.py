@@ -72,6 +72,10 @@ def _error(err: GatewayError) -> JSONResponse:
 
 def _ready() -> None:
     credentials.register()  # read-only: creation belongs to start-up
+    if not credentials.state_usable():  # native Windows with no directory named
+        raise GatewayError.of(
+            "gateway_unavailable", "the gateway state directory is not configured"
+        )
     if not credentials.credentials_distinct():
         logger.warning("gateway routes are refused: the token equals the admin secret")
         raise GatewayError.of(
