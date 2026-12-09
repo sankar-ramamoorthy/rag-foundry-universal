@@ -21,6 +21,7 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import secrets
 import time
 from dataclasses import dataclass
@@ -96,7 +97,13 @@ def _current_settings() -> Dict[str, Any]:
 
 
 def _number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    """A real, finite number. NaN and the infinities are not numbers here: they
+    pass every ordered comparison the wrong way."""
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
 
 
 def _whole(value: Any) -> bool:
@@ -194,7 +201,14 @@ _SETTING_CHECKS = {
 }
 
 
-def _check_settings(given: Any, kind: str, ceilings: Dict[str, int]) -> Dict[str, Any]:
+# Settings a route cannot apply. Accepting one would drop it silently, which
+# FR-014 forbids. Anthropic's Messages API has no seed parameter.
+NOT_SUPPORTED_BY_PROVIDER = {"anthropic": ("seed",)}
+
+
+def _check_settings(
+    given: Any, kind: str, provider: str, ceilings: Dict[str, int]
+) -> Dict[str, Any]:
     if given is None:
         return {}
     if not isinstance(given, dict):
@@ -204,6 +218,12 @@ def _check_settings(given: Any, kind: str, ceilings: Dict[str, int]) -> Dict[str
         field = f"settings.{name}"
         if name not in _SETTING_CHECKS:
             raise _bad("is not a setting the gateway accepts", field)
+        if name in NOT_SUPPORTED_BY_PROVIDER.get(provider, ()):
+            raise GatewayError.of(
+                "unsupported_setting",
+                f"is not supported for {provider}",
+                field=field,
+            )
         _SETTING_CHECKS[name](given[name], field, kind, ceilings)
         checked[name] = given[name]
     return checked
@@ -242,9 +262,7 @@ def issue(
     data = _current_settings()
     connection = connections.resolve(model)
     _check_names(connection)
-    approval = connections.approval_id(
-        connection.identity_kind, connection.name, connection.route, data
-    )
+    approval = connections.approval_for(connection, data)
     if approval is None:
         raise GatewayError.of(
             "connection_not_approved", "this connection is not approved for the gateway"
@@ -253,7 +271,7 @@ def issue(
     run, output, timeout = _check_bounds(
         ceilings, run_seconds, max_output_tokens, timeout_seconds
     )
-    fixed = _check_settings(settings, connection.kind, ceilings)
+    fixed = _check_settings(settings, connection.kind, connection.provider, ceilings)
 
     issued_at = int(time.time() if now is None else now)
     claims = PinClaims(
@@ -265,7 +283,7 @@ def issue(
         route=connection.route,
         provider=connection.provider,
         kind=connection.kind,
-        fingerprint=connections.fingerprint(connection.identity_kind, connection.name),
+        fingerprint=connections.fingerprint_of(connection),
         approval_id=approval,
         settings=fixed,
         max_output_tokens=output,
@@ -351,29 +369,44 @@ def _decode(token: object) -> PinClaims:
     return claims
 
 
-def verify(token: object, *, now: Optional[float] = None) -> PinClaims:
-    """Return the pin's claims, or raise the error that says why it cannot be used."""
+@dataclass(frozen=True)
+class VerifiedPin:
+    claims: PinClaims
+    # The connection snapshot the checks were made against. A transport must send
+    # to this object's address with this object's credentials and headers, and must
+    # not resolve the connection again after verification (slice 2 requirement).
+    connection: connections.Connection
+
+
+def verify_connection(token: object, *, now: Optional[float] = None) -> VerifiedPin:
+    """Check a pin and return its claims with the connection snapshot it was
+    checked against, or raise the error that says why it cannot be used. The
+    registry is read once."""
     claims = _decode(token)
     if (time.time() if now is None else now) >= claims.expires_at:
         raise GatewayError.of("pin_expired", "the pin has expired")
+    connection: Optional[connections.Connection] = None
     try:
+        connection = connections.current(claims.identity_kind, claims.name)
         unchanged = hmac.compare_digest(
-            claims.fingerprint,
-            connections.fingerprint(claims.identity_kind, claims.name),
+            claims.fingerprint, connections.fingerprint_of(connection)
         )
     except GatewayError as exc:
         if exc.code == "gateway_unavailable":
             raise
         unchanged = False  # the connection no longer exists or is unusable
-    if not unchanged:
+    if connection is None or not unchanged:
         raise GatewayError.of(
             "pin_connection_changed", "the connection was reconfigured"
         )
-    approval = connections.approval_id(
-        claims.identity_kind, claims.name, claims.route, _current_settings()
-    )
+    approval = connections.approval_for(connection, _current_settings(), claims.route)
     if approval is None or approval != claims.approval_id:
         raise GatewayError.of(
             "connection_not_approved", "this connection is no longer approved"
         )
-    return claims
+    return VerifiedPin(claims=claims, connection=connection)
+
+
+def verify(token: object, *, now: Optional[float] = None) -> PinClaims:
+    """Return the pin's claims, or raise the error that says why it cannot be used."""
+    return verify_connection(token, now=now).claims

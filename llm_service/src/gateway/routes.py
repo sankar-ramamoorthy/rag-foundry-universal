@@ -13,6 +13,8 @@ from __future__ import annotations
 import hmac
 import json
 import logging
+import math
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict
 
@@ -41,15 +43,35 @@ def _reply(content: Dict[str, Any], status: int = 200) -> JSONResponse:
     return JSONResponse(status_code=status, content=content)
 
 
+_FIELD_UNSAFE = re.compile(r"[^A-Za-z0-9_.\[\]-]")
+_MESSAGE_UNSAFE = re.compile(r"[^ -~]")
+MAX_FIELD_CHARS = 64
+MAX_MESSAGE_CHARS = 240
+
+
+def _safe_field(field: str) -> str:
+    """A caller-supplied field name, made safe to send back: credentials removed,
+    only plain name characters, bounded."""
+    cleaned = _FIELD_UNSAFE.sub("_", provider_capture.scrub_secrets(field))
+    return cleaned[:MAX_FIELD_CHARS]
+
+
+def _safe_message(message: str) -> str:
+    cleaned = _MESSAGE_UNSAFE.sub("?", provider_capture.scrub_secrets(message))
+    return cleaned[:MAX_MESSAGE_CHARS]
+
+
 def _error(err: GatewayError) -> JSONResponse:
     body = err.body()
-    body["error"]["message"] = provider_capture.scrub_secrets(err.message)
+    body["error"]["message"] = _safe_message(err.message)
+    if "field" in body["error"]:
+        body["error"]["field"] = _safe_field(str(body["error"]["field"]))
     headers = {"WWW-Authenticate": "Bearer"} if err.code == "unauthorized" else None
     return JSONResponse(status_code=err.status, content=body, headers=headers)
 
 
 def _ready() -> None:
-    credentials.ensure()
+    credentials.register()  # read-only: creation belongs to start-up
     if not credentials.credentials_distinct():
         logger.warning("gateway routes are refused: the token equals the admin secret")
         raise GatewayError.of(
@@ -81,15 +103,38 @@ def _admin(request: Request) -> None:
         raise GatewayError.of("admin_unauthorized", "missing or invalid admin secret")
 
 
+def _no_constant(name: str) -> Any:
+    raise ValueError(f"{name} is not allowed")  # NaN, Infinity, -Infinity
+
+
+def _finite_float(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value):  # 1e999 overflows to infinity
+        raise ValueError("number out of range")
+    return value
+
+
 async def _json_body(request: Request) -> Dict[str, Any]:
+    """The request's JSON object, read in pieces and never more than the limit.
+
+    A declared length over the limit is refused without reading (an early exit
+    only: the length can be missing or wrong, so the count below is the guard).
+    """
+    too_large = GatewayError.of("request_too_large", "the request body is too large")
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > limits.MAX_CONTROL_BODY_BYTES:
-        raise GatewayError.of("request_too_large", "the request body is too large")
-    raw = await request.body()
-    if len(raw) > limits.MAX_CONTROL_BODY_BYTES:
-        raise GatewayError.of("request_too_large", "the request body is too large")
+        raise too_large
+    received = bytearray()
+    async for chunk in request.stream():
+        if len(received) + len(chunk) > limits.MAX_CONTROL_BODY_BYTES:
+            raise too_large
+        received.extend(chunk)
     try:
-        body = json.loads(raw.decode("utf-8"))
+        body = json.loads(
+            bytes(received).decode("utf-8"),
+            parse_constant=_no_constant,
+            parse_float=_finite_float,
+        )
     except (UnicodeDecodeError, ValueError) as exc:
         raise GatewayError.of(
             "invalid_request", "the body is not valid JSON", field="body"

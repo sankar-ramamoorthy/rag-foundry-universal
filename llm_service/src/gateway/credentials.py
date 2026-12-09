@@ -12,6 +12,12 @@ FR-002, FR-047, FR-053).
 The values are read from their files when used, so every worker on the volume
 sees a replaced key at once. Nothing here raises for a filesystem problem: the
 routes stay disabled and the service, including Ask, starts as before.
+
+Creating anything happens only in ``ensure()``, which the application runs once
+at start-up. A request reads credentials and never creates them: a missing or
+damaged one makes the routes refuse with ``gateway_unavailable``. The caller-token
+file is mode 0644 on purpose and is safe only in its dedicated directory, which
+the packaged runtime mounts read-only; check the actual mount when packaging.
 """
 
 from __future__ import annotations
@@ -36,13 +42,26 @@ FINGERPRINT_FILE = "fingerprint.key"
 
 _VALID = re.compile(r"[A-Za-z0-9_-]{43}")  # 32 random bytes, base64url, no padding
 
+# The container's locations. On Windows these would be directories at the root of
+# the current drive, so a native run creates nothing there unless the variables
+# name a directory (review of slice 1, finding 5).
+DEFAULT_STATE_DIR = Path("/runtime/gateway")
+DEFAULT_TOKEN_DIR = Path("/gateway-token")
+NATIVE_WINDOWS = os.name == "nt"
+
 
 def state_dir() -> Path:
-    return Path(os.getenv("LLM_GATEWAY_STATE_DIR", "/runtime/gateway"))
+    configured = os.getenv("LLM_GATEWAY_STATE_DIR")
+    return Path(configured) if configured else DEFAULT_STATE_DIR
 
 
 def token_dir() -> Path:
-    return Path(os.getenv("LLM_GATEWAY_TOKEN_DIR", "/gateway-token"))
+    configured = os.getenv("LLM_GATEWAY_TOKEN_DIR")
+    return Path(configured) if configured else DEFAULT_TOKEN_DIR
+
+
+def _may_create(variable: str) -> bool:
+    return bool(os.getenv(variable)) or not NATIVE_WINDOWS
 
 
 def new_token() -> str:
@@ -135,6 +154,12 @@ def _ensure_token() -> None:
         write_token_file(new_token())  # no lock is possible without a state dir
 
 
+def register() -> None:
+    """Register the current values for redaction. Read-only; cheap enough to run
+    on every request, so a worker also learns a key another worker replaced."""
+    _register()
+
+
 def _register() -> None:
     values: List[Optional[str]] = [caller_token(), admin_secret()]
     for name in (SIGNING_FILE, FINGERPRINT_FILE):
@@ -149,7 +174,14 @@ def ensure() -> None:
     (without the error text, which can name paths) and leaves the affected routes
     disabled; it never stops the service.
     """
-    for step, what in ((_ensure_state, "keys"), (_ensure_token, "caller token")):
+    steps = (
+        (_ensure_state, "keys", "LLM_GATEWAY_STATE_DIR"),
+        (_ensure_token, "caller token", "LLM_GATEWAY_TOKEN_DIR"),
+    )
+    for step, what, variable in steps:
+        if not _may_create(variable):
+            logger.info("gateway %s not created: set %s to enable", what, variable)
+            continue
         try:
             step()
         except OSError:

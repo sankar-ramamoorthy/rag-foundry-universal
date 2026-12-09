@@ -3,7 +3,13 @@
 Writes are atomic: a temporary file in the same directory, then a rename, so a
 reader never sees a partial file and a failed write leaves the old one intact.
 The cross-process lock is the same advisory ``flock`` that the model policy
-uses, and is a no-op where it is unavailable (local Windows development).
+uses. Known limits, accepted for the first release:
+
+* Where ``fcntl`` is unavailable (native Windows development) the lock does
+  nothing, so concurrent native Windows operation is not validated. The packaged
+  runtime is Linux.
+* Replacement is atomic, not crash-durable: the file is not ``fsync``-ed, so a
+  power loss just after a write can lose it. A reader never sees a partial file.
 """
 
 from __future__ import annotations

@@ -10,6 +10,14 @@ decides where a request goes and who it is sent as: the provider, the address
 without user or password, every header name, every header value that is not a
 classified credential, and the account selectors the library would read from the
 environment. Only classified credentials may rotate (FR-005, FR-028).
+
+One operation reads the registry once. ``resolve`` and ``current`` return a
+``Connection`` that carries the resolved configuration it was built from, and the
+fingerprint and the approval are computed from that object, never from a second
+reading (review of slice 1, finding 4). The registry is replaced when a policy
+changes, so two readings in one operation could describe two configurations. An
+API version, where one is configured, travels in the address or in a header, and
+both are fingerprinted; the registry has no separate version field.
 """
 
 from __future__ import annotations
@@ -19,12 +27,12 @@ import hmac
 import json
 import os
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
-from src.core.model_registry import ResolvedModel, get_registry
+from src.core.model_registry import ModelRegistry, ResolvedModel, get_registry
 from src.gateway import credentials
 from src.gateway.errors import GatewayError
 
@@ -72,6 +80,9 @@ class Connection:
     provider: str
     kind: str  # ollama or hosted
     address: str  # normalised, without user or password
+    # The configuration this connection was built from: the snapshot that the
+    # fingerprint and the transport use. Holds credentials, so never shown.
+    resolved: ResolvedModel = field(repr=False, compare=False)
 
 
 def _provider_of(route: str) -> str:
@@ -96,8 +107,7 @@ def normalise_address(url: str) -> Optional[str]:
     return f"{address}?{parts.query}" if parts.query else address
 
 
-def _identity(model: str) -> Tuple[str, str]:
-    registry = get_registry()
+def _identity(model: str, registry: ModelRegistry) -> Tuple[str, str]:
     if registry.has_alias(model):
         return "alias", model
     if "/" in model:
@@ -137,31 +147,39 @@ def _build(identity_kind: str, name: str, resolved: ResolvedModel) -> Connection
         provider=provider,
         kind="hosted" if hosted else "ollama",
         address=address,
+        resolved=resolved,
     )
 
 
-def _resolve_model(model: str) -> ResolvedModel:
+def _resolve_model(model: str, registry: ModelRegistry) -> ResolvedModel:
     try:
-        return get_registry().resolve(None, model)
+        return registry.resolve(None, model)
     except ValueError as exc:  # includes UnknownModelAliasError
         raise GatewayError.of(
             "invalid_request", "the model is not known to this service", field="model"
         ) from exc
 
 
-def resolve(model: str) -> Connection:
-    """The connection a model string is served through, as configured now."""
-    identity_kind, name = _identity(model)
-    return _build(identity_kind, name, _resolve_model(model))
+def resolve(model: str, registry: Optional[ModelRegistry] = None) -> Connection:
+    """The connection a model string is served through, as configured now. Reads
+    the registry once, or uses the one given."""
+    registry = registry or get_registry()
+    identity_kind, name = _identity(model, registry)
+    return _build(identity_kind, name, _resolve_model(model, registry))
 
 
-def _probe(identity_kind: str, name: str) -> ResolvedModel:
+def _probe(identity_kind: str, name: str, registry: ModelRegistry) -> ResolvedModel:
     """The configuration of a connection by name, whatever model it serves."""
-    return _resolve_model(name if identity_kind == "alias" else f"{name}/probe")
+    return _resolve_model(
+        name if identity_kind == "alias" else f"{name}/probe", registry
+    )
 
 
-def current(identity_kind: str, name: str) -> Connection:
-    return _build(identity_kind, name, _probe(identity_kind, name))
+def current(
+    identity_kind: str, name: str, registry: Optional[ModelRegistry] = None
+) -> Connection:
+    registry = registry or get_registry()
+    return _build(identity_kind, name, _probe(identity_kind, name, registry))
 
 
 def account_selectors(provider: str) -> Dict[str, str]:
@@ -182,10 +200,10 @@ def _keyed(label: str, value: str) -> str:
     return hmac.new(key, message, hashlib.sha256).hexdigest()
 
 
-def fingerprint(identity_kind: str, name: str) -> str:
-    """A keyed fingerprint of where and as whom requests to this connection go."""
-    resolved = _probe(identity_kind, name)
-    connection = _build(identity_kind, name, resolved)
+def fingerprint_of(connection: Connection) -> str:
+    """A keyed fingerprint of where and as whom requests to this connection go,
+    computed from the connection's own snapshot."""
+    resolved = connection.resolved
     classified: set[str] = set(CREDENTIAL_HEADERS)
     classified.update(h.lower() for h in resolved.credential_headers or ())
     headers = sorted(
@@ -199,6 +217,11 @@ def fingerprint(identity_kind: str, name: str) -> str:
         "selectors": account_selectors(connection.provider),
     }
     return _keyed("routing", json.dumps(routing, sort_keys=True, separators=(",", ":")))
+
+
+def fingerprint(identity_kind: str, name: str) -> str:
+    """The fingerprint of a connection by name, from one reading of the registry."""
+    return fingerprint_of(current(identity_kind, name))
 
 
 def is_local_ollama(provider: str, address: str, route: str) -> bool:
@@ -225,7 +248,7 @@ def make_approval(identity_kind: str, name: str) -> Dict[str, str]:
     """A new approval record for a connection the registry knows (FR-025). It holds
     the provider and a keyed fingerprint of the address, and a fresh identifier
     (FR-054)."""
-    registry = get_registry()
+    registry = get_registry()  # read once: the check and the record agree
     known = (
         (identity_kind == "alias" and registry.has_alias(name))
         or (
@@ -240,7 +263,7 @@ def make_approval(identity_kind: str, name: str) -> Dict[str, str]:
             f"{identity_kind} '{name}' is not known to this service",
             field="approve",
         )
-    connection = current(identity_kind, name)
+    connection = current(identity_kind, name, registry)
     return {
         "id": secrets.token_hex(8),
         "kind": identity_kind,
@@ -251,24 +274,24 @@ def make_approval(identity_kind: str, name: str) -> Dict[str, str]:
     }
 
 
-def approval_id(
-    identity_kind: str, name: str, route: str, settings: Dict[str, Any]
+def approval_for(
+    connection: Connection, settings: Dict[str, Any], route: Optional[str] = None
 ) -> Optional[str]:
     """The identifier of the approval that covers this connection now, or None.
+
+    ``route`` is the model route the caller asked for; it defaults to the
+    connection's own and matters only for the local-Ollama cloud-tag exclusion.
 
     An explicit approval covers a connection only while its provider and address
     are the ones that were approved, so it does not follow a repointed alias to a
     new provider or address (FR-045). Otherwise the built-in approval for the
     standard local Ollama applies, if it has not been withdrawn (FR-026).
     """
-    try:
-        connection = current(identity_kind, name)
-    except GatewayError:
-        return None
+    route = connection.route if route is None else route
     for approval in settings["approvals"]:
         if (
-            approval["kind"] == identity_kind
-            and approval["name"] == name
+            approval["kind"] == connection.identity_kind
+            and approval["name"] == connection.name
             and approval["provider"] == connection.provider
             and hmac.compare_digest(
                 approval["address"], _keyed("approval-address", connection.address)
@@ -283,9 +306,20 @@ def approval_id(
     return None
 
 
+def approval_id(
+    identity_kind: str, name: str, route: str, settings: Dict[str, Any]
+) -> Optional[str]:
+    """``approval_for`` for a connection given by name, from one registry reading."""
+    try:
+        connection = current(identity_kind, name)
+    except GatewayError:
+        return None
+    return approval_for(connection, settings, route)
+
+
 def list_approved(settings: Dict[str, Any]) -> List[Dict[str, str]]:
     """What a caller may ask for: each approved connection and its kind."""
-    registry = get_registry()
+    registry = get_registry()  # one reading for the whole listing
     candidates: List[Tuple[str, str]] = [("alias", a) for a in registry.aliases()]
     candidates += [("endpoint", e["name"]) for e in registry.describe_endpoints()]
     candidates += [
@@ -296,10 +330,10 @@ def list_approved(settings: Dict[str, Any]) -> List[Dict[str, str]]:
     listed: List[Dict[str, str]] = []
     for identity_kind, name in candidates:
         try:
-            connection = current(identity_kind, name)
+            connection = current(identity_kind, name, registry)
         except GatewayError:
             continue  # not usable through the gateway at all
-        if approval_id(identity_kind, name, connection.route, settings) is not None:
+        if approval_for(connection, settings) is not None:
             listed.append(
                 {"name": name, "type": identity_kind, "kind": connection.kind}
             )

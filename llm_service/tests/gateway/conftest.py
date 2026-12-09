@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from src.core import model_registry
 from src.core.model_registry import ModelRegistry
+from src.gateway import credentials
 from tests.gateway import network_guard
 
 CALLER_TOKEN = "caller-token-synthetic-0123456789abcdef"
@@ -97,6 +98,7 @@ def creds(gw, monkeypatch):
     """Operator-supplied credentials, for deterministic route tests."""
     monkeypatch.setenv("LLM_GATEWAY_TOKEN", CALLER_TOKEN)
     monkeypatch.setenv("LLM_ADMIN_SECRET", ADMIN_SECRET)
+    credentials.ensure()  # what the application does once at start-up
     return gw
 
 

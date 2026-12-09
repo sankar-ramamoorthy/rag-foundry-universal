@@ -3,7 +3,7 @@ title: "Gateway slice 1 (control plane): verification"
 date: 2026-12-08
 type: test-result
 status: current
-summary: "Offline: 256 new tests pass; full llm_service suite 488 passed; ruff clean; whole-project Pyright unchanged at 637 errors. No provider call, completion, adapter, price or capture work is in this slice."
+summary: "Offline: 366 new tests pass; full llm_service suite 598 passed; ruff clean; whole-project Pyright unchanged at 637 errors. No provider call, completion, adapter, price or capture work is in this slice."
 tags: [llm-service, gateway, phase-6]
 related:
   - "[Spec 022](/specs/022-tool-capable-gateway/spec.md)"
@@ -20,19 +20,20 @@ directories only. No live inference, no provider traffic, no deployment.
 
 | Check | Result |
 |---|---|
-| New gateway tests (`llm_service/tests/gateway/`) | 256 passed, 1 skipped (POSIX file modes, skipped on Windows) |
-| Full `llm_service` suite | 488 passed, 2 skipped |
+| New gateway tests (`llm_service/tests/gateway/`) | 366 passed, 1 skipped (POSIX file modes, skipped on Windows) |
+| Full `llm_service` suite | 598 passed, 2 skipped |
 | Ruff on every changed and new file | clean |
 | Pyright, new gateway code, its tests, `model_registry.py` | 0 diagnostics |
 | Pyright, `main.py` | 6, the same 6 as before this slice |
-| Pyright, whole project | 637 errors before and after; 539 files before, 558 after (the new files); no file's count changed |
+| Pyright, whole project | 637 errors before and after; 539 files before, 561 after (the new files); no file's count changed |
 
 The two skips are platform skips, not failures. Run locally with
 `LITELLM_MODE=PRODUCTION`; without it two older tests read a developer's local
 `.env` (unrelated to this slice, as before).
 
-Tests by file: connections 56, pins 60, routes 59, settings 35, errors and
-limits 26, credentials 16, privacy and Ask 5.
+Tests by file: hardening 76, pins 60, connections 56, routes 59, settings 35,
+errors and limits 26, initialization 20, credentials 16, snapshot 14, privacy and
+Ask 5.
 
 ## The nine safeguards
 
@@ -59,6 +60,47 @@ identifier, a pin valid under any approval, the signature not checked, equal
 credentials accepted, no 60-second margin, an invalid update half written). The
 first run of the last one was not caught, so four cases that combine a valid and
 an invalid part were added; all eight are now caught and the code is restored.
+
+## Corrections after the independent source review (2026-12-09)
+
+A static review of the six files found five implementation problems, none
+architectural. Each was reproduced by a failing test first, then fixed.
+
+| # | Finding | Fix | Tests |
+|---|---|---|---|
+| 1 | `NaN` (and out-of-range numbers such as `1e999`) passed the timeout checks, because every ordered comparison with `NaN` is false, and the JSON decoder accepts `NaN` | The decoder rejects `NaN`, `Infinity`, `-Infinity` and overflowing numbers; the numeric check also requires a finite value | `test_hardening.py`: 6 literals across 6 fields, admin updates, a 5,000-digit integer, the validator called directly |
+| 2 | The body was fully read before its size was checked, so a missing or false `Content-Length` bought unbounded buffering | The body is read in pieces and refused as soon as the 64 KB limit is passed; the early length check stays | Reader stops after about 17 pieces of 10,000 offered; a length that understates the body; exactly at the limit; many small pieces; a streamed 413 over HTTP |
+| 3 | Only `error.message` was scrubbed; a caller-chosen field name came back unscrubbed | `error.field` is scrubbed, limited to name characters and 64 characters; the message is scrubbed, printable ASCII and 240 characters. The signed pin in a successful reply is untouched | A token or admin secret used as a field name, as a nested setting name and as an approval name; control characters; 500-character names; ordinary names still named |
+| 4 | Issuing read the registry three times, so a policy change between reads could mix two configurations | One `Connection` snapshot carries the resolved configuration; the route, approval and fingerprint all come from it. `verify_connection` returns the snapshot it checked | `test_snapshot.py`: exactly one registry reading per issue and per verify; a registry replaced mid-operation; the snapshot fingerprint equals the current one |
+| 5 | Every request ran credential creation, so even an unauthenticated request could write files, and native Windows writes `C:\runtime` and `C:\gateway-token` | Creation happens only at start-up. Requests read, and a missing or damaged credential gives 503 `gateway_unavailable`. On native Windows nothing is created unless the two directory variables are set | `test_initialization.py`: nothing created by any request before or after start-up; no drive-root writes; deleted and damaged credentials close the routes and are not repaired by a request; an operator-supplied token needs no file |
+
+FR-028's API version: the registry has no version field and the completion path
+passes none, so a version can only be set in the address or in a header. Both are
+fingerprinted (tests added), and a test fails if the registry ever gains a version
+field.
+
+Provider settings: `seed` is now refused for Anthropic (its Messages API has no
+seed), rather than accepted and dropped. The Ollama-only settings were already
+refused on every hosted route; tests now cover both hosted providers used here.
+
+The files that held the earlier mistaken `C:\gateway-token` and `C:\runtime`
+directories were synthetic. The cause of their recreation at 1:41 PM on
+2026-12-09 is still unidentified: the test suite was shown not to touch those
+paths, and the review's mechanism (request-time creation under native Windows
+defaults) now cannot occur from any request.
+
+## Limits accepted for the first release
+
+- The caller-token file is mode 0644, acceptable only in its dedicated,
+  read-only shared volume. Check the real mount when packaging.
+- The cross-process lock does nothing on native Windows; concurrent native
+  Windows operation is not validated. The packaged runtime is Linux.
+- Replacement is atomic, not crash-durable (no `fsync`).
+- `run_seconds` is a whole number. The runtime's wall time can be fractional, so
+  the runtime must round the worker lifetime up, never down.
+- The registry is replaced per process when a policy changes; other workers see
+  the change when their own registry is next rebuilt. That is the existing
+  behaviour and is not changed here.
 
 ## Changes outside the new package
 

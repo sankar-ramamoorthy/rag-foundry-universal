@@ -46,6 +46,16 @@ Decisions that follow from the spec:
 - **Fingerprint and approval order at verification**: signature, expiry,
   fingerprint (409 `pin_connection_changed`), then approval (403
   `connection_not_approved`).
+- **Start-up creates, requests read.** `gateway.start()` runs `credentials.ensure()`
+  once. A request never creates a file or a directory; a missing or damaged
+  credential makes the routes refuse with `gateway_unavailable`. On native
+  Windows nothing is created at the drive root unless
+  `LLM_GATEWAY_STATE_DIR` and `LLM_GATEWAY_TOKEN_DIR` name a directory.
+- **One registry reading per operation.** Issuing and verifying a pin read the
+  registry once; the route, the approval and the fingerprint come from that
+  `Connection` snapshot. The registry is replaced when a policy changes, so
+  separate readings could disagree. FR-028's API version is fingerprinted where
+  it is configured (address or header); the registry has no separate field.
 - **Tests offline.** A per-test guard refuses any socket connection or name
   lookup, and each test asserts it saw none. State lives in temporary
   directories; credentials are synthetic.
@@ -59,3 +69,19 @@ Decisions that follow from the spec:
   modified files add none. Sanitized evidence is in
   `DOCS/test_results/`.
 - No deployment, live inference or credential change.
+
+## Carried into slice 2
+
+- **The transport uses the verified snapshot.** `pins.verify_connection` returns
+  the claims and the `Connection` that was checked. The outbound request must be
+  built from that object (address, headers, credentials) and must not resolve
+  the connection again after verification. Slice 2 needs a test that fails if it
+  does.
+- **`run_seconds` is a whole number of seconds.** The runtime's wall time can be
+  fractional; the runtime rounds the worker lifetime up before it asks, never
+  down. To be confirmed with the runtime side.
+- **The caller-token file is mode 0644.** That is acceptable only in its
+  dedicated, read-only shared volume. Check the real mount and the runtime's
+  access when packaging.
+- **Persistence is atomic, not crash-durable** (no `fsync`), and the cross-process
+  lock does nothing on native Windows. Neither is to be claimed otherwise.
