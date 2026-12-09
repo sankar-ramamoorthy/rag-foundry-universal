@@ -12,6 +12,8 @@ from shared.runtime_provenance import install_version_route
 from src.api.v1.models import GenerateRequest
 from src.api.v1 import admin  # WP-M7: runtime model policy admin endpoints
 from src.api.v1 import summarize  # 🔥 MS7-IS2: Import summarize module
+from src import gateway  # spec 022: inference gateway (control plane)
+from src.gateway import routes as gateway_routes
 from src.core.config import (
     DEFAULT_LLM_PROVIDER,
     OLLAMA_MODEL,
@@ -38,6 +40,7 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     configure_logging()  # issue #505: at startup, not on import
+    gateway.start()  # spec 022: credentials; never blocks start-up
     yield
 
 
@@ -47,6 +50,7 @@ install_version_route(app, "llm_service")
 # 🔥 MS7-IS2: Add summarize router FIRST (prefix=/v1/summarize)
 app.include_router(summarize.router)
 app.include_router(admin.router)
+app.include_router(gateway_routes.router)  # spec 022 (#516)
 
 
 def _reply_text(exc: Exception) -> str:

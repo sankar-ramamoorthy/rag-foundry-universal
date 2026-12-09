@@ -23,11 +23,12 @@ New package `llm_service/src/gateway/`. Nothing in Ask's path changes.
 | --- | --- |
 | `errors.py` | `GatewayError`, the error codes and statuses, the reply envelope |
 | `limits.py` | Built-in ceilings and their highest settable values (FR-018) |
+| `store.py` | Atomic file write and the advisory lock, shared by credentials and settings |
 | `credentials.py` | Caller token, admin secret, signing key and fingerprint key: environment or generated, persisted, checked equal |
 | `settings.py` | `settings.json`: approvals and ceilings, atomic write under a lock, whole-update validation |
 | `connections.py` | Resolve a model with the existing registry; provider and address rules; approval check; routing fingerprint |
 | `pins.py` | Pin payload, signature, size limit, issue and verify |
-| `routes.py` | The five routes, manual JSON parsing, authentication |
+| `routes.py` | The four routes, manual JSON parsing, authentication |
 
 Decisions that follow from the spec:
 
