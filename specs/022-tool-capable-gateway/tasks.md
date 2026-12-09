@@ -47,3 +47,50 @@ refer to [spec.md](spec.md).
 - [x] T022 Draft PR #517 updated; report to the owner.
 
 Not in this slice: the completion route, transport, adapters, prices, capture.
+
+---
+
+# Tasks: slice 2, completion route and OpenAI-compatible transport
+
+Issue #516. Scope and acceptance criteria:
+[slice-2-openai-transport.md](slice-2-openai-transport.md). Every task writes its
+failing test first. Authorized 2026-12-09, for this slice only.
+
+## Setup
+
+- [x] S2-0 Slice document, tasks, plan and spec status updated before any code;
+      branch `feat/516-gateway-slice-2-openai-transport`; draft PR.
+- [ ] S2-1 Mock provider (loopback, scripted replies, request recorder) and the
+      guard extension that allows only the mock's address and port.
+
+## Tests first, then code
+
+- [ ] S2-2 Errors: `provider_attempt`, `provider_status` and `usage` on the
+      envelope; the 413 states its limit (criteria 2, FR-051).
+- [ ] S2-3 Connection snapshot carries its account selectors; the fingerprint is
+      computed from the snapshot alone (criteria 6, 8).
+- [ ] S2-4 Request validation: bounded reading, text only, tools, tool choice,
+      response format, per-call bounds, continuation, refusals (criteria 2, 3, 4).
+- [ ] S2-5 OpenAI-compatible outbound request: pinned model, routing inputs equal
+      to the fingerprint, settings applied or refused, credentials by precedence
+      (criteria 5, 6, 7).
+- [ ] S2-6 Transport: one attempt, total deadline, bounded and decoded reply,
+      attempt states, resources released, proxy and certificate environment
+      ignored (criteria 9, 10, 11, 13).
+- [ ] S2-7 Reply parsing: malformed replies, usage, finish reason, overflow
+      signal, continuation (criteria 12, 14, 15, 16, 17).
+- [ ] S2-8 The route: order of checks, no second resolution, the reply and error
+      shapes, logging (criteria 1, 8, 18).
+- [ ] S2-9 Ask and `/generate` unchanged, no network except the mock, no
+      tokenizer (criteria 13, 19, 20).
+
+## Finish
+
+- [ ] S2-10 Ruff, Pyright comparison (no new diagnostics), full `llm_service`
+      suite, CI on the final commit; verification record in `DOCS/test_results/`;
+      `DOCS/status.md` updated.
+- [ ] S2-11 Draft PR updated; report to the owner with commit references,
+      deviations and unresolved blockers.
+
+Not in this slice: other routes, prices, capture, cancellation, product
+integration, deployment, live inference.
