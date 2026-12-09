@@ -4,8 +4,9 @@
 
 **Created**: 2026-12-08
 
-**Status**: Draft. Architecture accepted and interface agreed with the
-runtime side (2026-12-08). Not authorized for implementation.
+**Status**: Accepted at revision 550a2da (owner, 2026-12-08); interface
+agreed with the runtime side. **Slice 1 only is authorized**
+([plan](plan.md), [tasks](tasks.md)). Later slices are not.
 
 **Tracking Issue**: #516
 
@@ -63,7 +64,10 @@ See [names and errors](#names-and-errors).
 - **FR-001**: The pin, completion and limits routes require a bearer token; the
   admin routes require a separate admin secret, and the token does not open
   them. Both are compared in constant time. Without one configured its routes
-  are disabled, never open.
+  are disabled, never open. A wrong admin secret is a 403
+  `admin_unauthorized`, so that 401 means the caller token only.
+- **FR-053**: The token and the admin secret must differ. If they are equal,
+  every gateway route is refused with 503 `gateway_unavailable`.
 - **FR-002**: Nobody edits `.env` to connect the runtime. If no token is
   supplied, the service creates one in a directory that holds nothing else. The
   packaged runtime mounts that directory read-only, reads the token from it and
@@ -97,6 +101,9 @@ See [names and errors](#names-and-errors).
   including a remote Ollama, need explicit approval. This approval trusts the
   operator's own Ollama installation: the exclusion goes by name and does not
   guarantee that Ollama never forwards a request elsewhere.
+- **FR-054**: Each approval gets a new identifier when it is made, and a pin
+  records it. Withdrawing an approval and approving again does not revive the
+  pins issued before the withdrawal.
 - **FR-045**: An approval is bound to the provider and the address the
   connection had when approved. If the registry or environment changes either,
   the connection is not approved until approved again, even under the same
@@ -126,7 +133,14 @@ See [names and errors](#names-and-errors).
   every header that is not a credential under FR-005. An unclassified header is
   therefore never treated as rotatable. The gateway sends to the fingerprinted
   address. Account selectors taken from environment variables, such as an
-  organization, are not covered.
+  organization, are not covered, except as follows. The OpenAI organization
+  and project environment variables (`OPENAI_ORGANIZATION`, `OPENAI_ORG_ID`,
+  `OPENAI_PROJECT_ID`) are included for the `openai` route. No other route has
+  an account selector the gateway knows of. Not covered, and so unsupported:
+  attribution headers a library adds from the environment (such as
+  OpenRouter's site and application names) and any selector a later library
+  version reads. A transport must send exactly the selectors that were
+  fingerprinted.
 - **FR-029**: The pin request states `run_seconds`: the longest the run's
   worker can live, which the runtime sets to the investigation's effective
   wall time plus 15 seconds. The pin expires `run_seconds` plus a fixed 60
@@ -268,6 +282,19 @@ See [names and errors](#names-and-errors).
 
 - **FR-018**: The gateway has its own ceilings for output tokens, timeout,
   context window, request size and run duration, separate from Ask's.
+
+  | Ceiling | Starts at | Highest settable |
+  | --- | --- | --- |
+  | `max_output_tokens` | 8,192 | 1,000,000 |
+  | `timeout_seconds` | 300 | 3,615 |
+  | `context_window` | 32,768 | 4,194,304 |
+  | `max_request_bytes` | 1,048,576 | 33,554,432 |
+  | `run_seconds` | 315 | 3,615 |
+
+  A value that is not a whole number, is not positive or is above its highest
+  setting is refused.
+- **FR-055**: A settings update is checked as a whole and applied atomically.
+  An invalid one changes nothing and leaves the previous settings in force.
 - **FR-051**: A pin request or call value above a ceiling is a 422
   `over_ceiling`. Every 422 names the offending request field in `error.field`,
   and states `error.limit` where the limit is a number. A request larger than
@@ -288,7 +315,8 @@ See [names and errors](#names-and-errors).
   route and gives: an input rate and an output rate, as decimals per 1,000,000
   tokens; one ISO 4217 currency; the date declared; and a valid-until date.
 - **FR-035**: A model without a declaration is fully usable when no money
-  ceiling is requested.
+  ceiling is requested. Until prices exist (slice 5), a pin request that
+  names `price_currency` is refused with 422 `unsupported_setting`.
 - **FR-036**: A pin request that will enforce money names its currency. The pin
   is refused, with nothing sent, if there is no declaration, the currency
   differs (there is no conversion) or the declaration ends before the pin
@@ -427,7 +455,7 @@ Agreed with the runtime side on 2026-12-08.
 | Status | Codes |
 | --- | --- |
 | 401 | `unauthorized` (caller token only, so a re-read is the right response) |
-| 403 | `connection_not_approved` |
+| 403 | `connection_not_approved`, `admin_unauthorized` (admin routes only) |
 | 409 | `pin_invalid`, `pin_expired`, `pin_connection_changed` |
 | 413 | `request_too_large` |
 | 422 | `invalid_request`, `unsupported_setting`, `unsupported_content`, `unsupported_provider`, `over_ceiling`, `price_not_declared`, `price_currency_mismatch`, `price_expires_too_soon` |
@@ -438,10 +466,11 @@ Agreed with the runtime side on 2026-12-08.
 ## Before implementation
 
 - Done: the interface is agreed with the runtime side (2026-12-08).
-- This specification and
+- Done: this specification and
   [ADR-060](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md) are
-  accepted.
-- The owner authorizes #516.
+  accepted (revision 550a2da).
+- Done for slice 1 only: the owner authorizes #516. Each later slice needs its
+  own authorization.
 
 ## Out of scope
 

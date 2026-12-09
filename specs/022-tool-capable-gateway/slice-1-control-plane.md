@@ -1,7 +1,8 @@
 # Slice 1: gateway control plane, no provider calls
 
-Part of #516, spec 022. **Not authorized for implementation.** It starts only
-when the owner accepts the spec and ADR-060 and authorizes #516.
+Part of #516, spec 022. **Authorized by the owner (2026-12-08), for this slice
+only.** Slice 2 and later need their own authorization. Plan and tasks:
+[plan.md](plan.md), [tasks.md](tasks.md).
 
 ## Why this slice first
 
@@ -76,9 +77,10 @@ offline guard from the feasibility tests, so any connection is a failure.
 - Owner acceptance of spec 022 and ADR-060, and authorization of #516.
 - The existing resolver, `models.yaml` and the `/runtime` volume. Nothing new
   is installed.
-- A decision on the local `pyright` hook for the commits (#520). The hook checks
-  the whole project, which already has errors, and the earlier permission to skip
-  it covered one commit only.
+- The local `pyright` hook (#520) checks the whole project, which already has
+  errors. The owner allowed skipping it for #516 commits only, on condition
+  that Pyright is run first and the new and modified code adds no diagnostics.
+  The exception ends when #516 closes or #520 sets the policy.
 - No dependency on the runtime side: its adapter is a later, separate piece of
   work. Nothing here is deployed or run against a live provider.
 

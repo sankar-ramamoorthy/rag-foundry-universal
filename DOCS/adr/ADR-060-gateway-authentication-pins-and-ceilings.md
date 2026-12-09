@@ -2,7 +2,7 @@
 title: "ADR-060: Gateway authentication, approved connections, signed pins and runtime settings"
 date: 2026-12-08
 type: adr
-status: proposed
+status: accepted
 related:
   - "[Spec 022: tool-capable inference gateway](/specs/022-tool-capable-gateway/spec.md)"
   - "[Feasibility results](/DOCS/test_results/2026-12-08-516-gateway-raw-reply-feasibility.md)"
@@ -10,9 +10,9 @@ related:
 
 # Gateway authentication, approved connections, signed pins and runtime settings
 
-Proposed. The owner accepted the architecture on 2026-12-08 and the interface
-is agreed with the runtime side. This becomes accepted when the owner accepts
-this text with #516. Nothing here is implemented.
+Accepted by the owner at revision 550a2da (2026-12-08); the interface is agreed
+with the runtime side. Implementation proceeds slice by slice under #516, and
+only slice 1 is authorized.
 
 ## Context
 
@@ -53,6 +53,8 @@ per-call enforcement and must not keep either.
   holds no readable address, credential or model list, so it is a filter over
   the registry, not a second one.
 - A name given a new provider or address is not approved until approved again.
+- Each approval carries an identifier that a pin records, so withdrawing and
+  approving again does not revive earlier pins.
 - Access is denied by default. The one exception is written into the policy at
   first start: the standard local Ollama server, recognised by provider and
   resolved address (loopback or `host.docker.internal`, port 11434), without
