@@ -47,7 +47,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 import yaml
@@ -121,6 +121,12 @@ class ResolvedModel:
     # logged or compared ResolvedModel cannot leak or be keyed by a secret.
     api_key: Optional[str] = field(default=None, repr=False, compare=False)
     extra_headers: Optional[Dict[str, str]] = field(
+        default=None, repr=False, compare=False
+    )
+    # Spec 022 (FR-005): names of headers in `extra_headers` that carry a
+    # credential, so the inference gateway lets only those rotate. Descriptive
+    # only: nothing in /generate reads it.
+    credential_headers: Optional[Tuple[str, ...]] = field(
         default=None, repr=False, compare=False
     )
 
@@ -364,6 +370,12 @@ class ModelRegistry:
             if isinstance(raw_headers, dict) and raw_headers
             else None
         )
+        raw_credential_headers = entry.get("credential_headers")
+        credential_headers = (
+            tuple(str(name) for name in raw_credential_headers)
+            if isinstance(raw_credential_headers, list) and raw_credential_headers
+            else None
+        )
         return ResolvedModel(
             alias=alias,
             model=model,
@@ -371,6 +383,7 @@ class ModelRegistry:
             timeout=float(timeout),
             api_key=entry.get("api_key") or None,
             extra_headers=extra_headers,
+            credential_headers=credential_headers,
         )
 
 

@@ -1176,6 +1176,24 @@ deployed host picks this up at its next image rebuild. Other services still
 resolve at start (#41). See
 [the comparison with 1.93.0](/DOCS/test_results/2026-12-07-507-litellm-pin-compatibility.md).
 
+## Inference gateway, control plane (spec 022, #516)
+
+Slice 1 of the tool-capable inference gateway is merged (PR #517). It adds
+`llm_service/src/gateway/` and four routes under `/v1/gateway`: pin issue and
+limits (caller token) and settings and revoke (admin secret). It holds the
+credentials, approved connections, ceilings, signed pins and their verification.
+It makes **no provider call**: there is no completion route, transport, adapter,
+price or capture yet, and nothing uses the routes. Ask is unchanged. Nothing is
+deployed. A native Windows run needs `LLM_GATEWAY_STATE_DIR` and
+`LLM_GATEWAY_TOKEN_DIR`, or the gateway stays unavailable.
+
+Evidence: 411 gateway tests, the existing `llm_service` suite and all five CI
+checks, after two independent source reviews. See
+[the verification record](/DOCS/test_results/2026-12-08-516-slice-1-verification.md),
+[spec 022](/specs/022-tool-capable-gateway/spec.md) and
+[ADR-060](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md).
+Slices 2 to 6 are not authorized. #516 stays open for them.
+
 ## Known issues
 
 **Production-correctness track (WP-R1–R8) is substantially closed.**
