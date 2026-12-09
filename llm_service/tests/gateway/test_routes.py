@@ -393,6 +393,38 @@ def test_an_empty_update_shows_the_current_settings(client):
     assert body["ceilings"]["run_seconds"] == 315
 
 
+def _state_files():
+    directory = credentials.state_dir()
+    return {
+        path.name: (path.read_bytes(), path.stat().st_mtime_ns)
+        for path in sorted(directory.iterdir())
+    }
+
+
+def test_an_empty_update_writes_nothing_when_no_settings_exist(client):
+    pin = client.post(PIN, json=pin_request(), headers=CALLER).json()["pin"]
+    before = _state_files()
+
+    assert client.put(SETTINGS, json={}, headers=ADMIN).status_code == 200
+
+    assert _state_files() == before  # no settings file created, no key touched
+    assert not settings.settings_path().exists()
+    assert pins.verify(pin).name == "local"
+    assert CALLER_TOKEN == credentials.caller_token()
+
+
+def test_an_empty_update_leaves_an_existing_settings_file_and_pins_alone(client):
+    client.put(SETTINGS, json={"ceilings": {"max_output_tokens": 5000}}, headers=ADMIN)
+    pin = client.post(PIN, json=pin_request(), headers=CALLER).json()["pin"]
+    before = _state_files()
+
+    assert client.put(SETTINGS, json={}, headers=ADMIN).status_code == 200
+
+    assert _state_files() == before  # bytes and modification times identical
+    assert pins.verify(pin).name == "local"
+    assert credentials.admin_secret() == ADMIN_SECRET
+
+
 def test_a_ceiling_change_applies_to_new_pins_and_not_to_issued_ones(client):
     old = client.post(PIN, json=pin_request(), headers=CALLER).json()["pin"]
 

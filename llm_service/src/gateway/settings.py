@@ -180,6 +180,13 @@ def apply_update(body: Any) -> Dict[str, Any]:
         if key not in _UPDATE_KEYS:
             raise _bad("is not a setting", str(key))
     path = settings_path()
+    if not body:  # nothing to change: read, never write, never take the lock
+        try:
+            return load()
+        except SettingsUnreadable as exc:
+            raise GatewayError.of(
+                "gateway_unavailable", "the settings file cannot be read"
+            ) from exc
     try:
         with store.locked(path.with_suffix(".json.lock")):
             data = load()

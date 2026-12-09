@@ -3,7 +3,7 @@ title: "Gateway slice 1 (control plane): verification"
 date: 2026-12-08
 type: test-result
 status: current
-summary: "Offline: 254 new tests pass; full llm_service suite 486 passed; ruff clean; whole-project Pyright unchanged at 637 errors. No provider call, completion, adapter, price or capture work is in this slice."
+summary: "Offline: 256 new tests pass; full llm_service suite 488 passed; ruff clean; whole-project Pyright unchanged at 637 errors. No provider call, completion, adapter, price or capture work is in this slice."
 tags: [llm-service, gateway, phase-6]
 related:
   - "[Spec 022](/specs/022-tool-capable-gateway/spec.md)"
@@ -20,8 +20,8 @@ directories only. No live inference, no provider traffic, no deployment.
 
 | Check | Result |
 |---|---|
-| New gateway tests (`llm_service/tests/gateway/`) | 254 passed, 1 skipped (POSIX file modes, skipped on Windows) |
-| Full `llm_service` suite | 486 passed, 2 skipped |
+| New gateway tests (`llm_service/tests/gateway/`) | 256 passed, 1 skipped (POSIX file modes, skipped on Windows) |
+| Full `llm_service` suite | 488 passed, 2 skipped |
 | Ruff on every changed and new file | clean |
 | Pyright, new gateway code, its tests, `model_registry.py` | 0 diagnostics |
 | Pyright, `main.py` | 6, the same 6 as before this slice |
@@ -31,7 +31,7 @@ The two skips are platform skips, not failures. Run locally with
 `LITELLM_MODE=PRODUCTION`; without it two older tests read a developer's local
 `.env` (unrelated to this slice, as before).
 
-Tests by file: connections 56, pins 60, routes 57, settings 35, errors and
+Tests by file: connections 56, pins 60, routes 59, settings 35, errors and
 limits 26, credentials 16, privacy and Ask 5.
 
 ## The nine safeguards
@@ -73,7 +73,9 @@ an invalid part were added; all eight are now caught and the code is restored.
 ## Deviations and decisions to note
 
 - Four routes, not five: there is no admin read route. `PUT` with an empty body
-  returns the current settings.
+  returns the current settings and writes nothing: no settings file is created
+  or rewritten, no lock or key is touched, and issued pins stay valid (two tests;
+  the first version rewrote the file with identical values, fixed in review).
 - Admin failures return 403 `admin_unauthorized`; only the caller token returns 401.
 - The `openai` route needs an explicit address on the gateway; a hosted default
   would send traffic the fingerprint does not cover.
