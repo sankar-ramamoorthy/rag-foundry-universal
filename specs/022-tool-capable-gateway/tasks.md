@@ -106,7 +106,7 @@ PR, commits in the order below. Pyright exception scoped to #516 (`SKIP=pyright`
 
 - [x] S3-0 Slice document, tasks, plan and spec status committed before any code;
       branch; draft PR; baseline Pyright 637.
-- [ ] S3-1 Infrastructure (commit a): adapter dispatch by provider; profile table;
+- [x] S3-1 Infrastructure (commit a): adapter dispatch by provider; profile table;
       `openai` reads its profile and its tests pass untouched; continuation widened
       to bounded opaque JSON per route key; `api_version` in `RoutingInputs`, only
       in the fingerprint when set; profile key variables equal `models.yaml`.

@@ -64,6 +64,12 @@ LOCAL_OLLAMA_PORT = 11434
 # Headers that always carry a credential (FR-005). Compared in lower case.
 CREDENTIAL_HEADERS = ("authorization", "proxy-authorization", "x-api-key", "api-key")
 
+# The API version Anthropic's Messages API is called with when the registry entry
+# names none (owner decision, 2026-12-09). A registry entry names one with an
+# `anthropic-version` header; that header is then the version, not a collision.
+DEFAULT_ANTHROPIC_VERSION = "2023-06-01"
+ANTHROPIC_VERSION_HEADER = "anthropic-version"
+
 # Environment variables that select an account for a route and that the library
 # would read. Only the OpenAI route has any (FR-028). Attribution headers some
 # libraries add from the environment are not covered, and are unsupported.
@@ -216,18 +222,36 @@ class RoutingInputs:
     headers: Dict[str, str] = field(repr=False)
     credential_names: frozenset = field(repr=False)  # lower case
     selectors: Dict[str, str] = field(repr=False)
+    # The API version a route is called with, where it has one (Anthropic). It is
+    # part of the fingerprint only when set, so no other route's fingerprint, and
+    # no existing pin, changes.
+    api_version: Optional[str] = None
+
+
+def _api_version(provider: str, headers: Dict[str, str]) -> Optional[str]:
+    """The effective API version of a route that has one: the registry's
+    ``anthropic-version`` header if it sets one, else the built-in default."""
+    if provider != "anthropic":
+        return None
+    for name, value in headers.items():
+        if isinstance(name, str) and name.lower() == ANTHROPIC_VERSION_HEADER:
+            if isinstance(value, str) and value:
+                return value
+    return DEFAULT_ANTHROPIC_VERSION
 
 
 def routing_inputs(connection: Connection) -> RoutingInputs:
     resolved = connection.resolved
     classified: set[str] = set(CREDENTIAL_HEADERS)
     classified.update(h.lower() for h in resolved.credential_headers or ())
+    headers = dict(resolved.extra_headers or {})
     return RoutingInputs(
         provider=connection.provider,
         address=connection.address,
-        headers=dict(resolved.extra_headers or {}),
+        headers=headers,
         credential_names=frozenset(classified),
         selectors=dict(connection.selectors),
+        api_version=_api_version(connection.provider, headers),
     )
 
 
@@ -244,6 +268,8 @@ def fingerprint_inputs(inputs: RoutingInputs) -> str:
         "headers": headers,
         "selectors": inputs.selectors,
     }
+    if inputs.api_version is not None:
+        routing["api_version"] = inputs.api_version
     return _keyed("routing", json.dumps(routing, sort_keys=True, separators=(",", ":")))
 
 

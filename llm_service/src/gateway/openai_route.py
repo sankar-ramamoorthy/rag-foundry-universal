@@ -37,15 +37,17 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import unquote, urlsplit, urlunsplit
 
 from src.gateway import body as bodies
-from src.gateway import connections
-from src.gateway.completion_request import CONTINUATION_KEYS, CompletionRequest
+from src.gateway import connections, profiles
+from src.gateway.completion_request import CompletionRequest
 from src.gateway.errors import GatewayError
 from src.gateway.pins import VerifiedPin
 from src.gateway.transport import Outbound, Reply
 
-PROVIDER = "openai"
-COMPLETIONS_PATH = "/chat/completions"
-KEY_VARIABLE = "OPENAI_API_KEY"
+# The OpenAI route's own facts come from its profile; the other OpenAI-compatible
+# routes pass theirs to `build` and `interpret`.
+PROVIDER = profiles.OPENAI.provider
+COMPLETIONS_PATH = profiles.OPENAI.path
+KEY_VARIABLE = profiles.OPENAI.key_variable
 USER_AGENT = "foundry-gateway"
 
 # Headers the transport owns. A registry entry cannot set them: sending two, or one
@@ -76,7 +78,7 @@ PROJECT_HEADER = "OpenAI-Project"
 
 # Settings the route applies as request fields. `reasoning: default` is applied by
 # sending nothing.
-APPLIED_SETTINGS = ("temperature", "top_p", "seed")
+APPLIED_SETTINGS = profiles.OPENAI.applied_settings
 
 _HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 _HEADER_VALUE = re.compile(r"[\t\x20-\x7e]*")
@@ -100,13 +102,13 @@ def _model_of(route: str) -> str:
     return route.split("/", 1)[1]
 
 
-def _check_route(verified: VerifiedPin) -> str:
+def _check_route(verified: VerifiedPin, profile: profiles.Profile) -> str:
     claims, connection = verified.claims, verified.connection
     provider = connections._provider_of(claims.route)  # noqa: SLF001
     if (
-        provider != PROVIDER
-        or claims.provider != PROVIDER
-        or connection.provider != PROVIDER
+        provider != profile.provider
+        or claims.provider != profile.provider
+        or connection.provider != profile.provider
         or "/" not in claims.route
         or not _model_of(claims.route)
     ):
@@ -163,8 +165,10 @@ def _userinfo(api_base: Optional[str]) -> Optional[Tuple[str, str]]:
     return unquote(user or ""), unquote(password or "")
 
 
-def _authorization(connection: connections.Connection) -> Optional[str]:
-    key = connection.resolved.api_key or os.environ.get(KEY_VARIABLE)
+def _authorization(
+    connection: connections.Connection, profile: profiles.Profile
+) -> Optional[str]:
+    key = connection.resolved.api_key or os.environ.get(profile.key_variable)
     if key:
         if not isinstance(key, str) or not _HEADER_VALUE.fullmatch(key):
             raise _not_usable("the connection's key cannot be sent as a header")
@@ -177,7 +181,7 @@ def _authorization(connection: connections.Connection) -> Optional[str]:
 
 
 def _headers(
-    verified: VerifiedPin, inputs: connections.RoutingInputs
+    verified: VerifiedPin, inputs: connections.RoutingInputs, profile: profiles.Profile
 ) -> Dict[str, str]:
     headers: Dict[str, str] = {
         "Content-Type": "application/json",
@@ -202,24 +206,24 @@ def _headers(
             raise _not_usable("a header of the connection cannot be sent faithfully")
         headers[header] = value
     if "authorization" not in taken:
-        authorization = _authorization(verified.connection)
+        authorization = _authorization(verified.connection, profile)
         if authorization is not None:
             headers["Authorization"] = authorization
     return headers
 
 
-def _url(address: str) -> str:
+def _url(address: str, profile: profiles.Profile) -> str:
     parts = urlsplit(address)
-    path = parts.path.rstrip("/") + COMPLETIONS_PATH
+    path = parts.path.rstrip("/") + profile.path
     return urlunsplit((parts.scheme, parts.netloc, path, parts.query, ""))
 
 
-def _applied(settings: Dict[str, Any]) -> Dict[str, Any]:
+def _applied(settings: Dict[str, Any], profile: profiles.Profile) -> Dict[str, Any]:
     """Each pinned setting becomes a request field, or the call is refused."""
     fields: Dict[str, Any] = {}
     for name in sorted(settings):
         value = settings[name]
-        if name in APPLIED_SETTINGS:
+        if name in profile.applied_settings:
             fields[name] = value
         elif name == "reasoning" and value == "default":
             continue  # the provider's default is what sending nothing asks for
@@ -232,26 +236,29 @@ def _applied(settings: Dict[str, Any]) -> Dict[str, Any]:
     return fields
 
 
-def _wire_message(message: Dict[str, Any]) -> Dict[str, Any]:
+def _wire_message(message: Dict[str, Any], profile: profiles.Profile) -> Dict[str, Any]:
     wire = {k: v for k, v in message.items() if k != "continuation"}
     continuation = message.get("continuation") or {}
-    for key in CONTINUATION_KEYS:
-        if key in continuation:
-            wire[key] = continuation[key]
+    if profile.continuation_key in continuation:
+        wire[profile.continuation_key] = continuation[profile.continuation_key]
     return wire
 
 
-def build(verified: VerifiedPin, request: CompletionRequest) -> Outbound:
+def build(
+    verified: VerifiedPin,
+    request: CompletionRequest,
+    profile: profiles.Profile = profiles.OPENAI,
+) -> Outbound:
     """The provider request for a verified pin and a validated request."""
-    model = _check_route(verified)
+    model = _check_route(verified, profile)
     inputs = connections.routing_inputs(verified.connection)
     _check_unchanged(verified, inputs)
-    headers = _headers(verified, inputs)
-    fields = _applied(verified.claims.settings)
+    headers = _headers(verified, inputs, profile)
+    fields = _applied(verified.claims.settings, profile)
 
     body: Dict[str, Any] = {
         "model": model,
-        "messages": [_wire_message(m) for m in request.messages],
+        "messages": [_wire_message(m, profile) for m in request.messages],
         "max_tokens": request.max_tokens,
         "stream": False,
         **fields,
@@ -264,7 +271,7 @@ def build(verified: VerifiedPin, request: CompletionRequest) -> Outbound:
         body["response_format"] = request.response_format
 
     return Outbound(
-        url=_url(inputs.address),
+        url=_url(inputs.address, profile),
         headers=headers,
         body=json.dumps(body, separators=(",", ":"), allow_nan=False).encode("ascii"),
         max_tokens=request.max_tokens,
@@ -290,8 +297,8 @@ _PLAIN_REASON = re.compile(r"[ -~]{1,64}")
 
 # A 400 is an overflow only on these signals (FR-050): the documented error code,
 # or the message every compatible server shares ("maximum context length").
-OVERFLOW_CODES = ("context_length_exceeded",)
-OVERFLOW_PHRASES = ("maximum context length", "context_length_exceeded")
+OVERFLOW_CODES = profiles.OPENAI.overflow_codes
+OVERFLOW_PHRASES = profiles.OPENAI.overflow_phrases
 
 
 @dataclass(frozen=True)
@@ -302,7 +309,7 @@ class Completion:
     finish_reason: Optional[str]
     provider_finish_reason: Optional[str]
     usage: Dict[str, Any]
-    continuation: Optional[Dict[str, str]]
+    continuation: Optional[Dict[str, Any]]
     status: int
 
 

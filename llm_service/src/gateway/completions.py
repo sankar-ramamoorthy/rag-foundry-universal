@@ -16,14 +16,16 @@ The order is fixed, and each step sends nothing if it refuses:
 8. the reply, read from the provider's raw JSON, and rendered inside the same
    protection, so that text which cannot be sent is a controlled error.
 
-Slice 2 serves the OpenAI-compatible route with a custom address. Cancellation,
-capture and the other routes belong to later slices.
+The pinned provider selects the adapter (`ADAPTERS`). Slice 2 served the OpenAI-
+compatible route with a custom address; slice 3 adds the NVIDIA NIM, Groq,
+OpenRouter and Anthropic routes. Cancellation and capture belong to later slices.
 """
 
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, Optional
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, Optional
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
@@ -34,12 +36,38 @@ from src.gateway import body as bodies
 from src.gateway import completion_request, openai_route, pins, transport
 from src.gateway.errors import GatewayError
 from src.gateway.routes import _caller, _error  # noqa: PLC2701
+from src.gateway.transport import Outbound, Reply
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["gateway"])
 
 PIN_HEADER = "x-foundry-pin"
+
+
+@dataclass(frozen=True)
+class Adapter:
+    """One provider dialect: the request it sends and the reply it reads."""
+
+    build: Callable[[pins.VerifiedPin, completion_request.CompletionRequest], Outbound]
+    interpret: Callable[[Reply], openai_route.Completion]
+
+
+# The pinned provider selects the adapter. A provider without one is refused before
+# anything is sent (`unsupported_provider`).
+ADAPTERS: Dict[str, Adapter] = {
+    "openai": Adapter(build=openai_route.build, interpret=openai_route.interpret),
+}
+
+
+def adapter_for(provider: str) -> Adapter:
+    adapter = ADAPTERS.get(provider)
+    if adapter is None:
+        raise GatewayError.of(
+            "unsupported_provider",
+            "this route is not available through the gateway yet",
+        )
+    return adapter
 
 
 def _body(claims: pins.PinClaims, result: openai_route.Completion) -> Dict[str, Any]:
@@ -106,7 +134,8 @@ async def create_completion(request: Request) -> JSONResponse:
         claims = verified.claims
         raw = await bodies.json_object(request, claims.max_request_bytes)
         asked = completion_request.parse(raw, claims)
-        outbound = openai_route.build(verified, asked)
+        adapter = adapter_for(claims.provider)
+        outbound = adapter.build(verified, asked)
         sizes = f"request_bytes={len(outbound.body)}"
         pins.authorize_dispatch(pin_token, verified)  # synchronous: nothing between
         sent = True  # from here on a request may have left the gateway
@@ -116,7 +145,7 @@ async def create_completion(request: Request) -> JSONResponse:
             limit=openai_route.response_limit(asked.max_tokens),
         )
         sizes += f" response_bytes={len(reply.body)}"
-        result = openai_route.interpret(reply)
+        result = adapter.interpret(reply)
         response = _render(claims, result)
     except GatewayError as err:
         _log(claims, err.code, err.provider_attempt, err.provider_status, sizes)

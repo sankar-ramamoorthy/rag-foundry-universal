@@ -12,9 +12,12 @@ adapter turns it into that provider's wire format.
 
 from __future__ import annotations
 
+import json
+import math
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple, Union
 
+from src.gateway import profiles
 from src.gateway.errors import GatewayError
 from src.gateway.pins import PinClaims
 from src.gateway.pins import _number as is_number  # noqa: PLC2701
@@ -46,9 +49,12 @@ UNSUPPORTED_CONTROLS = (
     "n",
 )
 
-# What `foundry.continuation` may hold, and what the provider calls each part.
-# The OpenAI-compatible routes return `reasoning_content` (feasibility results).
-CONTINUATION_KEYS = ("reasoning_content",)
+# What `foundry.continuation` may hold is the one key of the pinned route, in that
+# route's shape (`profiles.continuation_of`): text, or a list of opaque JSON objects.
+# The gateway never reads a value; it checks the shape, the size and the text.
+MAX_CONTINUATION_ITEMS = 256
+MAX_CONTINUATION_DEPTH = 8  # containers, the list itself counting as one
+MAX_CONTINUATION_BYTES = 512 * 1024  # of compact UTF-8 JSON, per message
 
 _MESSAGE_KEYS = {
     "role",
@@ -153,7 +159,74 @@ def _tool_calls(calls: Any, path: str) -> List[Dict[str, Any]]:
     return [_tool_call(call, f"{at}[{i}]") for i, call in enumerate(calls)]
 
 
-def _continuation(value: Any, path: str) -> Dict[str, str]:
+def _valid_text(text: str) -> bool:
+    """Text that can be sent on as UTF-8: no unpaired surrogate."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _copy_scalar(value: Any) -> Any:
+    if isinstance(value, str):
+        if not _valid_text(value):
+            raise ValueError("malformed text")
+        return value
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("not a JSON number")
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    raise ValueError("not JSON")
+
+
+def _copy_json(value: Any, depth: int) -> Any:
+    """A copy of a JSON value, or ValueError if it is not one the gateway will
+    carry: wrong type, non-finite number, malformed text, or nested too deeply."""
+    if not isinstance(value, (list, dict)):
+        return _copy_scalar(value)
+    if depth > MAX_CONTINUATION_DEPTH:
+        raise ValueError("nested too deeply")
+    if isinstance(value, list):
+        return [_copy_json(item, depth + 1) for item in value]
+    copied: Dict[str, Any] = {}
+    for key, item in value.items():
+        if not isinstance(key, str) or not _valid_text(key):
+            raise ValueError("malformed key")
+        copied[key] = _copy_json(item, depth + 1)
+    return copied
+
+
+def _continuation_value(part: Any, shape: str, at: str) -> Any:
+    if shape == profiles.TEXT:
+        if not isinstance(part, str):
+            raise _bad("must be text", at)
+        if not _valid_text(part):
+            raise _bad("must be valid Unicode text", at)
+        return part
+    if (
+        not isinstance(part, list)
+        or not part
+        or not all(isinstance(item, dict) for item in part)
+    ):
+        raise _bad("must be a non-empty list of objects", at)
+    if len(part) > MAX_CONTINUATION_ITEMS:
+        raise _bad(f"may hold at most {MAX_CONTINUATION_ITEMS} objects", at)
+    try:
+        copied = _copy_json(part, 1)
+        size = len(
+            json.dumps(
+                copied, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+            ).encode("utf-8")
+        )
+    except (ValueError, TypeError):
+        raise _bad("must be plain JSON of bounded depth and valid text", at) from None
+    if size > MAX_CONTINUATION_BYTES:
+        raise _bad(f"is over {MAX_CONTINUATION_BYTES} bytes", at)
+    return copied
+
+
+def _continuation(value: Any, path: str, provider: str) -> Dict[str, Any]:
     at = f"{path}.foundry"
     if not isinstance(value, dict):
         raise _bad("must be an object", at)
@@ -165,15 +238,13 @@ def _continuation(value: Any, path: str) -> Dict[str, str]:
         return {}
     if not isinstance(data, dict):
         raise _bad("must be an object", f"{at}.continuation")
-    checked: Dict[str, str] = {}
+    allowed, shape = profiles.continuation_of(provider)
+    checked: Dict[str, Any] = {}
     for key, part in data.items():
-        if key not in CONTINUATION_KEYS:
-            raise _bad(
-                "is not continuation data of this route", f"{at}.continuation.{key}"
-            )
-        if not isinstance(part, str):
-            raise _bad("must be text", f"{at}.continuation.{key}")
-        checked[key] = part
+        here = f"{at}.continuation.{key}"
+        if key != allowed:
+            raise _bad("is not continuation data of this route", here)
+        checked[key] = _continuation_value(part, shape, here)
     return checked
 
 
@@ -191,7 +262,7 @@ def _check_placement(raw: Dict[str, Any], role: str, path: str) -> None:
             raise _bad(f"belongs to {owner} messages", f"{path}.{key}")
 
 
-def _message(raw: Any, index: int) -> Dict[str, Any]:
+def _message(raw: Any, index: int, provider: str) -> Dict[str, Any]:
     path = f"messages[{index}]"
     if not isinstance(raw, dict):
         raise _bad("must be an object", path)
@@ -212,16 +283,16 @@ def _message(raw: Any, index: int) -> Dict[str, Any]:
             raise _bad("must be text", f"{path}.name")
         message["name"] = raw["name"]
     if "foundry" in raw:
-        data = _continuation(raw["foundry"], path)
+        data = _continuation(raw["foundry"], path, provider)
         if data:
             message["continuation"] = data
     return message
 
 
-def _messages(raw: Any) -> List[Dict[str, Any]]:
+def _messages(raw: Any, provider: str) -> List[Dict[str, Any]]:
     if not isinstance(raw, list) or not raw:
         raise _bad("must be a non-empty list of messages", "messages")
-    return [_message(item, index) for index, item in enumerate(raw)]
+    return [_message(item, index, provider) for index, item in enumerate(raw)]
 
 
 def _tools(raw: Any) -> List[Dict[str, Any]]:
@@ -310,7 +381,7 @@ def _check_fields(body: Dict[str, Any], claims: PinClaims) -> None:
 def parse(body: Dict[str, Any], claims: PinClaims) -> CompletionRequest:
     """A validated completion request, or the ``GatewayError`` that refuses it."""
     _check_fields(body, claims)
-    messages = _messages(body.get("messages"))
+    messages = _messages(body.get("messages"), claims.provider)
     tools = _tools(body["tools"]) if body.get("tools") is not None else None
     choice = None
     if body.get("tool_choice") is not None:
