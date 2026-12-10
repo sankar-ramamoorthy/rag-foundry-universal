@@ -3,7 +3,7 @@ title: "Gateway slice 3 (NVIDIA NIM, Groq, OpenRouter and Anthropic routes): ver
 date: 2026-12-10
 type: test-result
 status: current
-summary: "Offline, against a mock provider on loopback: 489 new tests (1,311 gateway tests pass, 14 skipped by design); ruff clean; whole-project Pyright unchanged at 637 errors; 20 deliberate breaks of the new code all caught; all five CI checks pass on the last code commit. No live inference, no provider spending, no deployment."
+summary: "Offline, against a mock provider on loopback: 489 new tests (1,311 gateway tests pass, 14 skipped by design; two non-gateway baseline failures reproduced on the pre-slice-3 commit); ruff clean; whole-project Pyright unchanged at 637 errors; 20 deliberate breaks of the new code all caught; all five CI checks pass on the last code commit. No live inference, no provider spending, no deployment."
 tags: [llm-service, gateway, phase-6]
 related:
   - "[Spec 022](/specs/022-tool-capable-gateway/spec.md)"
@@ -40,7 +40,7 @@ recreation, and Ask's provider code is untouched.
 |---|---|
 | New tests (4 files, `llm_service/tests/gateway/`) | 489: profiles 21, continuation shapes 36, OpenAI-compatible routes 279 (each test once per route), Anthropic 153 |
 | All gateway tests | 1,311 passed, 14 skipped (835 and 1 before; 13 of the skips are route-specific cases in the new parametrized tests, one is the POSIX file-mode test on Windows) |
-| Full `llm_service` suite (local, Windows) | 1,541 passed, 15 skipped, 2 failed. The two failures, `test_models_endpoint_universal_without_remote_env` and `test_no_params_uses_local_ollama_default`, read the local default model (`Qwen3:4b` here, `phi4-mini:latest` expected) and fail identically on the commit before slice 3 code (`244ffdb`); they pass in CI |
+| Full `llm_service` suite (local, Windows) | 1,541 passed, 15 skipped, 2 failed. Both failures, `tests/api/test_models_endpoint.py::test_models_endpoint_universal_without_remote_env` and `tests/core/test_llm_client_litellm.py::test_no_params_uses_local_ollama_default`, are **baseline failures, not caused by slice 3**: they fail identically on the pre-slice-3 commit `49768fb` (the slice 2 merge), run from a clean throwaway worktree of it with the same interpreter, with and without copies of the local `.env` and `llm_service/models.local.yaml`, and on the slice 3 head. The assertions are that no `remote` alias is listed and that the default model is `ollama/phi4-mini:latest` (got `ollama/Qwen3:4b`). The cause was not investigated and nothing in the owner's model configuration was changed; both pass in CI on `d718978` and `7fda18f` |
 | Ruff, `llm_service` | clean |
 | Pyright, whole project | 637 errors, the same as the recorded baseline. Run with the project interpreter (`--pythonpath .venv/Scripts/python.exe`) and `LITELLM_MODE=PRODUCTION`. A clean checkout of the slice 2 merge (`49768fb`) run the same way gives 612: the 25 extra are in untracked local files (raw captures and scripts) that a clean checkout does not have; no gateway file's count differs |
 | Deliberate breaks of the new code | 20 tried, 20 caught (one was first missed because the break did not apply to a CRLF file, a fault of the check not of the code; it was repaired and caught) |
