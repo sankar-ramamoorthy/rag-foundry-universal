@@ -349,9 +349,25 @@ def _stated_usage(parsed: Any) -> Optional[Dict[str, Any]]:
     """The usage a reply stated, for an error to carry; None if it stated none."""
     if not isinstance(parsed, dict) or not isinstance(parsed.get("usage"), dict):
         return None
-    usage = usage_of(parsed["usage"])
+    return _stated(usage_of(parsed["usage"]))
+
+
+def _stated(usage: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     counts = [v for k, v in usage.items() if k != "source"]
     return usage if any(c is not None for c in counts) else None
+
+
+def unencodable(status: int, usage: Dict[str, Any]) -> GatewayError:
+    """A reply whose text cannot be sent on as UTF-8 JSON, such as an unpaired
+    surrogate the provider escaped. The text is neither repaired nor repeated; the
+    status and any usage the provider stated are kept."""
+    return GatewayError.of(
+        "provider_error",
+        "the provider's reply contained text that is not valid Unicode",
+        provider_attempt="response_received",
+        provider_status=status,
+        usage=_stated(usage),
+    )
 
 
 def _fail(code: str, message: str, status: int, parsed: Any = None) -> GatewayError:
@@ -426,7 +442,10 @@ def _tool_call(call: Any, index: int) -> Optional[Dict[str, Any]]:
     function = call["function"]
     name, arguments = function.get("name"), function.get("arguments")
     if isinstance(arguments, dict):
-        arguments = json.dumps(arguments, separators=(",", ":"), allow_nan=False)
+        # Not escaped to ASCII: a surrogate must stay visible to the render check.
+        arguments = json.dumps(
+            arguments, separators=(",", ":"), allow_nan=False, ensure_ascii=False
+        )
     ident = call.get("id")
     if ident is None or ident == "":
         ident = f"call_{index}"  # the provider gave none; opaque to the caller

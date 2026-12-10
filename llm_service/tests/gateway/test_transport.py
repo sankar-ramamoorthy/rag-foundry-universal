@@ -357,6 +357,94 @@ def test_a_truncated_gzip_reply_is_a_controlled_error(provider):
     assert err.provider_attempt == "response_received"
 
 
+def _member(payload: bytes) -> bytes:
+    return gzip.compress(payload)
+
+
+JSON_ONE = b'{"first": true}'
+JSON_TWO = b'{"second": true}'
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        pytest.param(_member(JSON_TWO), id="a second member"),
+        pytest.param(_member(b""), id="an empty second member"),
+        pytest.param(b"\x00" * 8, id="zero padding"),
+        pytest.param(b"trailing bytes", id="trailing text"),
+        pytest.param(b"\x1f\x8b", id="the start of another member"),
+    ],
+)
+def test_data_after_the_first_gzip_member_is_refused(provider, extra):
+    provider.reply_with(
+        {"body": _member(JSON_ONE) + extra, "encoding": "gzip", "status": 200}
+    )
+
+    err = fails(provider)
+
+    assert err.code == "provider_error"
+    assert err.provider_attempt == "response_received"
+    assert err.provider_status == 200
+    assert "more than one compressed part" in err.message
+    assert "first" not in err.message and "second" not in err.message
+
+
+def test_a_single_member_is_still_accepted(provider):
+    provider.reply_with({"body": _member(JSON_ONE), "encoding": "gzip"})
+
+    assert run(provider).body == JSON_ONE
+
+
+def test_trailing_data_arriving_in_a_later_piece_is_refused(provider):
+    whole = _member(JSON_ONE) + _member(JSON_TWO)
+    provider.reply_with({"body": whole, "encoding": "gzip", "trickle": 0.0})
+
+    err = fails(provider)
+
+    assert "more than one compressed part" in err.message
+
+
+def test_a_concatenated_member_that_would_expand_is_still_bounded(
+    provider, monkeypatch
+):
+    produced = []
+    real = transport.zlib.decompressobj
+
+    class Watching:
+        def __init__(self, *args, **kwargs):
+            self.inner = real(*args, **kwargs)
+
+        def decompress(self, data, max_length=0):
+            out = self.inner.decompress(data, max_length)
+            produced.append(len(out))
+            return out
+
+        def __getattr__(self, name):
+            return getattr(self.inner, name)
+
+    monkeypatch.setattr(
+        transport.zlib, "decompressobj", lambda *a, **k: Watching(*a, **k)
+    )
+    bomb = _member(b"0" * 20_000_000)
+    provider.reply_with({"body": _member(JSON_ONE) + bomb, "encoding": "gzip"})
+
+    err = fails(provider, limit=100_000)
+
+    assert "more than one compressed part" in err.message
+    assert sum(produced) <= 100_000 + 1  # the second member was never inflated
+
+
+def test_trailing_data_does_not_get_past_the_wire_limit(provider):
+    provider.reply_with(
+        {"body": _member(JSON_ONE) + b"\x00" * 50_000, "encoding": "gzip"}
+    )
+
+    err = fails(provider, limit=10_000)
+
+    assert err.provider_attempt == "response_received"
+    assert err.code == "provider_error"
+
+
 # ------------------------------------------------------ resources released
 
 
@@ -466,11 +554,10 @@ def test_certificate_verification_is_never_switched_off(provider, clients, monke
         assert kwargs.get("verify", True) is not False
 
 
-def test_the_tls_context_is_built_once_and_reused(provider):
-    transport.tls_context.cache_clear()
+def test_the_prepared_tls_context_is_reused_by_every_attempt(provider):
+    first = transport.tls_context()
 
     run(provider)
-    first = transport.tls_context()
     run(provider)
 
     assert transport.tls_context() is first
@@ -479,7 +566,6 @@ def test_the_tls_context_is_built_once_and_reused(provider):
 def test_proxy_and_certificate_environment_settings_are_ignored(
     provider, network, monkeypatch
 ):
-    transport.tls_context.cache_clear()  # built under the hostile environment
     proxy = MockProvider()
     thread = threading.Thread(
         target=proxy.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
@@ -494,6 +580,7 @@ def test_proxy_and_certificate_environment_settings_are_ignored(
         monkeypatch.setenv("REQUESTS_CA_BUNDLE", "/nonexistent/ca.pem")
         monkeypatch.setenv("CURL_CA_BUNDLE", "/nonexistent/ca.pem")
         monkeypatch.delenv("NO_PROXY", raising=False)
+        transport.prepare()  # built under the hostile environment
 
         reply = run(provider)
 

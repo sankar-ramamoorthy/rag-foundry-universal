@@ -28,7 +28,6 @@ library said, and no address or credential, reaches a reply or a log.
 from __future__ import annotations
 
 import asyncio
-import functools
 import logging
 import ssl
 import zlib
@@ -46,15 +45,32 @@ _CONNECT_STEPS = ("connection.connect_tcp", "connection.start_tls")
 _SEND_STEPS = ("send_request_headers", "send_request_body")
 
 
-@functools.lru_cache(maxsize=1)
+_context: Optional[ssl.SSLContext] = None
+
+
+def prepare() -> None:
+    """Build the one TLS context every attempt uses, at start-up.
+
+    The bundled certificate authorities (certifi), certificate and host name
+    verification on, and nothing read from the environment (``SSL_CERT_FILE`` and
+    the like). Building it costs a few hundred milliseconds of blocking work and
+    touches no network, so it is done here, before the service takes requests,
+    and never inside a call: a deadline cannot interrupt synchronous work. It is
+    the gateway's own object; no library setting changes.
+    """
+    global _context
+    _context = httpx.create_ssl_context(verify=True, trust_env=False)
+
+
 def tls_context() -> ssl.SSLContext:
-    """The one TLS context every attempt uses: the bundled certificate authorities
-    (certifi), certificate and host name verification on, and nothing read from the
-    environment (``SSL_CERT_FILE`` and the like). Built on first use and kept,
-    because building it costs a few hundred milliseconds of blocking work that
-    would otherwise fall inside every call's deadline. It is the gateway's own
-    object: no library setting changes."""
-    return httpx.create_ssl_context(verify=True, trust_env=False)
+    """The prepared context. An attempt never builds one itself: if start-up could
+    not, the gateway cannot reach a provider and says so, before anything is sent."""
+    if _context is None:
+        raise GatewayError.of(
+            "gateway_unavailable",
+            "the gateway's TLS settings were not prepared at start-up",
+        )
+    return _context
 
 
 @dataclass(frozen=True)
@@ -162,6 +178,10 @@ async def _read(response: httpx.Response, limit: int) -> bytes:
             pieces.append(out)
             if produced > limit:
                 raise _too_large(status)
+            if decoder.unused_data:  # bytes after the first member ended
+                raise _undecodable(
+                    status, "the provider's reply has more than one compressed part"
+                )
             data = decoder.unconsumed_tail
     if decoder is not None and not decoder.eof:
         raise _undecodable(status, "the provider's reply was cut off")

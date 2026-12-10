@@ -9,8 +9,12 @@ The order is fixed, and each step sends nothing if it refuses:
    unauthenticated or unpinned caller makes the gateway read nothing;
 4. the request, validated;
 5. the provider request, built from the claims and the snapshot only;
-6. the one attempt, under a deadline for the whole of it;
-7. the reply, read from the provider's raw JSON.
+6. the pin authorized again, immediately before dispatch (expiry, revocation,
+   approval), because step 3 took time. Step 2 stays first so that the size
+   limit is the pin's and only a caller with a valid pin makes the gateway read;
+7. the one attempt, under a deadline for the whole of it;
+8. the reply, read from the provider's raw JSON, and rendered inside the same
+   protection, so that text which cannot be sent is a controlled error.
 
 Slice 2 serves the OpenAI-compatible route with a custom address. Cancellation,
 capture and the other routes belong to later slices.
@@ -61,6 +65,16 @@ def _body(claims: pins.PinClaims, result: openai_route.Completion) -> Dict[str, 
     }
 
 
+def _render(claims: pins.PinClaims, result: openai_route.Completion) -> JSONResponse:
+    """The success reply, serialized now: text that cannot be encoded (an unpaired
+    surrogate the provider escaped) fails here, where it is a controlled error with
+    what the provider did state, not later as a fault. The text is not repaired."""
+    try:
+        return JSONResponse(status_code=200, content=_body(claims, result))
+    except (UnicodeError, ValueError):
+        raise openai_route.unencodable(result.status, result.usage) from None
+
+
 def _log(
     claims: Optional[pins.PinClaims],
     outcome: str,
@@ -87,12 +101,14 @@ async def create_completion(request: Request) -> JSONResponse:
     sizes = ""
     try:
         _caller(request)
-        verified = pins.verify_connection(request.headers.get(PIN_HEADER))
+        pin_token = request.headers.get(PIN_HEADER)
+        verified = pins.verify_connection(pin_token)
         claims = verified.claims
         raw = await bodies.json_object(request, claims.max_request_bytes)
         asked = completion_request.parse(raw, claims)
         outbound = openai_route.build(verified, asked)
         sizes = f"request_bytes={len(outbound.body)}"
+        pins.authorize_dispatch(pin_token, verified)  # synchronous: nothing between
         sent = True  # from here on a request may have left the gateway
         reply = await transport.exchange(
             outbound,
@@ -101,6 +117,7 @@ async def create_completion(request: Request) -> JSONResponse:
         )
         sizes += f" response_bytes={len(reply.body)}"
         result = openai_route.interpret(reply)
+        response = _render(claims, result)
     except GatewayError as err:
         _log(claims, err.code, err.provider_attempt, err.provider_status, sizes)
         return _error(err)
@@ -114,4 +131,4 @@ async def create_completion(request: Request) -> JSONResponse:
         _log(claims, fault.code, fault.provider_attempt, None, sizes)
         return _error(fault)
     _log(claims, "ok", "response_received", result.status, sizes)
-    return JSONResponse(status_code=200, content=_body(claims, result))
+    return response

@@ -409,6 +409,39 @@ def verify_connection(token: object, *, now: Optional[float] = None) -> Verified
     return VerifiedPin(claims=claims, connection=connection)
 
 
+def authorize_dispatch(
+    token: object, verified: VerifiedPin, *, now: Optional[float] = None
+) -> None:
+    """The last check before a request leaves for the provider, or the error that
+    says why it must not.
+
+    ``verify_connection`` ran first, so that an authenticated caller's body size
+    could be enforced; the body then took time to arrive. This repeats what can
+    change in that time: the signature against the signing key as it is now (an
+    administrator's revocation replaces it), the expiry, and the approval as it
+    stands in the settings now (a withdrawal or a lowered ceiling).
+
+    It does not read the registry or resolve the model again. The routing the
+    request is built from is the snapshot that was fingerprinted and checked, and
+    stays so: re-reading could only make the request and its authorization
+    describe different connections. Approval is judged against that same snapshot.
+    Synchronous, so nothing can change between this check and the hand-over to the
+    transport.
+    """
+    claims = _decode(token)  # signature, against the current key
+    if claims != verified.claims:
+        raise _invalid()
+    if (time.time() if now is None else now) >= claims.expires_at:
+        raise GatewayError.of("pin_expired", "the pin has expired")
+    approval = connections.approval_for(
+        verified.connection, _current_settings(), claims.route
+    )
+    if approval is None or approval != claims.approval_id:
+        raise GatewayError.of(
+            "connection_not_approved", "this connection is no longer approved"
+        )
+
+
 def verify(token: object, *, now: Optional[float] = None) -> PinClaims:
     """Return the pin's claims, or raise the error that says why it cannot be used."""
     return verify_connection(token, now=now).claims

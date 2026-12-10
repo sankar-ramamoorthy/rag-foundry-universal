@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 
 from src.core import model_registry
 from src.core.model_registry import ModelRegistry
-from src.gateway import credentials, pins
+from src.gateway import credentials, pins, transport
 from tests.gateway import network_guard
 from tests.gateway.mock_provider import MockProvider
 
@@ -68,6 +68,20 @@ CONFIG: Dict[str, Any] = {
 
 def use_registry(monkeypatch: pytest.MonkeyPatch, config: Dict[str, Any]) -> None:
     monkeypatch.setattr(model_registry, "_registry", ModelRegistry(config))
+
+
+@pytest.fixture(scope="session")
+def _tls_context():
+    """Built once for the whole run, as the service builds it once at start-up."""
+    transport.prepare()
+    return transport.tls_context()
+
+
+@pytest.fixture(autouse=True)
+def tls_prepared(_tls_context, monkeypatch):
+    """What ``gateway.start()`` leaves behind. A test of the unprepared state
+    sets ``transport._context`` to None itself."""
+    monkeypatch.setattr(transport, "_context", _tls_context)
 
 
 @pytest.fixture(autouse=True)
