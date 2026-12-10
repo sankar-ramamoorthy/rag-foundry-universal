@@ -197,21 +197,19 @@ def _copy_json(value: Any, depth: int) -> Any:
     return copied
 
 
-def _continuation_value(part: Any, shape: str, at: str) -> Any:
-    if shape == profiles.TEXT:
-        if not isinstance(part, str):
-            raise _bad("must be text", at)
-        if not _valid_text(part):
-            raise _bad("must be valid Unicode text", at)
-        return part
+def copy_objects(part: Any) -> List[Dict[str, Any]]:
+    """A copy of an opaque list of JSON objects, or ``ValueError`` with a fixed
+    reason. The same rule checks what a caller sends back and what a provider's
+    reply would put in ``foundry.continuation``, so a value the gateway returns is
+    always one it will accept again."""
     if (
         not isinstance(part, list)
         or not part
         or not all(isinstance(item, dict) for item in part)
     ):
-        raise _bad("must be a non-empty list of objects", at)
+        raise ValueError("must be a non-empty list of objects")
     if len(part) > MAX_CONTINUATION_ITEMS:
-        raise _bad(f"may hold at most {MAX_CONTINUATION_ITEMS} objects", at)
+        raise ValueError(f"may hold at most {MAX_CONTINUATION_ITEMS} objects")
     try:
         copied = _copy_json(part, 1)
         size = len(
@@ -220,10 +218,23 @@ def _continuation_value(part: Any, shape: str, at: str) -> Any:
             ).encode("utf-8")
         )
     except (ValueError, TypeError):
-        raise _bad("must be plain JSON of bounded depth and valid text", at) from None
+        raise ValueError("must be plain JSON of bounded depth and valid text") from None
     if size > MAX_CONTINUATION_BYTES:
-        raise _bad(f"is over {MAX_CONTINUATION_BYTES} bytes", at)
+        raise ValueError(f"is over {MAX_CONTINUATION_BYTES} bytes")
     return copied
+
+
+def _continuation_value(part: Any, shape: str, at: str) -> Any:
+    if shape == profiles.TEXT:
+        if not isinstance(part, str):
+            raise _bad("must be text", at)
+        if not _valid_text(part):
+            raise _bad("must be valid Unicode text", at)
+        return part
+    try:
+        return copy_objects(part)
+    except ValueError as reason:
+        raise _bad(str(reason), at) from None
 
 
 def _continuation(value: Any, path: str, provider: str) -> Dict[str, Any]:

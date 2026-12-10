@@ -33,7 +33,7 @@ from fastapi.responses import JSONResponse
 from src.core import provider_capture
 from src.core.logging_config import describe_error
 from src.gateway import body as bodies
-from src.gateway import completion_request, openai_route, pins, transport
+from src.gateway import completion_request, openai_route, pins, profiles, transport
 from src.gateway.errors import GatewayError
 from src.gateway.routes import _caller, _error  # noqa: PLC2701
 from src.gateway.transport import Outbound, Reply
@@ -55,8 +55,27 @@ class Adapter:
 
 # The pinned provider selects the adapter. A provider without one is refused before
 # anything is sent (`unsupported_provider`).
+def _compatible(profile: profiles.Profile) -> Adapter:
+    """The OpenAI-compatible dialect with one provider's profile."""
+
+    def build(
+        verified: pins.VerifiedPin, request: completion_request.CompletionRequest
+    ):
+        return openai_route.build(verified, request, profile)
+
+    def interpret(reply: Reply) -> openai_route.Completion:
+        return openai_route.interpret(reply, profile)
+
+    return Adapter(build=build, interpret=interpret)
+
+
 ADAPTERS: Dict[str, Adapter] = {
     "openai": Adapter(build=openai_route.build, interpret=openai_route.interpret),
+    **{
+        name: _compatible(profile)
+        for name, profile in profiles.PROFILES.items()
+        if name != "openai"
+    },
 }
 
 

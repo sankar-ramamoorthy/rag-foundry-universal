@@ -28,6 +28,7 @@ the gateway does not understand becomes a controlled error that repeats none of 
 from __future__ import annotations
 
 import base64
+import copy
 import hmac
 import json
 import os
@@ -38,7 +39,7 @@ from urllib.parse import unquote, urlsplit, urlunsplit
 
 from src.gateway import body as bodies
 from src.gateway import connections, profiles
-from src.gateway.completion_request import CompletionRequest
+from src.gateway.completion_request import CompletionRequest, copy_objects
 from src.gateway.errors import GatewayError
 from src.gateway.pins import VerifiedPin
 from src.gateway.transport import Outbound, Reply
@@ -209,7 +210,16 @@ def _headers(
         authorization = _authorization(verified.connection, profile)
         if authorization is not None:
             headers["Authorization"] = authorization
+        elif _hosted(inputs, profile) and profile.key_required_at_default:
+            # No key at the provider's own address: it would answer 401 for a
+            # configuration the gateway can see is incomplete, so refuse first.
+            raise _not_usable("the route needs an API key and none is configured")
     return headers
+
+
+def _hosted(inputs: connections.RoutingInputs, profile: profiles.Profile) -> bool:
+    """True at the provider's own hosted address (a self-hosted one may have no key)."""
+    return inputs.address == connections.DEFAULT_ADDRESS.get(profile.provider)
 
 
 def _url(address: str, profile: profiles.Profile) -> str:
@@ -269,6 +279,8 @@ def build(
         body["tool_choice"] = request.tool_choice
     if request.response_format is not None:
         body["response_format"] = request.response_format
+    for name, fixed in profile.fixed_body.items():
+        body[name] = copy.deepcopy(fixed)  # the gateway's own, never the caller's
 
     return Outbound(
         url=_url(inputs.address, profile),
@@ -416,21 +428,23 @@ def _texts(parsed: Any) -> Tuple[List[str], List[str]]:
     return codes, messages
 
 
-def _overflow(parsed: Any) -> bool:
+def _overflow(parsed: Any, profile: profiles.Profile) -> bool:
     codes, messages = _texts(parsed)
-    return any(code in OVERFLOW_CODES for code in codes) or any(
-        phrase in message.lower() for message in messages for phrase in OVERFLOW_PHRASES
+    return any(code in profile.overflow_codes for code in codes) or any(
+        phrase in message.lower()
+        for message in messages
+        for phrase in profile.overflow_phrases
     )
 
 
-def _status_error(status: int, parsed: Any) -> GatewayError:
+def _status_error(status: int, parsed: Any, profile: profiles.Profile) -> GatewayError:
     if 300 <= status < 400:
         return _fail(
             "provider_error",
             "the provider answered with a redirect, which the gateway does not follow",
             status,
         )
-    if status == 400 and _overflow(parsed):
+    if status == 400 and _overflow(parsed, profile):
         return _fail(
             "context_exceeded",
             "the request does not fit the model's context window",
@@ -489,7 +503,27 @@ def _finish(raw: Any) -> Tuple[Optional[str], Optional[str]]:
     return FINISH_REASONS.get(raw), raw
 
 
-def _success(status: int, parsed: Any) -> Completion:
+def _continuation_of(
+    raw_message: Dict[str, Any], profile: profiles.Profile, status: int, parsed: Any
+) -> Optional[Dict[str, Any]]:
+    """The reasoning state the provider returned, on the route's own key. Text is
+    carried if there is any. A list of objects is carried only if the gateway would
+    accept it back unchanged; one it could not return faithfully is an error rather
+    than a silent loss, because the provider may need it on the next turn."""
+    value = raw_message.get(profile.continuation_key)
+    if profile.continuation_shape == profiles.TEXT:
+        if isinstance(value, str) and value:
+            return {profile.continuation_key: value}
+        return None
+    if value is None or value == []:
+        return None
+    try:
+        return {profile.continuation_key: copy_objects(value)}
+    except ValueError:
+        raise _malformed(status, parsed) from None
+
+
+def _success(status: int, parsed: Any, profile: profiles.Profile) -> Completion:
     if not isinstance(parsed, dict):
         raise _malformed(status, parsed)
     choices = parsed.get("choices")
@@ -506,10 +540,7 @@ def _success(status: int, parsed: Any) -> Completion:
     message: Dict[str, Any] = {"role": "assistant", "content": content}
     if calls:
         message["tool_calls"] = calls
-    thought = raw_message.get("reasoning_content")
-    continuation = (
-        {"reasoning_content": thought} if isinstance(thought, str) and thought else None
-    )
+    continuation = _continuation_of(raw_message, profile, status, parsed)
     mapped, original = _finish(choice.get("finish_reason"))
     return Completion(
         message=message,
@@ -521,7 +552,7 @@ def _success(status: int, parsed: Any) -> Completion:
     )
 
 
-def interpret(reply: Reply) -> Completion:
+def interpret(reply: Reply, profile: profiles.Profile = profiles.OPENAI) -> Completion:
     """The completion in a provider's reply, or the controlled error it amounts to.
 
     Nothing the provider wrote is repeated: error replies carry fixed messages, the
@@ -535,11 +566,11 @@ def interpret(reply: Reply) -> Completion:
     else:
         unreadable = False
     if not 200 <= reply.status < 300:
-        raise _status_error(reply.status, parsed)
+        raise _status_error(reply.status, parsed, profile)
     if unreadable:
         raise _malformed(reply.status)
     try:
-        return _success(reply.status, parsed)
+        return _success(reply.status, parsed, profile)
     except GatewayError:
         raise
     except Exception:  # a reply shape this code did not foresee is still just a reply

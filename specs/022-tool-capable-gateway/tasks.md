@@ -110,7 +110,7 @@ PR, commits in the order below. Pyright exception scoped to #516 (`SKIP=pyright`
       `openai` reads its profile and its tests pass untouched; continuation widened
       to bounded opaque JSON per route key; `api_version` in `RoutingInputs`, only
       in the fingerprint when set; profile key variables equal `models.yaml`.
-- [ ] S3-2 NVIDIA NIM, Groq, OpenRouter (commit b): path, model, auth, settings and
+- [x] S3-2 NVIDIA NIM, Groq, OpenRouter (commit b): path, model, auth, settings and
       ranges, key requirement, OpenRouter fixed `provider` object and caller
       refusals, continuation, finish, usage, overflow, sanitized errors, one attempt
       (criteria 1-4, 7-14, 17, 18).
