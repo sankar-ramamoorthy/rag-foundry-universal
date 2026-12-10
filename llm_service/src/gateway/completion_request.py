@@ -1,0 +1,331 @@
+"""Completion request validation (spec 022 FR-006, FR-011, FR-013, FR-041, FR-044,
+FR-051).
+
+Everything is checked before any provider request is built, so every refusal is a
+``not_sent`` error that names the offending field. Nothing is repaired or dropped:
+a field the gateway does not apply is refused, never ignored (FR-014).
+
+The result is a neutral form. ``messages`` holds only the keys the gateway knows,
+with the caller's ``foundry.continuation`` lifted to ``continuation``. A route's
+adapter turns it into that provider's wire format.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Tuple, Union
+
+from src.gateway.errors import GatewayError
+from src.gateway.pins import PinClaims
+from src.gateway.pins import _number as is_number  # noqa: PLC2701
+from src.gateway.pins import _whole as is_whole  # noqa: PLC2701
+
+ROLES = ("system", "user", "assistant", "tool")
+TOOL_CHOICES = ("none", "auto", "required")
+
+# Fields of a completion request. A `model`, if sent, must equal the pinned one.
+FIELDS = (
+    "model",
+    "messages",
+    "tools",
+    "tool_choice",
+    "response_format",
+    "max_tokens",
+    "timeout_seconds",
+)
+
+# Controls the pin fixes or the gateway does not offer. Refused by name rather than
+# ignored: a caller that sends one believes it has an effect.
+UNSUPPORTED_CONTROLS = (
+    "temperature",
+    "top_p",
+    "seed",
+    "reasoning",
+    "context_window",
+    "stream",
+    "n",
+)
+
+# What `foundry.continuation` may hold, and what the provider calls each part.
+# The OpenAI-compatible routes return `reasoning_content` (feasibility results).
+CONTINUATION_KEYS = ("reasoning_content",)
+
+_MESSAGE_KEYS = {
+    "role",
+    "content",
+    "name",
+    "tool_calls",
+    "tool_call_id",
+    "foundry",
+}
+
+
+@dataclass(frozen=True)
+class CompletionRequest:
+    messages: List[Dict[str, Any]]
+    tools: Optional[List[Dict[str, Any]]]
+    tool_choice: Optional[Union[str, Dict[str, Any]]]
+    response_format: Optional[Dict[str, Any]]
+    max_tokens: int
+    timeout_seconds: Union[int, float]
+
+
+def _bad(message: str, field: str) -> GatewayError:
+    return GatewayError.of("invalid_request", message, field=field)
+
+
+def _over(field: str, limit: Union[int, float]) -> GatewayError:
+    return GatewayError.of(
+        "over_ceiling", "is above the pin's maximum", field=field, limit=limit
+    )
+
+
+def _text_parts(parts: List[Any], path: str) -> List[Dict[str, Any]]:
+    checked: List[Dict[str, Any]] = []
+    for index, part in enumerate(parts):
+        at = f"{path}[{index}]"
+        if not isinstance(part, dict):
+            raise _bad("must be an object", at)
+        if "type" not in part or not isinstance(part["type"], str):
+            raise _bad("must name its type", f"{at}.type")
+        if part["type"] != "text":
+            raise GatewayError.of(
+                "unsupported_content",
+                "only text content is supported",
+                field=f"{at}.type",
+            )
+        if not isinstance(part.get("text"), str):
+            raise _bad("must be text", f"{at}.text")
+        for key in part:
+            if key not in ("type", "text"):
+                raise _bad("is not part of a text part", f"{at}.{key}")
+        checked.append({"type": "text", "text": part["text"]})
+    return checked
+
+
+def _content(message: Dict[str, Any], role: str, path: str) -> Any:
+    at = f"{path}.content"
+    if "content" not in message:
+        raise _bad("is required", at)
+    content = message["content"]
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return _text_parts(content, at)
+    if content is None and role == "assistant" and message.get("tool_calls"):
+        return None
+    raise _bad("must be text or a list of text parts", at)
+
+
+def _only(obj: Dict[str, Any], allowed: Tuple[str, ...], here: str) -> None:
+    for key in obj:
+        if key not in allowed:
+            raise _bad("is not an accepted field", f"{here}.{key}")
+
+
+def _tool_call(call: Any, here: str) -> Dict[str, Any]:
+    if not isinstance(call, dict):
+        raise _bad("must be an object", here)
+    if not isinstance(call.get("id"), str) or not call["id"]:
+        raise _bad("must be a non-empty identifier", f"{here}.id")
+    if call.get("type") != "function":
+        raise _bad("must be 'function'", f"{here}.type")
+    function = call.get("function")
+    if not isinstance(function, dict):
+        raise _bad("must be an object", f"{here}.function")
+    if not isinstance(function.get("name"), str) or not function["name"]:
+        raise _bad("must be a function name", f"{here}.function.name")
+    if not isinstance(function.get("arguments"), str):
+        raise _bad("must be JSON text", f"{here}.function.arguments")
+    _only(call, ("id", "type", "function"), here)
+    _only(function, ("name", "arguments"), f"{here}.function")
+    return {
+        "id": call["id"],
+        "type": "function",
+        "function": {"name": function["name"], "arguments": function["arguments"]},
+    }
+
+
+def _tool_calls(calls: Any, path: str) -> List[Dict[str, Any]]:
+    at = f"{path}.tool_calls"
+    if not isinstance(calls, list) or not calls:
+        raise _bad("must be a list of tool calls", at)
+    return [_tool_call(call, f"{at}[{i}]") for i, call in enumerate(calls)]
+
+
+def _continuation(value: Any, path: str) -> Dict[str, str]:
+    at = f"{path}.foundry"
+    if not isinstance(value, dict):
+        raise _bad("must be an object", at)
+    for key in value:
+        if key != "continuation":
+            raise _bad("is not a field the gateway reads", f"{at}.{key}")
+    data = value.get("continuation")
+    if data is None:
+        return {}
+    if not isinstance(data, dict):
+        raise _bad("must be an object", f"{at}.continuation")
+    checked: Dict[str, str] = {}
+    for key, part in data.items():
+        if key not in CONTINUATION_KEYS:
+            raise _bad(
+                "is not continuation data of this route", f"{at}.continuation.{key}"
+            )
+        if not isinstance(part, str):
+            raise _bad("must be text", f"{at}.continuation.{key}")
+        checked[key] = part
+    return checked
+
+
+def _check_placement(raw: Dict[str, Any], role: str, path: str) -> None:
+    """Which keys belong to which role, and no key the gateway does not know."""
+    for key in raw:
+        if key not in _MESSAGE_KEYS:
+            raise _bad("is not part of a message", f"{path}.{key}")
+    for key, owner in (
+        ("tool_calls", "assistant"),
+        ("foundry", "assistant"),
+        ("tool_call_id", "tool"),
+    ):
+        if key in raw and role != owner:
+            raise _bad(f"belongs to {owner} messages", f"{path}.{key}")
+
+
+def _message(raw: Any, index: int) -> Dict[str, Any]:
+    path = f"messages[{index}]"
+    if not isinstance(raw, dict):
+        raise _bad("must be an object", path)
+    role = raw.get("role")
+    if role not in ROLES:
+        raise _bad("must be system, user, assistant or tool", f"{path}.role")
+    _check_placement(raw, role, path)
+    message: Dict[str, Any] = {"role": role}
+    if role == "tool":
+        if not isinstance(raw.get("tool_call_id"), str) or not raw["tool_call_id"]:
+            raise _bad("is required", f"{path}.tool_call_id")
+        message["tool_call_id"] = raw["tool_call_id"]
+    if "tool_calls" in raw:
+        message["tool_calls"] = _tool_calls(raw["tool_calls"], path)
+    message["content"] = _content(raw, role, path)
+    if "name" in raw:
+        if not isinstance(raw["name"], str) or not raw["name"]:
+            raise _bad("must be text", f"{path}.name")
+        message["name"] = raw["name"]
+    if "foundry" in raw:
+        data = _continuation(raw["foundry"], path)
+        if data:
+            message["continuation"] = data
+    return message
+
+
+def _messages(raw: Any) -> List[Dict[str, Any]]:
+    if not isinstance(raw, list) or not raw:
+        raise _bad("must be a non-empty list of messages", "messages")
+    return [_message(item, index) for index, item in enumerate(raw)]
+
+
+def _tools(raw: Any) -> List[Dict[str, Any]]:
+    if not isinstance(raw, list) or not raw:
+        raise _bad("must be a non-empty list of tools", "tools")
+    for index, tool in enumerate(raw):
+        at = f"tools[{index}]"
+        if not isinstance(tool, dict):
+            raise _bad("must be an object", at)
+        if tool.get("type") != "function":
+            raise _bad("must be 'function'", f"{at}.type")
+        function = tool.get("function")
+        if not isinstance(function, dict):
+            raise _bad("must be an object", f"{at}.function")
+        if not isinstance(function.get("name"), str) or not function["name"]:
+            raise _bad("must be a function name", f"{at}.function.name")
+    return raw
+
+
+def _tool_choice(raw: Any, tools: List[Dict[str, Any]]) -> Union[str, Dict[str, Any]]:
+    if isinstance(raw, str) and raw in TOOL_CHOICES:
+        return raw
+    if isinstance(raw, dict) and raw.get("type") == "function":
+        function = raw.get("function")
+        if (
+            set(raw) == {"type", "function"}
+            and isinstance(function, dict)
+            and set(function) == {"name"}
+            and isinstance(function["name"], str)
+            and function["name"] in {t["function"]["name"] for t in tools}
+        ):
+            return raw
+    raise _bad("must be none, auto, required or one of the tools", "tool_choice")
+
+
+def _response_format(raw: Any) -> Dict[str, Any]:
+    if isinstance(raw, dict) and raw.get("type") == "json_schema":
+        raise GatewayError.of(
+            "unsupported_setting",
+            "JSON schema mode is not supported",
+            field="response_format.type",
+        )
+    if not isinstance(raw, dict) or set(raw) != {"type"}:
+        raise _bad("must be an object with a type", "response_format")
+    kind = raw["type"]
+    if kind not in ("json_object", "text"):
+        raise _bad("must be json_object or text", "response_format")
+    return {"type": kind}
+
+
+def _bounds(body: Dict[str, Any], claims: PinClaims) -> Tuple[int, Union[int, float]]:
+    """The call's output and time bounds: the pin's, or lower."""
+    max_tokens = body.get("max_tokens")
+    if max_tokens is None:
+        max_tokens = claims.max_output_tokens
+    if not is_whole(max_tokens) or max_tokens <= 0:
+        raise _bad("must be a positive whole number", "max_tokens")
+    if max_tokens > claims.max_output_tokens:
+        raise _over("max_tokens", claims.max_output_tokens)
+
+    timeout = body.get("timeout_seconds")
+    if timeout is None:
+        timeout = claims.timeout_seconds
+    if not is_number(timeout) or timeout <= 0:
+        raise _bad("must be a positive number", "timeout_seconds")
+    if timeout > claims.timeout_seconds:
+        raise _over("timeout_seconds", claims.timeout_seconds)
+    return max_tokens, timeout
+
+
+def _check_fields(body: Dict[str, Any], claims: PinClaims) -> None:
+    for name in body:
+        if name in FIELDS:
+            continue
+        if name in UNSUPPORTED_CONTROLS:
+            raise GatewayError.of(
+                "unsupported_setting",
+                "is fixed by the pin or not supported on this route",
+                field=str(name),
+            )
+        raise _bad("is not a field of a completion request", str(name))
+    if "model" in body and body["model"] != claims.route:
+        raise _bad("must equal the pinned model", "model")
+
+
+def parse(body: Dict[str, Any], claims: PinClaims) -> CompletionRequest:
+    """A validated completion request, or the ``GatewayError`` that refuses it."""
+    _check_fields(body, claims)
+    messages = _messages(body.get("messages"))
+    tools = _tools(body["tools"]) if body.get("tools") is not None else None
+    choice = None
+    if body.get("tool_choice") is not None:
+        if tools is None:
+            raise _bad("needs tools", "tool_choice")
+        choice = _tool_choice(body["tool_choice"], tools)
+    fmt = None
+    if body.get("response_format") is not None:
+        fmt = _response_format(body["response_format"])
+    max_tokens, timeout = _bounds(body, claims)
+    return CompletionRequest(
+        messages=messages,
+        tools=tools,
+        tool_choice=choice,
+        response_format=fmt,
+        max_tokens=max_tokens,
+        timeout_seconds=timeout,
+    )

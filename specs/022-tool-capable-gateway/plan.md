@@ -2,14 +2,14 @@
 
 Implements [spec.md](spec.md) under #516, one slice at a time. Each slice is
 test-first, mergeable on its own and needs the owner's authorization before it
-starts. **Slice 1 is delivered (PR #517); the others are not authorized.**
+starts. **Slices 1 (PR #517) and 2 (PR #524) are delivered; the others are not authorized.**
 
 ## Slices
 
 | Slice | Content | Status |
 | --- | --- | --- |
 | 1 | Control plane: credentials, approvals, ceilings, signed pins, limits, admin routes, errors ([slice-1-control-plane.md](slice-1-control-plane.md)) | Delivered, merged with PR #517 |
-| 2 | Completion route, owned transport, OpenAI-compatible route, usage and finish reason | Not authorized |
+| 2 | Completion route, owned transport, OpenAI-compatible route, usage and finish reason ([slice-2-openai-transport.md](slice-2-openai-transport.md)) | Delivered, merged with PR #524 (accepted at e3675f7, 2026-12-09) |
 | 3 | `nvidia_nim`, `groq`, `openrouter`, `anthropic` routes | Not authorized |
 | 4 | Native Ollama adapter | Not authorized |
 | 5 | Declared prices and money limits | Not authorized |
@@ -100,9 +100,11 @@ Decisions that follow from the spec:
   built from that object (address, headers, credentials) and must not resolve
   the connection again after verification. Slice 2 needs a test that fails if it
   does.
-- **`run_seconds` is a whole number of seconds.** The runtime's wall time can be
-  fractional; the runtime rounds the worker lifetime up before it asks, never
-  down. To be confirmed with the runtime side.
+- **`run_seconds` is a whole number of seconds.** Confirmed with the runtime side
+  (2026-12-09, owner): `run_seconds = ceil(effective wall_seconds) + 15`, taken from
+  the wall time, not the worker orphan deadline. A pin may expire before worker
+  cleanup finishes; that is accepted. Actual deadline behavior and
+  admission-to-worker latency remain PA-05 integration checks.
 - **The caller-token file is mode 0644.** That is acceptable only in its
   dedicated, read-only shared volume. Check the real mount and the runtime's
   access when packaging.

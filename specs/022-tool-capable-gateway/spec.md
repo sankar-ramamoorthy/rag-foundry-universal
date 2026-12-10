@@ -6,8 +6,9 @@
 
 **Status**: Accepted at revision 550a2da (owner, 2026-12-08); interface
 agreed with the runtime side. **Slice 1 (the control plane) is delivered**
-and merged with PR #517. Later slices are not authorized
-([plan](plan.md), [tasks](tasks.md)).
+and merged with PR #517. **Slice 2 (completion route and OpenAI-compatible
+transport) is delivered** and merged with PR #524 (accepted by the owner at
+e3675f7, 2026-12-09). Later slices are not authorized ([plan](plan.md), [tasks](tasks.md)).
 
 **Tracking Issue**: #516
 
@@ -470,8 +471,8 @@ Agreed with the runtime side on 2026-12-08.
 - Done: this specification and
   [ADR-060](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md) are
   accepted (revision 550a2da).
-- Done for slice 1 only: the owner authorizes #516. Each later slice needs its
-  own authorization.
+- Done for slices 1 and 2 only: the owner authorizes #516 slice by slice. Each
+  later slice needs its own authorization.
 
 ## Out of scope
 
