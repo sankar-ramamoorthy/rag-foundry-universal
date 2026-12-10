@@ -1196,8 +1196,10 @@ live provider, and nothing is deployed. The other routes (Anthropic, Groq, NVIDI
 NIM, OpenRouter, native Ollama), prices, capture, cancellation and product
 integration are not built. Ask is unchanged.
 
-Evidence: 793 gateway tests, the 1,025-test `llm_service` suite, ruff, Pyright
-unchanged at 637 errors. See the
+Evidence: 835 gateway tests, the 1,067-test `llm_service` suite, ruff, Pyright
+unchanged at 637 errors. The owner's source review required four corrections (TLS
+context at start-up, a final pin check before dispatch, malformed-Unicode and gzip
+integrity), made and verified; proxy and private CA support is tracked in #525. See the
 [slice 1](/DOCS/test_results/2026-12-08-516-slice-1-verification.md) and
 [slice 2](/DOCS/test_results/2026-12-09-516-slice-2-verification.md) verification
 records, [spec 022](/specs/022-tool-capable-gateway/spec.md) and

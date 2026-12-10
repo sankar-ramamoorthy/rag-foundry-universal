@@ -3,7 +3,7 @@ title: "Gateway slice 2 (completion route and OpenAI-compatible transport): veri
 date: 2026-12-09
 type: test-result
 status: current
-summary: "Offline, against a mock provider on loopback: 382 new tests pass (793 gateway tests, 1,025 in the llm_service suite); ruff clean; whole-project Pyright unchanged at 637 errors; 28 deliberate breaks of the new code all caught. No live inference, no provider spending, no deployment."
+summary: "Offline, against a mock provider on loopback: 424 new tests pass (835 gateway tests, 1,067 in the llm_service suite); ruff clean; whole-project Pyright unchanged at 637 errors; deliberate breaks of the new code all caught. Four corrections from the independent source review are included (TLS at start-up, final pin authorization, malformed Unicode, gzip integrity). No live inference, no provider spending, no deployment."
 tags: [llm-service, gateway, phase-6]
 related:
   - "[Spec 022](/specs/022-tool-capable-gateway/spec.md)"
@@ -26,13 +26,13 @@ provider spending, no deployment, no container recreation.
 
 | Check | Result |
 |---|---|
-| New tests (7 files, `llm_service/tests/gateway/`) | 382 passed |
-| All gateway tests | 793 passed, 1 skipped (POSIX file modes, skipped on Windows) |
-| Full `llm_service` suite | 1,025 passed, 2 skipped (643 before slice 2) |
+| New tests (10 files, `llm_service/tests/gateway/`) | 424 passed (382 at the first report, 42 for the corrections) |
+| All gateway tests | 835 passed, 1 skipped (POSIX file modes, skipped on Windows) |
+| Full `llm_service` suite | 1,067 passed, 2 skipped (643 before slice 2) |
 | Ruff, `llm_service/src` and `llm_service/tests` | clean |
 | Pyright, whole project | 637 errors before and after; 561 files before, 574 after (the new files); no file's count changed |
 | Deliberate breaks of the new code | 28 tried, 28 caught (one needed a new test first, below) |
-| CI (Linux), all five required checks on `34e7a3c` | lint, unit-tests, integration-tests, bounded-memory and frontend-contract passed |
+| CI (Linux), all five required checks | passed on `34e7a3c`, `352786b` and `20190db` (first report and review); for the corrections (`04e4277`) and the head after them, the result is on pull request #524 |
 
 The local `pyright` hook was skipped for the code commit only, under the owner's
 scoped exception for #516. Pyright was run first: the new and modified code adds
@@ -83,15 +83,80 @@ masked the missing byte count. Three tests with no declared length were added
 (including a reply that never stops); all 28 are now caught and the code is
 restored.
 
+## Corrections after the independent source review
+
+The owner's review of the seven source files (accepted at `20190db`) required four
+corrections. They are in `04e4277`; each has tests, and each was shown to matter by
+breaking it (13 more deliberate breaks, all caught; the first mutation of the
+start-up isolation was invalid and redone).
+
+1. **TLS initialization at start-up.** `gateway.start()` now calls
+   `transport.prepare()`, which builds the one verifying context (certifi
+   authorities, verification on, no environment, no network, no process-wide
+   change). `transport.tls_context()` never builds: if start-up could not,
+   a completion fails with `gateway_unavailable` and `not_sent` before anything is
+   sent, and the log says only that the TLS settings could not be prepared. The
+   credentials step and the TLS step are independent: either failing leaves the
+   other done and Ask starting. Tests (`test_tls_startup.py`, 11): verifying context
+   after start-up; no network reached; environment, `ssl` defaults and `httpx`
+   constructors unchanged; the application lifespan prepares it; a failed build
+   (message not logged) leaves credentials, the service and Ask's route; a failed
+   credentials step leaves the context; an unprepared call and an unprepared
+   transport both refuse without building and without reaching the provider; the
+   first and second call after start-up build nothing; a deliberately slow build
+   (0.8 s) is paid in `prepare()` and the first attempt under a 0.5 s deadline
+   finishes inside it.
+2. **Final pin authorization.** The final boundary is
+   `pins.authorize_dispatch(token, verified)`, called synchronously after the
+   provider request is built and directly before `transport.exchange`, with no
+   `await` between (a test inspects this). Early verification stays first: the
+   pin's request ceiling bounds the body, and only a caller with a valid pin makes
+   the gateway read. The final check re-decodes the same token against the signing
+   key as it is now (administrator revocation replaces the key), requires the claims
+   to equal the verified ones, checks expiry, and checks approval in the settings as
+   they are now against the **same connection snapshot**. It does not read the
+   registry or resolve the model again: the request is built from, and was
+   fingerprint-checked against, that one snapshot, and a second reading could only
+   make the authorization and the request describe different connections. A registry
+   change during the body therefore changes nothing; a withdrawn or replaced
+   approval does (a re-granted approval has a new identifier). Tests
+   (`test_completions_authorization.py`, 9): expiry, revocation and withdrawal while
+   the body is arriving (the body is sent in two pieces with the change between),
+   re-granting, a registry repointed mid-body, one registry read, and a different
+   valid pin; in every refusal the mock provider received nothing and the reply
+   is `not_sent`.
+3. **Malformed Unicode.** The success reply is now rendered inside the protected
+   block (`completions._render`). Text that cannot be encoded gives
+   `provider_error` (502), `response_received`, the provider's status and any usage
+   it stated, with a fixed message; nothing is repaired, replaced or repeated, and
+   the call is not logged as a gateway fault. Object-form tool arguments are no
+   longer ASCII-escaped on the way through, so a surrogate in them is seen as well.
+   Tests (`test_completions_unicode.py`, 13): a lone high and low surrogate and a cut
+   pair in the reply content, string and object tool arguments, an object key, a
+   tool identifier and name, and continuation data; missing usage stays absent;
+   valid non-ASCII text and an escaped valid pair pass unchanged.
+4. **Gzip integrity.** Data after the first member (a second member, an empty one,
+   zero padding, text, the start of another member) is refused with a fixed message,
+   `response_received` and the status. A single member is still accepted. The wire
+   and decoded limits still hold: a concatenated second member of 20 MB is never
+   inflated (decoded output stays within the limit plus one byte), and trailing
+   padding cannot pass the wire limit. Five cases plus four more in
+   `test_transport.py`.
+
+Also: #525 now tracks explicitly configured enterprise proxy and private CA
+support (no implementation). The `run_seconds` rounding is closed.
+
+Pyright: 637 errors before and after, 574 to 577 files analyzed (the three new test
+files), no file's count changed. The code commit skipped only the local `pyright`
+hook, under the owner's scoped exception.
+
 ## Found while building, and decided
 
 - **The TLS context cost 260 to 590 ms per call, blocking the event loop and eating
   the call's deadline.** It showed as a flaky timeout test. One verifying context
-  (the bundled certificate authorities, no environment) is now built on first use
-  and reused. It is the gateway's own object; no library setting changes. **Limit:**
-  the context is not built at start-up, so the first completion after a process
-  starts still builds it inside that call: on the event loop (blocking it for that
-  time) and within the call's deadline. Later calls do not.
+  (the bundled certificate authorities, no environment) is built and reused. First
+  it was built on first use, which left the first call paying for it; the review
+  found that, and it is now built at start-up (correction 1 below).
 - **No model library on this route.** The request is built and sent directly, and
   the reply is read from the raw JSON, so the usage and finish-reason rules are the
   spec's and nothing in the library's normalisation can differ. The library still
@@ -135,7 +200,7 @@ restored.
 - **Cancellation and capture** are slice 6. Resources are released when a task is
   cancelled (tested), but a disconnecting caller does not yet cancel the attempt.
 - **Enterprise proxy and private certificate authority support** is a future,
-  explicit capability, outside this slice.
+  explicit capability, outside this slice. Tracked in #525; nothing implemented.
 - **Platform.** The tests were run locally on Windows with the root virtual
   environment; CI ran them on Linux, the packaged runtime's platform, and passed.
 

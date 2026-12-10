@@ -164,17 +164,18 @@ refer to this slice; spec acceptance numbers are in brackets.
 ## Outcome
 
 Implemented in `llm_service/src/gateway/` (`completions.py`, `completion_request.py`,
-`transport.py`, `openai_route.py`, `body.py`) with 382 new tests; evidence in
+`transport.py`, `openai_route.py`, `body.py`) with 424 new tests; evidence in
 [the verification record](/DOCS/test_results/2026-12-09-516-slice-2-verification.md).
 Deviations from the proposal: none in scope. Decisions taken while building, all
-recorded there: one cached verifying TLS context instead of one per call (a
-per-call context cost 260 to 590 ms of blocking work inside the deadline); no use of
+recorded there: one verifying TLS context built at start-up instead of one per call
+(a per-call context cost 260 to 590 ms of blocking work inside the deadline); no use of
 the model library on this route; the registry-header and credential rules; the
 reply size formula.
 
 ## Not decided here
 
-- Where an enterprise proxy or private CA is configured, when it is needed.
+- Where an enterprise proxy or private CA is configured, when it is needed
+  (tracked in #525; not implemented).
 - The `reasoning_content` continuation field is the one the feasibility results
   list for `openai`; other fields join with their routes.
 - Live compatibility is not verified: real replies may differ from the mock.
