@@ -7,8 +7,8 @@
 **Status**: Accepted at revision 550a2da (owner, 2026-12-08); interface
 agreed with the runtime side. **Slice 1 (the control plane) is delivered**
 and merged with PR #517. **Slice 2 (completion route and OpenAI-compatible
-transport) is authorized (2026-12-09) and in progress.** Later slices are not
-authorized ([plan](plan.md), [tasks](tasks.md)).
+transport) is delivered** and merged with PR #524 (accepted by the owner at
+e3675f7, 2026-12-09). Later slices are not authorized ([plan](plan.md), [tasks](tasks.md)).
 
 **Tracking Issue**: #516
 

@@ -92,5 +92,8 @@ failing test first. Authorized 2026-12-09, for this slice only.
 - [x] S2-11 Draft PR updated; report to the owner with commit references,
       deviations and unresolved blockers.
 
+- [x] S2-12 Source-review corrections (`04e4277`); owner acceptance at e3675f7;
+      closure records (spec, plan, tasks, slice, status); merge with PR #524.
+
 Not in this slice: other routes, prices, capture, cancellation, product
 integration, deployment, live inference.

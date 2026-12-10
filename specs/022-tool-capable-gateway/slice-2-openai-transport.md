@@ -1,6 +1,6 @@
 # Slice 2: completion route and owned transport, OpenAI-compatible route
 
-**Status: implemented and verified offline; awaiting owner review (draft PR #524).** Part of #516, spec 022. **Authorized by
+**Status: delivered, merged with PR #524 (accepted by the owner at e3675f7, 2026-12-09).** Part of #516, spec 022. **Authorized by
 the owner (2026-12-09), for this slice only.** Plan and tasks: [plan.md](plan.md),
 [tasks.md](tasks.md). Baseline: main at 3dccaa6 (slice 1 merged, PR #517).
 
@@ -171,6 +171,17 @@ recorded there: one verifying TLS context built at start-up instead of one per c
 (a per-call context cost 260 to 590 ms of blocking work inside the deadline); no use of
 the model library on this route; the registry-header and credential rules; the
 reply size formula.
+
+## Closure
+
+The owner accepted the slice at e3675f7 after an independent source review whose
+four findings (TLS context at start-up, a final pin check before dispatch,
+malformed Unicode, gzip integrity) were corrected in `04e4277`. Limitations carried
+forward, none a closure blocker: live-provider compatibility is unverified; DNS
+and certificate failure classification was not exercised offline; with several
+worker processes each builds its own TLS context at start-up (not tested);
+cancellation and capture belong to slice 6. #525 tracks explicit proxy and private
+CA support. #516 stays open for slices 3 to 6.
 
 ## Not decided here
 

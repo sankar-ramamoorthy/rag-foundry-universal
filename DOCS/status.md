@@ -1185,8 +1185,8 @@ credentials, approved connections, ceilings, signed pins and their verification.
 A native Windows run needs `LLM_GATEWAY_STATE_DIR` and `LLM_GATEWAY_TOKEN_DIR`,
 or the gateway stays unavailable.
 
-**Slice 2, the completion route, is implemented and awaiting owner review (draft
-PR #524, not merged).** `POST /v1/chat/completions` runs one model turn under a
+**Slice 2, the completion route, is merged (PR #524, accepted by the owner at
+e3675f7).** `POST /v1/chat/completions` runs one model turn under a
 pin through an HTTP transport the gateway owns, for the `openai` route with a
 custom address only: one attempt, one deadline for the whole of it, a bounded and
 decoded reply, no redirects, retries, proxy or certificate environment, TLS
@@ -1204,6 +1204,8 @@ integrity), made and verified; proxy and private CA support is tracked in #525. 
 [slice 2](/DOCS/test_results/2026-12-09-516-slice-2-verification.md) verification
 records, [spec 022](/specs/022-tool-capable-gateway/spec.md) and
 [ADR-060](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md).
+Carried forward, not blockers: live-provider compatibility, DNS and certificate
+failure classification, multi-worker start-up, cancellation and capture (slice 6).
 Slices 3 to 6 are not authorized. #516 stays open for them.
 
 ## Known issues

@@ -14,7 +14,8 @@ related:
 
 # Gateway slice 2: verification
 
-**Outcome:** implemented and verified offline; awaiting owner review. Not merged.
+**Outcome:** implemented and verified offline; accepted by the owner at e3675f7
+(2026-12-09) and merged with PR #524. Slice 2 only: #516 stays open for slices 3 to 6.
 
 Part of #516, Phase 6 workstream A, under the owner's authorization of
 2026-12-09 for this slice only. Every request in these tests goes to a mock
@@ -203,6 +204,13 @@ hook, under the owner's scoped exception.
   explicit capability, outside this slice. Tracked in #525; nothing implemented.
 - **Platform.** The tests were run locally on Windows with the root virtual
   environment; CI ran them on Linux, the packaged runtime's platform, and passed.
+
+## Carried forward
+
+Accepted as documented limitations, not closure blockers: live-provider
+compatibility; DNS and certificate failure classification offline; multi-worker
+start-up (each worker process builds its own context; not tested); cancellation and
+capture (slice 6). Enterprise proxy and private CA support: #525.
 
 ## Not done, by design
 
