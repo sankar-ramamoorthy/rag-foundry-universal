@@ -118,7 +118,7 @@ PR, commits in the order below. Pyright exception scoped to #516 (`SKIP=pyright`
       Basic substitution, version default, override and fingerprint, reply blocks,
       stop reasons, usage cases, continuation, the two-turn regression (criteria
       1-12, 15, 16, 18).
-- [ ] S3-4 Final verification (commit d): ruff, Pyright comparison, full suite,
+- [x] S3-4 Final verification (commit d): ruff, Pyright comparison, full suite,
       deliberate breaks, verification record, status, slice outcome, CI on the
       final head; report to the owner. Slice 5 note: the single outbound request
       is not a single billed inference.

@@ -1,7 +1,10 @@
 # Slice 3: NVIDIA NIM, Groq, OpenRouter and Anthropic routes
 
-**Status: authorized 2026-12-09 (owner); specification reviewed and corrected
-2026-12-10 (six owner decisions, below); implementation authorized for S3-1 to S3-4.**
+**Status: implemented and verified offline 2026-12-10; awaiting owner review (draft
+PR #526, not merged).** Authorized 2026-12-09 (owner); specification reviewed and
+corrected 2026-12-10 (six owner decisions, below); implementation authorized for
+S3-1 to S3-4. Verification:
+[2026-12-10-516-slice-3-verification.md](/DOCS/test_results/2026-12-10-516-slice-3-verification.md).
 Part of #516, spec 022. **Authorized for this slice only.** Plan and tasks:
 [plan.md](plan.md), [tasks.md](tasks.md). Baseline: main at 49768fb (slice 2
 merged, PR #524). Builds on [slice 2](slice-2-openai-transport.md); read it first.
