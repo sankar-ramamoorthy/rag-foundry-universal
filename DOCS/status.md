@@ -1206,7 +1206,9 @@ records, [spec 022](/specs/022-tool-capable-gateway/spec.md) and
 [ADR-060](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md).
 Carried forward, not blockers: live-provider compatibility, DNS and certificate
 failure classification, multi-worker start-up, cancellation and capture (slice 6).
-Slices 3 to 6 are not authorized. #516 stays open for them.
+Slice 3 (NVIDIA NIM, Groq, OpenRouter and Anthropic routes) is authorized and
+specified ([slice 3](/specs/022-tool-capable-gateway/slice-3-provider-routes.md)),
+not yet built. Slices 4 to 6 are not authorized. #516 stays open for them.
 
 ## Known issues
 
