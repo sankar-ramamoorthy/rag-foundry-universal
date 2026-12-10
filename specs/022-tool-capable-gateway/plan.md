@@ -100,9 +100,11 @@ Decisions that follow from the spec:
   built from that object (address, headers, credentials) and must not resolve
   the connection again after verification. Slice 2 needs a test that fails if it
   does.
-- **`run_seconds` is a whole number of seconds.** The runtime's wall time can be
-  fractional; the runtime rounds the worker lifetime up before it asks, never
-  down. To be confirmed with the runtime side.
+- **`run_seconds` is a whole number of seconds.** Confirmed with the runtime side
+  (2026-12-09, owner): `run_seconds = ceil(effective wall_seconds) + 15`, taken from
+  the wall time, not the worker orphan deadline. A pin may expire before worker
+  cleanup finishes; that is accepted. Actual deadline behavior and
+  admission-to-worker latency remain PA-05 integration checks.
 - **The caller-token file is mode 0644.** That is acceptable only in its
   dedicated, read-only shared volume. Check the real mount and the runtime's
   access when packaging.

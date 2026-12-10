@@ -88,7 +88,10 @@ restored.
 - **The TLS context cost 260 to 590 ms per call, blocking the event loop and eating
   the call's deadline.** It showed as a flaky timeout test. One verifying context
   (the bundled certificate authorities, no environment) is now built on first use
-  and reused. It is the gateway's own object; no library setting changes.
+  and reused. It is the gateway's own object; no library setting changes. **Limit:**
+  the context is not built at start-up, so the first completion after a process
+  starts still builds it inside that call: on the event loop (blocking it for that
+  time) and within the call's deadline. Later calls do not.
 - **No model library on this route.** The request is built and sent directly, and
   the reply is read from the raw JSON, so the usage and finish-reason rules are the
   spec's and nothing in the library's normalisation can differ. The library still
