@@ -112,11 +112,11 @@ def test_the_pin_is_checked_before_the_body_is_read(served):
     never_sent(response, served, 409, "pin_invalid")
 
 
-def test_only_the_openai_route_is_served(served):
-    for model in ("local", "fast", "grok"):
-        approve(served, kind="alias", name=model)
-        body = never_sent(served.call(model=model), served, 422, "unsupported_provider")
-        assert body["error"]["message"]
+def test_a_route_without_an_adapter_is_not_served(served):
+    # Slice 3 serves OpenAI-compatible and Anthropic routes; native Ollama is slice 4.
+    approve(served, kind="alias", name="local")
+    body = never_sent(served.call(model="local"), served, 422, "unsupported_provider")
+    assert "not available" in body["error"]["message"]
 
 
 # ------------------------------------------------------------ request limits

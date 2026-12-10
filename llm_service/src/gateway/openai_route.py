@@ -437,23 +437,30 @@ def _overflow(parsed: Any, profile: profiles.Profile) -> bool:
     )
 
 
-def _status_error(status: int, parsed: Any, profile: profiles.Profile) -> GatewayError:
+def _status_error_for(status: int, parsed: Any, overflow: bool, fail) -> GatewayError:
+    """The controlled error for a non-success status. ``overflow`` is the route's
+    own judgment of whether a 400 is a context overflow; ``fail`` builds the error
+    with the route's own reading of the usage a reply states."""
     if 300 <= status < 400:
-        return _fail(
+        return fail(
             "provider_error",
             "the provider answered with a redirect, which the gateway does not follow",
             status,
         )
-    if status == 400 and _overflow(parsed, profile):
-        return _fail(
+    if status == 400 and overflow:
+        return fail(
             "context_exceeded",
             "the request does not fit the model's context window",
             status,
             parsed,
         )
-    return _fail(
+    return fail(
         "provider_error", "the provider answered with an error status", status, parsed
     )
+
+
+def _status_error(status: int, parsed: Any, profile: profiles.Profile) -> GatewayError:
+    return _status_error_for(status, parsed, _overflow(parsed, profile), _fail)
 
 
 def _tool_call(call: Any, index: int) -> Optional[Dict[str, Any]]:

@@ -114,7 +114,7 @@ PR, commits in the order below. Pyright exception scoped to #516 (`SKIP=pyright`
       ranges, key requirement, OpenRouter fixed `provider` object and caller
       refusals, continuation, finish, usage, overflow, sanitized errors, one attempt
       (criteria 1-4, 7-14, 17, 18).
-- [ ] S3-3 Anthropic (commit c): request translation and refusals, auth with no
+- [x] S3-3 Anthropic (commit c): request translation and refusals, auth with no
       Basic substitution, version default, override and fingerprint, reply blocks,
       stop reasons, usage cases, continuation, the two-turn regression (criteria
       1-12, 15, 16, 18).
