@@ -36,10 +36,14 @@ tools or keep run state (#207 is unchanged).
 - The gateway keeps no investigation state, no running totals and no agent loop.
 - `/generate`, summarization and Ask keep their behaviour. Ask's provider
   implementation is not modified.
-- Provider translation sits behind the one gateway interface: a Foundry-owned
-  native adapter for Ollama, and the model library through the gateway's
-  transport for the other routes. Both use the existing resolver, credential
-  handling and settings validation.
+- Provider translation sits behind the one gateway interface: Foundry-owned
+  direct HTTP provider adapters on the gateway's own transport, one per
+  dialect (OpenAI-compatible routes, Anthropic Messages, and native Ollama in
+  a later slice). The model library is not used on the gateway's completion
+  path. All adapters use the existing resolver, credential handling and
+  settings validation. (Corrected 2026-12-10 to the architecture accepted in
+  slice 2; the earlier wording named the model library as the transport for
+  the non-Ollama routes.)
 - No second provider registry and no capability database: connections, aliases
   and credentials come from the existing resolver and `models.yaml`.
 - No per-model registration or qualification.

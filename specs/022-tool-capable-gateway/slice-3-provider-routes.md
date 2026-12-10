@@ -1,6 +1,7 @@
 # Slice 3: NVIDIA NIM, Groq, OpenRouter and Anthropic routes
 
-**Status: authorized 2026-12-09 (owner); specification committed, implementation not started.**
+**Status: authorized 2026-12-09 (owner); specification reviewed and corrected
+2026-12-10 (six owner decisions, below); implementation authorized for S3-1 to S3-4.**
 Part of #516, spec 022. **Authorized for this slice only.** Plan and tasks:
 [plan.md](plan.md), [tasks.md](tasks.md). Baseline: main at 49768fb (slice 2
 merged, PR #524). Builds on [slice 2](slice-2-openai-transport.md); read it first.
@@ -30,6 +31,19 @@ non-text content, replacing LiteLLM for Ask. A route not listed here still gets
 3. **One draft PR**, with separate implementation commits for (a) provider-profile
    infrastructure, (b) NVIDIA NIM, Groq and OpenRouter, (c) Anthropic, (d) final
    verification. The specification, plan and tasks are committed first.
+
+### Specification review (owner, 2026-12-10)
+
+1. `NVIDIA_API_KEY` stays the Foundry convention; the LiteLLM name difference is
+   diagnostic issue #527, and Ask's NIM code is untouched.
+2. The agreed Contract B error envelope is preserved; no
+   `foundry.provider_error_code`. Provider codes may classify internally and are
+   never returned, nor are raw messages.
+3. Spec 022 Boundaries corrected to the accepted direct HTTP provider-adapter
+   architecture.
+4. Criterion 12 is at most one outbound request, zero before transmission.
+5. Public pin setting ranges preserved; `top_p` is not widened to include 0.
+6. Criterion 18 matches the existing sanitized envelope.
 
 **OpenRouter.** Gateway-controlled provider settings are sent on every request:
 `provider: {"require_parameters": true, "allow_fallbacks": false}`. A caller cannot
@@ -121,15 +135,17 @@ registry sets is sent and fingerprinted like any other.
 
 | Setting | `nvidia_nim`, `groq`, `openrouter` | `anthropic` |
 | --- | --- | --- |
-| `temperature` | applied; range 0 to 2 | applied; range 0 to 1 |
-| `top_p` | applied; range above 0, up to 1 | applied; range 0 to 1 |
+| `temperature` | applied; pin range 0 to 2 | applied; pin range 0 to 2, and a value above 1 is refused at the call (Anthropic's documented range is 0 to 1) |
+| `top_p` | applied; pin range above 0, up to 1 | applied; pin range above 0, up to 1 |
 | `seed` | applied (integer) | refused (`unsupported_setting`) |
 | `reasoning` | `default` sends nothing; anything else refused | same |
 | `context_window`, `stream`, `n` | refused | refused |
 
 A pin whose settings a route cannot apply fails at the call with the field named,
-as in slice 2; none is dropped. Ranges are the providers' documented ones and are
-re-checked against the documentation when implemented.
+as in slice 2; none is dropped. The public pin ranges (`pins.py`) are preserved
+unchanged: this slice does not widen `top_p` to include 0 or change any pin range
+(owner decision 2026-12-10). Where a provider's documented range is narrower than
+the pin's (Anthropic `temperature`), the route refuses the call, naming the field.
 
 ## Authentication
 
@@ -145,10 +161,11 @@ entry, then the entry's `api_key`, then the route's key variable.
 
 The names are those in `llm_service/models.yaml` (`providers.*.credential_env`) and
 `.env.example`; a test reads the shipped `models.yaml` and fails if a profile
-differs. **Observation, not changed here:** the pinned LiteLLM reads
-`NVIDIA_NIM_API_KEY` for NIM, while Foundry documents `NVIDIA_API_KEY`; whether
-Ask's NIM calls authenticate with the documented name is a separate, unverified
-question. The gateway uses the Foundry name and adds no second name.
+differs. **Owner decision 2026-12-10:** `NVIDIA_API_KEY` stays the Foundry
+convention. LiteLLM reads `NVIDIA_NIM_API_KEY` for NIM; whether Ask's NIM calls
+authenticate with the documented name is a separate, unverified question tracked as
+low-priority diagnostic issue #527. Ask's NIM implementation is neither investigated
+nor modified here. The gateway uses the Foundry name and adds no second name.
 
 A key is required for a route at its default hosted address. A self-hosted address
 set in the registry (for example a NIM deployment) may carry none, as the `openai`
@@ -178,10 +195,13 @@ kept.
 Truncation takes precedence as before. Overflow: the compatible routes use the
 slice 2 signals plus any route phrase the offline tests prove; Anthropic uses its
 "prompt is too long" 400. Any other 400 is `provider_error` with the status.
-Provider error text is never repeated; the provider's machine error code or type is
-carried as `foundry.provider_error_code` only when it is a short printable token
-(to be confirmed by the owner in review; it replaces repeating text where model
-support cannot be known offline).
+Provider error text is never repeated, and neither is any provider code, type or
+parameter name: the error envelope stays exactly the agreed Contract B shape
+(`code`, fixed `message`, optional `field`/`limit`; `foundry.provider_attempt`,
+`provider_status`, `usage`). There is **no** `foundry.provider_error_code`
+(owner decision 2026-12-10). A recognized provider code may be used inside the
+gateway to classify an error (for example an overflow), and nothing else about it
+leaves the gateway.
 
 ## Continuation
 
@@ -221,9 +241,12 @@ Slice 2 criteria still pass unchanged. For each new route:
 10. Continuation round trip per route; malformed or oversize continuation refused.
 11. Malformed JSON, malformed Unicode, concatenated gzip and oversize replies are
     controlled errors on every route.
-12. Exactly one provider request per call on every route and failure mode (429,
-    500, refused, redirect); proxy and certificate environment ignored; no other
-    address reached; no model library, tokenizer or download.
+12. At most one outbound provider request per call on every route and failure
+    mode: zero for a failure before transmission (an unsupported setting, an
+    untranslatable sequence, a missing key, a changed connection), exactly one once
+    sending begins and the provider answers 429, 500, a refusal or a redirect;
+    never a retry or a second address. Proxy and certificate environment ignored;
+    no other address reached; no model library, tokenizer or download.
 13. Slice 2 suite and Ask unchanged.
 14. OpenRouter: the fixed `provider` object is sent on every request; a caller's
     `provider`, `models` or `route` field is refused; no fallback list reaches the
@@ -234,8 +257,11 @@ Slice 2 criteria still pass unchanged. For each new route:
     Extended thinking is never requested.
 16. Reply block types or orders that cannot be represented are controlled errors.
 17. The profile key variables equal `models.yaml`'s `credential_env` values.
-18. A model-specific refusal from a provider comes back as a sanitized
-    `provider_error` with status and (if a token) code, never text.
+18. A model-specific refusal from a provider (a 4xx the gateway does not classify as
+    an overflow) comes back in the existing sanitized envelope: `provider_error`,
+    `provider_attempt` `response_received`, `provider_status` the status, the fixed
+    message and any usage the reply stated. No provider text, code, type or
+    parameter name is returned, and the envelope has no new field.
 
 ## Verification and governance
 
