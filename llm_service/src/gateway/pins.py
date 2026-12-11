@@ -378,7 +378,11 @@ def _decode(token: object) -> PinClaims:
             claims = dataclasses.replace(
                 claims,
                 price=prices.claim_from(
-                    payload["pr"], claims.provider, claims.route, claims.expires_at
+                    payload["pr"],
+                    claims.provider,
+                    claims.route,
+                    claims.issued_at,
+                    claims.expires_at,
                 ),
             )
     except (KeyError, TypeError, ValueError, binascii.Error) as exc:

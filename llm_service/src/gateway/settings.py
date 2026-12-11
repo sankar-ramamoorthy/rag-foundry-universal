@@ -193,24 +193,24 @@ def _apply_local(data: Dict[str, Any], enabled: Any) -> None:
         local["enabled"] = False
 
 
-def _apply_all(data: Dict[str, Any], body: Dict[str, Any], now: Optional[float]):
+def _apply_all(data: Dict[str, Any], body: Dict[str, Any], registry: Any, moment: int):
     """Every part of an update, in order, to ``data``. One reading of the registry
     serves them all."""
-    registry = connections.get_registry()
     if "ceilings" in body:
         _apply_ceilings(data, body["ceilings"])
     _apply_approvals(data, body, registry)
     if "local_ollama" in body:
         _apply_local(data, body["local_ollama"])
     if "prices" in body:
-        moment = int(time.time() if now is None else now)
         prices.apply_update(data, body["prices"], registry, moment)
 
 
-def apply_update(body: Any, now: Optional[float] = None) -> Dict[str, Any]:
+def apply_update(
+    body: Any, now: Optional[float] = None, *, admin_view: bool = False
+) -> Dict[str, Any]:
     """Check and apply an administrator's update as a whole; return the new
-    settings. Nothing is written unless every part is valid. One reading of the
-    registry serves every step, and a price is checked against the settings the
+    settings or their administrative view. Nothing is written unless every part
+    is valid. Prices are checked against the settings the
     update produces, so an approval and its price can be made together and an
     invalid price keeps every other change from being stored."""
     if not isinstance(body, dict):
@@ -221,7 +221,8 @@ def apply_update(body: Any, now: Optional[float] = None) -> Dict[str, Any]:
     path = settings_path()
     if not body:  # nothing to change: read, never write, never take the lock
         try:
-            return load()
+            data = load()
+            return view(data, now=now) if admin_view else data
         except SettingsUnreadable as exc:
             raise GatewayError.of(
                 "gateway_unavailable", "the settings file cannot be read"
@@ -229,8 +230,11 @@ def apply_update(body: Any, now: Optional[float] = None) -> Dict[str, Any]:
     try:
         with store.locked(path.with_suffix(".json.lock")):
             data = load()
-            _apply_all(data, body, now)
+            registry = connections.get_registry()
+            moment = int(time.time() if now is None else now)
+            _apply_all(data, body, registry, moment)
             checked = _check_stored(copy.deepcopy(data))
+            result = view(checked, registry, moment) if admin_view else checked
             store.atomic_write(path, json.dumps(checked, indent=2, sort_keys=True))
     except SettingsUnreadable as exc:
         raise GatewayError.of(
@@ -240,4 +244,4 @@ def apply_update(body: Any, now: Optional[float] = None) -> Dict[str, Any]:
         raise GatewayError.of(
             "gateway_unavailable", "the settings could not be saved"
         ) from exc
-    return checked
+    return result

@@ -441,6 +441,12 @@ def test_a_correctly_signed_priced_pin_still_verifies_after_a_round_trip():
 
 
 BAD_CLAIMS = {
+    "until-after-400-days": lambda p: p["pr"].update(u=p["iat"] + 400 * 86400 + 1),
+    "until-year-10000": lambda p: (
+        p.update(iat=253402300440, exp=253402300800),
+        p["pr"].update(u=253402300800),
+    ),
+    "until-huge": lambda p: p["pr"].update(u=10**30),
     "extra-key": lambda p: p["pr"].update(x=1),
     "missing-key": lambda p: p["pr"].pop("o"),
     "not-an-object": lambda p: p.update(pr=["USD"]),

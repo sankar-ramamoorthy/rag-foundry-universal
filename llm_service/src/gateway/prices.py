@@ -71,6 +71,7 @@ _TIME = re.compile(
 )
 _FINGERPRINT = re.compile(r"[0-9a-f]{64}")
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+_LAST_UTC_SECOND = calendar.timegm(datetime.max.timetuple())
 
 STORED_FIELDS = (
     "kind",
@@ -440,7 +441,9 @@ class PinPrice:
         }
 
 
-def claim_from(raw: Any, provider: str, route: str, expires_at: int) -> PinPrice:
+def claim_from(
+    raw: Any, provider: str, route: str, issued_at: int, expires_at: int
+) -> PinPrice:
     """A signed claim's price, held to its invariants and not only its types.
     Raises ``ValueError`` when any is broken."""
     try:
@@ -453,6 +456,10 @@ def claim_from(raw: Any, provider: str, route: str, expires_at: int) -> PinPrice
             raise PriceError("u", "must be a whole number of seconds")
         if until < expires_at:
             raise PriceError("u", "does not cover the pin")
+        if until > issued_at + MAX_LIFETIME_SECONDS:
+            raise PriceError("u", "exceeds the maximum price lifetime")
+        if not 0 < until <= _LAST_UTC_SECOND:
+            raise PriceError("u", "is outside the supported UTC range")
         return PinPrice(
             currency=check_currency(raw["c"]),
             input_per_million=check_rate(raw["i"], "i", provider, route),

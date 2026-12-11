@@ -18,7 +18,7 @@ import pytest
 from src.core import model_registry
 from src.gateway import connections, credentials, prices, settings
 from src.gateway.errors import GatewayError
-from tests.gateway.conftest import CONFIG, ENDPOINT_KEY, use_registry
+from tests.gateway.conftest import ADMIN, CONFIG, ENDPOINT_KEY, use_registry
 
 NOW = 1_800_000_000  # 2027-01-15T08:00:00Z
 DAY = 86_400
@@ -332,18 +332,46 @@ def test_the_whole_update_uses_one_registry_reading(monkeypatch):
     assert len(reads) == 1
 
 
-def test_a_registry_that_changes_during_the_update_is_not_observed(monkeypatch):
+def test_a_registry_that_changes_during_the_update_is_not_observed(client, monkeypatch):
     first = model_registry.ModelRegistry(copy.deepcopy(CONFIG))
     other = copy.deepcopy(CONFIG)
     del other["models"]["wrapped"]
     second = model_registry.ModelRegistry(other)
     served = [first, second, second, second]
     monkeypatch.setattr(connections, "get_registry", lambda: served.pop(0))
+    monkeypatch.setattr(settings.time, "time", lambda: float(NOW))
 
     # approving and pricing "wrapped" would fail if any step read the second registry
-    update([decl("wrapped")], **approve("wrapped"))
+    response = client.put(
+        "/v1/gateway/admin/settings",
+        headers=ADMIN,
+        json={
+            **approve("wrapped"),
+            "prices": {"declare": [decl()]},
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["prices"][0]["status"] == "in_force"
+    assert len(served) == 3
 
     assert [e["name"] for e in held()] == ["wrapped"]
+
+
+def test_failed_admin_response_preserves_settings(client, monkeypatch):
+    settings.apply_update({"ceilings": {"run_seconds": 240}})
+    before = settings.settings_path().read_bytes()
+
+    def unavailable(*args):
+        raise GatewayError.of("gateway_unavailable", "price status unavailable")
+
+    monkeypatch.setattr(prices, "view", unavailable)
+    response = client.put(
+        "/v1/gateway/admin/settings",
+        headers=ADMIN,
+        json={"ceilings": {"run_seconds": 120}},
+    )
+    assert response.status_code == 503
+    assert settings.settings_path().read_bytes() == before
 
 
 # ------------------------------------------ replacing, withdrawing, duplicates

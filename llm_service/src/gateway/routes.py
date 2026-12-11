@@ -181,7 +181,7 @@ async def put_settings(request: Request) -> JSONResponse:
     try:
         _admin(request)
         body = await _json_body(request)
-        return _reply(settings.view(settings.apply_update(body)))
+        return _reply(settings.apply_update(body, admin_view=True))
     except GatewayError as err:
         return _error(err)
 
