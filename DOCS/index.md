@@ -114,8 +114,12 @@ experiment (#276). Accepting it authorizes no implementation by itself.
 [ADR-060: gateway authentication, approved connections, signed pins and runtime settings](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md)
 is accepted for the tool-capable gateway (#516). Slice 1, the control plane, is merged
 ([verification](/DOCS/test_results/2026-12-08-516-slice-1-verification.md)); slice 2, the
-completion route and OpenAI-compatible transport, is implemented and awaiting review
-([verification](/DOCS/test_results/2026-12-09-516-slice-2-verification.md)). Status is in
+completion route and OpenAI-compatible transport, is merged
+([verification](/DOCS/test_results/2026-12-09-516-slice-2-verification.md)); slice 3, the
+NVIDIA NIM, Groq, OpenRouter and Anthropic routes, is merged
+([verification](/DOCS/test_results/2026-12-10-516-slice-3-verification.md)); slice 4, native
+Ollama, is specified (owner decisions of 2026-12-11) and under implementation
+([slice 4](/specs/022-tool-capable-gateway/slice-4-native-ollama.md)). Status is in
 [`status.md`](/DOCS/status.md). The
 [offline feasibility results](/DOCS/test_results/2026-12-08-516-gateway-raw-reply-feasibility.md)
 record what the model library does and what still needs live verification.

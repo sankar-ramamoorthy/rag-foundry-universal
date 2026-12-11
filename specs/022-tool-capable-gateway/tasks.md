@@ -122,3 +122,33 @@ PR, commits in the order below. Pyright exception scoped to #516 (`SKIP=pyright`
       deliberate breaks, verification record, status, slice outcome, CI on the
       final head; report to the owner. Slice 5 note: the single outbound request
       is not a single billed inference.
+
+- [x] S3-5 Review corrections (`1fc13fa`) and the final validator pass (`4de7fa8`);
+      owner acceptance; closure records; merge with PR #526 (a730673, 2026-12-11).
+
+# Tasks: slice 4, native Ollama adapter
+
+Issue #516; [slice-4-native-ollama.md](slice-4-native-ollama.md). **Specification
+approved with the owner's decisions D1 to D6 (2026-12-11); implementation
+authorized for S4-1 to S4-5, with no merge until the owner approves.** Failing test first for every task. One draft PR, commits in
+the order below. Pyright exception scoped to #516 (`SKIP=pyright`) only if the owner
+renews it for this slice.
+
+- [x] S4-0 Owner review of the specification and decisions D1 to D6 incorporated
+      (PR #528); implementation branch; draft PR; baseline Pyright 637.
+- [ ] S4-1 Infrastructure: adapter entry `ollama`; the continuation table gains
+      `thinking` (text) for this route; the slice 3 endpoint test that used native
+      Ollama as its unadapted route changes to another unlisted provider
+      (criteria 15, 16).
+- [ ] S4-2 Request: URL, model, body, `options`, `think`, credentials (D2: registry only,
+      never `OLLAMA_API_KEY`), `num_ctx` only when pinned (D4), address refusal, routing inputs equal to the fingerprint (criteria 1 to 4, 14).
+- [ ] S4-3 Translation: messages, tool calls with object arguments, tool results by
+      order and name (D1), every refusal sends nothing (criteria 5, 6).
+- [ ] S4-4 Reply: text, tool calls and ids, thinking continuation, finish reasons,
+      usage (D6: always `unknown`, counts kept), errors (D5), malformed and streamed replies, error beside a message
+      (criteria 7 to 13, 17).
+- [ ] S4-5 Final verification: ruff, Pyright comparison, gateway and full suites,
+      deliberate breaks, verification record, status, slice outcome, CI on the final
+      head; report to the owner.
+
+Not in this slice: prices, capture, cancellation, streaming, live inference.
