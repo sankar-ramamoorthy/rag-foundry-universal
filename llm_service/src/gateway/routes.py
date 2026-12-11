@@ -155,7 +155,7 @@ async def create_pin(request: Request) -> JSONResponse:
             "max_output_tokens": claims.max_output_tokens,
             "max_request_bytes": claims.max_request_bytes,
             "timeout_seconds": claims.timeout_seconds,
-            "price": None,
+            "price": claims.price.reply() if claims.price else None,
         }
     )
 

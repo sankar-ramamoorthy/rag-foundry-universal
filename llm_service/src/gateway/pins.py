@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import dataclasses
 import hashlib
 import hmac
 import json
@@ -28,7 +29,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
 from src.core import provider_capture
-from src.gateway import connections, credentials, limits, settings as store
+from src.gateway import connections, credentials, limits, prices, settings as store
 from src.gateway.errors import GatewayError
 
 logger = logging.getLogger(__name__)
@@ -54,6 +55,9 @@ class PinClaims:
     timeout_seconds: float
     max_request_bytes: int
     run_seconds: int
+    # The administrator's pricing assumption the pin was issued with (slice 5), or
+    # None when no money will be enforced. Fixed at issue; never read at a call.
+    price: Optional[prices.PinPrice] = None
 
     @property
     def context_window(self) -> Optional[int]:
@@ -255,12 +259,6 @@ def issue(
     """Resolve a model once and return a signed pin for it."""
     if not isinstance(model, str) or not model:
         raise _bad("must be the name of a model", "model")
-    if price_currency is not None:
-        raise GatewayError.of(
-            "unsupported_setting",
-            "money enforcement is not available yet",
-            field="price_currency",
-        )
     data = _current_settings()
     connection = connections.resolve(model)
     _check_names(connection)
@@ -276,22 +274,30 @@ def issue(
     fixed = _check_settings(settings, connection.kind, connection.provider, ceilings)
 
     issued_at = int(time.time() if now is None else now)
+    expires_at = issued_at + run + limits.PIN_MARGIN_SECONDS
+    fingerprint = connections.fingerprint_of(connection)
+    price = None
+    if price_currency is not None:
+        price = prices.price_for_pin(
+            data, connection, fingerprint, price_currency, expires_at
+        )
     claims = PinClaims(
         pin_id=secrets.token_urlsafe(12),
         issued_at=issued_at,
-        expires_at=issued_at + run + limits.PIN_MARGIN_SECONDS,
+        expires_at=expires_at,
         identity_kind=connection.identity_kind,
         name=connection.name,
         route=connection.route,
         provider=connection.provider,
         kind=connection.kind,
-        fingerprint=connections.fingerprint_of(connection),
+        fingerprint=fingerprint,
         approval_id=approval,
         settings=fixed,
         max_output_tokens=output,
         timeout_seconds=timeout,
         max_request_bytes=ceilings["max_request_bytes"],
         run_seconds=run,
+        price=price,
     )
     payload = {
         "v": 1,
@@ -311,6 +317,8 @@ def issue(
         "mr": claims.max_request_bytes,
         "rs": claims.run_seconds,
     }
+    if price is not None:
+        payload["pr"] = price.to_claim()
     body = _b64(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode())
     token = f"{PREFIX}.{body}.{_b64(_sign(body, _key()))}"
     if len(token) > limits.MAX_PIN_BYTES:
@@ -364,6 +372,15 @@ def _decode(token: object) -> PinClaims:
             max_request_bytes=int(payload["mr"]),
             run_seconds=int(payload["rs"]),
         )
+        if "pr" in payload:
+            # The claim is held to its invariants, not only its types: validity
+            # that covers the pin's own expiry, and the provider's rules.
+            claims = dataclasses.replace(
+                claims,
+                price=prices.claim_from(
+                    payload["pr"], claims.provider, claims.route, claims.expires_at
+                ),
+            )
     except (KeyError, TypeError, ValueError, binascii.Error) as exc:
         raise _invalid() from exc
     if claims.identity_kind not in connections.IDENTITY_KINDS:
