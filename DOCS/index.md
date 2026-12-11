@@ -118,7 +118,7 @@ completion route and OpenAI-compatible transport, is merged
 ([verification](/DOCS/test_results/2026-12-09-516-slice-2-verification.md)); slice 3, the
 NVIDIA NIM, Groq, OpenRouter and Anthropic routes, is merged
 ([verification](/DOCS/test_results/2026-12-10-516-slice-3-verification.md)); slice 4, native
-Ollama, is specified and awaiting owner review
+Ollama, is specified (owner decisions of 2026-12-11) and under implementation
 ([slice 4](/specs/022-tool-capable-gateway/slice-4-native-ollama.md)). Status is in
 [`status.md`](/DOCS/status.md). The
 [offline feasibility results](/DOCS/test_results/2026-12-08-516-gateway-raw-reply-feasibility.md)

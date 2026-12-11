@@ -1228,7 +1228,8 @@ commit; see the
 and [slice 3](/specs/022-tool-capable-gateway/slice-3-provider-routes.md). The
 slice 5 caution: one outbound request from the gateway is not one billed inference.
 Whether Ask's NIM calls use the documented `NVIDIA_API_KEY` is tracked in #527.
-Native Ollama (slice 4) is specified and awaiting owner review
+Native Ollama (slice 4) is specified (owner decisions of 2026-12-11) and under
+implementation, not merged
 ([slice 4](/specs/022-tool-capable-gateway/slice-4-native-ollama.md)); nothing of it
 is implemented. Prices (5), capture and cancellation (6) are not authorized. #516
 stays open for them.
