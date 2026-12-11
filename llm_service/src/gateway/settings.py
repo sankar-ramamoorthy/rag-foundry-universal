@@ -17,16 +17,17 @@ from __future__ import annotations
 import copy
 import json
 import secrets
+import time
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
-from src.gateway import connections, credentials, limits, store
+from src.gateway import connections, credentials, limits, prices, store
 from src.gateway.errors import GatewayError
 
 VERSION = 1
 BUILTIN_APPROVAL_ID = "builtin"
 _APPROVAL_FIELDS = ("id", "kind", "name", "provider", "address", "approved_at")
-_UPDATE_KEYS = ("ceilings", "approve", "withdraw", "local_ollama")
+_UPDATE_KEYS = ("ceilings", "approve", "withdraw", "local_ollama", "prices")
 
 
 class SettingsUnreadable(Exception):
@@ -43,6 +44,7 @@ def _defaults() -> Dict[str, Any]:
         "ceilings": dict(limits.BUILTIN),
         "local_ollama": {"enabled": True, "id": BUILTIN_APPROVAL_ID},
         "approvals": [],
+        "prices": [],
     }
 
 
@@ -74,9 +76,12 @@ def _check_stored(data: Any) -> Dict[str, Any]:
                 isinstance(approval[f], str) for f in _APPROVAL_FIELDS
             ):
                 raise ValueError("approvals")
+        # A file that predates prices has none; one that has them must be sound. The
+        # same rules check an administrator's input (spec 022 FR-057).
+        declared = prices.check_list(data.get("prices", []))
     except (KeyError, TypeError, ValueError) as exc:
         raise SettingsUnreadable("the settings file is malformed") from exc
-    return {**data, "ceilings": dict(ceilings)}
+    return {**data, "ceilings": dict(ceilings), "prices": declared}
 
 
 def load() -> Dict[str, Any]:
@@ -99,8 +104,13 @@ def load() -> Dict[str, Any]:
     return _check_stored(data)
 
 
-def view(data: Dict[str, Any]) -> Dict[str, Any]:
-    """What the admin route shows: no fingerprints."""
+def view(
+    data: Dict[str, Any], registry: Any = None, now: Optional[float] = None
+) -> Dict[str, Any]:
+    """What the admin route shows: no fingerprints. Each declared price carries its
+    status, worked out from one reading of the registry."""
+    registry = registry or connections.get_registry()
+    moment = int(time.time() if now is None else now)
     return {
         "ceilings": dict(data["ceilings"]),
         "local_ollama": {"enabled": data["local_ollama"]["enabled"]},
@@ -108,6 +118,7 @@ def view(data: Dict[str, Any]) -> Dict[str, Any]:
             {k: a[k] for k in ("id", "kind", "name", "provider", "approved_at")}
             for a in data["approvals"]
         ],
+        "prices": prices.view(data, registry, moment),
     }
 
 
@@ -150,7 +161,7 @@ def _identities(items: Any, field: str) -> list[tuple[str, str]]:
     return found
 
 
-def _apply_approvals(data: Dict[str, Any], body: Dict[str, Any]) -> None:
+def _apply_approvals(data: Dict[str, Any], body: Dict[str, Any], registry: Any) -> None:
     approvals = data["approvals"]
     for kind, name in _identities(body.get("withdraw", []), "withdraw"):
         remaining = [a for a in approvals if (a["kind"], a["name"]) != (kind, name)]
@@ -158,7 +169,7 @@ def _apply_approvals(data: Dict[str, Any], body: Dict[str, Any]) -> None:
             raise _bad(f"{kind} '{name}' is not approved", "withdraw")
         approvals[:] = remaining
     for kind, name in _identities(body.get("approve", []), "approve"):
-        fresh = connections.make_approval(kind, name)
+        fresh = connections.make_approval(kind, name, registry)
         for index, existing in enumerate(approvals):
             if (existing["kind"], existing["name"]) == (kind, name):
                 same = (existing["provider"], existing["address"]) == (
@@ -182,9 +193,26 @@ def _apply_local(data: Dict[str, Any], enabled: Any) -> None:
         local["enabled"] = False
 
 
-def apply_update(body: Any) -> Dict[str, Any]:
+def _apply_all(data: Dict[str, Any], body: Dict[str, Any], now: Optional[float]):
+    """Every part of an update, in order, to ``data``. One reading of the registry
+    serves them all."""
+    registry = connections.get_registry()
+    if "ceilings" in body:
+        _apply_ceilings(data, body["ceilings"])
+    _apply_approvals(data, body, registry)
+    if "local_ollama" in body:
+        _apply_local(data, body["local_ollama"])
+    if "prices" in body:
+        moment = int(time.time() if now is None else now)
+        prices.apply_update(data, body["prices"], registry, moment)
+
+
+def apply_update(body: Any, now: Optional[float] = None) -> Dict[str, Any]:
     """Check and apply an administrator's update as a whole; return the new
-    settings. Nothing is written unless every part is valid."""
+    settings. Nothing is written unless every part is valid. One reading of the
+    registry serves every step, and a price is checked against the settings the
+    update produces, so an approval and its price can be made together and an
+    invalid price keeps every other change from being stored."""
     if not isinstance(body, dict):
         raise _bad("the body must be a JSON object", "body")
     for key in body:
@@ -201,11 +229,7 @@ def apply_update(body: Any) -> Dict[str, Any]:
     try:
         with store.locked(path.with_suffix(".json.lock")):
             data = load()
-            if "ceilings" in body:
-                _apply_ceilings(data, body["ceilings"])
-            _apply_approvals(data, body)
-            if "local_ollama" in body:
-                _apply_local(data, body["local_ollama"])
+            _apply_all(data, body, now)
             checked = _check_stored(copy.deepcopy(data))
             store.atomic_write(path, json.dumps(checked, indent=2, sort_keys=True))
     except SettingsUnreadable as exc:

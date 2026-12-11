@@ -298,16 +298,25 @@ def is_local_ollama(provider: str, address: str, route: str) -> bool:
         return False
     if port != LOCAL_OLLAMA_PORT:
         return False
+    return not has_cloud_tag(route)
+
+
+def has_cloud_tag(route: str) -> bool:
+    """True for an Ollama cloud model: a tag of ``cloud`` or ending ``-cloud``. The
+    test goes by name and is no guarantee about where Ollama sends a request."""
     model = route.split("/", 1)[1] if "/" in route else route
     tag = model.rsplit(":", 1)[1] if ":" in model else model
-    return not (tag == "cloud" or tag.endswith("-cloud"))
+    return tag == "cloud" or tag.endswith("-cloud")
 
 
-def make_approval(identity_kind: str, name: str) -> Dict[str, str]:
+def make_approval(
+    identity_kind: str, name: str, registry: Optional[ModelRegistry] = None
+) -> Dict[str, str]:
     """A new approval record for a connection the registry knows (FR-025). It holds
     the provider and a keyed fingerprint of the address, and a fresh identifier
-    (FR-054)."""
-    registry = get_registry()  # read once: the check and the record agree
+    (FR-054). ``registry`` is the one reading an update shares with its other steps;
+    without it the registry is read once here."""
+    registry = registry or get_registry()  # the check and the record agree
     known = (
         (identity_kind == "alias" and registry.has_alias(name))
         or (
