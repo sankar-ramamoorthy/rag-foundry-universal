@@ -1,8 +1,8 @@
 # Slice 5: declared prices and money limits
 
-**Status: specification for owner review, revised 2026-12-11 after the owner's
-provisional positions on P1 to P9. Nothing is implemented, and nothing will be until
-the owner approves this specification.** Part of #516, spec 022 (Phase 6, workstream
+**Status: approved by the owner on 2026-12-11 (P1 to P9, with clarifications C1 to
+C6, below). Implementation is authorized under #516, test first, S5-1 to S5-4, with
+no merge of the implementation until the owner accepts it.** Part of #516, spec 022 (Phase 6, workstream
 A). Plan and tasks: [plan.md](plan.md), [tasks.md](tasks.md). Baseline: main at
 c1f6b8a (slice 4 merged, PR #529). Builds on [slice 1](slice-1-control-plane.md)
 (settings, pins, admin route) and reads the usage rules of
@@ -29,6 +29,40 @@ runtime's), capture, privacy checks and explicit cancellation (slice 6), currenc
 conversion (FR-036), the model library's price table (FR-034), a price lookup of any
 kind (FR-040), streaming, live inference, provider spending, deployment, container
 recreation, product integration, and any change to Ask.
+
+## Final owner decisions and clarifications (2026-12-11)
+
+P1 to P9 are accepted as recommended below, including P8a and P9 Option A, with these
+clarifications, each of which is written into the sections it concerns and into the
+acceptance criteria.
+
+| # | Clarification | Where |
+| --- | --- | --- |
+| C1 | Zero-price eligibility is judged by the **resolved provider**, not by the stored `kind` (which is `alias`, `endpoint` or `provider`). An explicit zero is permitted for an approved native Ollama connection, local or remote, whatever its identity kind; either zero rate is refused for every non-Ollama hosted provider in V1; Ollama Cloud stays deferred; a missing price never implies zero | P8, persisted structure, validation |
+| C2 | The fingerprint and credential-rotation semantics are accepted as they are, and **a credential replacement that changes the billing account or commercial terms may not be detectable**: the administrator must re-declare when either changes. Credential values are not fingerprinted and no billing-account discovery is added | P1, operator guidance |
+| C3 | `prices.declare` and `prices.withdraw` live in the existing settings update and are validated against the **proposed resulting settings snapshot**, so an approval and its price can be made in one update; an invalid price rolls back every accompanying change; a declaration for a connection whose approval the same update withdraws is refused; withdrawal by stored identity stays available for expired, unapproved, removed or unresolvable connections; one registry snapshot serves the whole operation; duplicate withdrawal keys and status precedence are defined | Administrative update |
+| C4 | Restoring the original routing may make a still-valid, unwithdrawn declaration applicable again. That never resurrects a revoked pin, restores a revoked approval or bypasses an approval identifier: **pricing is not authorization** | P1, criterion 8 |
+| C5 | Timestamps are exact UTC. The `pr` example is corrected (1803859200 is 2027-03-01T00:00:00Z; 1798675200 is 2026-12-31T00:00:00Z), the stored declaration, the signed claim and the pin reply round-trip exactly, and verification enforces the claim's semantic invariants, including that its validity covers the pin's expiry, not only field types | Pin claim, criteria 5, 17 |
+| C6 | Administrative input and the persisted file are validated by the same rules, structural and semantic; malformed or semantically invalid stored pricing fails closed; an expired but otherwise valid declaration is neither malformed nor hidden | Persisted structure, criterion 3 |
+
+The other final decisions:
+
+- **P2:** a fixed recognized ISO 4217 allowlist excluding the documented non-currency
+  and fund codes, with its source and effective date recorded (below). No runtime
+  lookup; no conversion.
+- **P3:** exact bounded decimal strings, preserved as written.
+- **P4:** at most 400 days; the declaration must cover the whole pin lifetime.
+- **P5:** accepted with C3. **P6, P7:** accepted as written.
+- **P9:** Option A. No OpenRouter declarations or priced pins in V1; unpriced
+  OpenRouter inference remains supported.
+- **The parent specification is updated, not contradicted.** The normative requirements
+  FR-034 to FR-039, the acceptance items 10 and 15, the pin reply names and the
+  slice-5 statements in [spec.md](spec.md) are rewritten to match this document, in
+  the documentation commit that precedes any production change (S5-0). The
+  [differences](#differences-from-contract-b) are then differences from the contract as
+  it stood when the slice was proposed.
+- **A pricing declaration remains an administrator's assumption**, not a provider
+  quote, an independently verified rate or an absolute spending guarantee.
 
 ## What a declaration is, and what it is not
 
@@ -124,18 +158,32 @@ malformed ceiling. At most 256 declarations.
 
 | Field | Rule |
 | --- | --- |
-| `kind`, `name` | The connection's identity as for approvals: `alias`, `endpoint` or `provider`, and its name |
+| `kind`, `name` | The connection's **identity** as for approvals: `kind` is `alias`, `endpoint` or `provider` (never `ollama`), and `name` is its name |
 | `route` | The resolved model route a pin would carry (`claims.route`), at most 256 printable ASCII characters. The key of a declaration is (`kind`, `name`, `route`): one declaration per key |
-| `provider` | The connection's provider at declaration time. For display; the binding is the fingerprint |
+| `provider` | The connection's resolved provider at declaration time (`openai`, `ollama`, ...). Zero-price eligibility and the OpenRouter restriction are judged by it (C1, P9); the binding itself is the fingerprint |
 | `fingerprint` | The connection's keyed routing fingerprint at declaration time (P1). Never shown in a reply or log |
 | `currency` | A recognized uppercase ISO 4217 code (P2) |
 | `input_per_million`, `output_per_million` | Exact decimal strings (P3) |
 | `declared_at` | The gateway's UTC time when stored, whole seconds, `YYYY-MM-DDTHH:MM:SSZ`. Never from the caller |
 | `valid_until` | UTC, same format, supplied by the administrator (P4) |
 
-The stored file is checked as a whole on every read (`_check_stored`): exactly these
-fields, formats and bounds, unique keys, `declared_at` before `valid_until`, and at
-most 256 entries.
+**One validator, two entrances (C6).** The same function checks an administrator's
+declaration and each stored one, so they cannot drift apart: exactly these fields;
+`kind` one of the three identity kinds; `name` and `route` printable ASCII within their
+lengths; `provider` a supported provider; `fingerprint` 64 lower-case hex characters;
+`currency` on the allowlist; both rates matching the rate pattern and bounds (P3);
+timestamps in the exact format; `declared_at` earlier than `valid_until`;
+`valid_until - declared_at` at most 400 days; **zero-price eligibility** (a zero rate
+only where the provider is `ollama` and the route's model tag is not an Ollama cloud
+tag, C1); **no OpenRouter provider** (P9); at most 256 entries and unique
+(`kind`, `name`, `route`) keys. The file is checked as a whole on every read
+(`_check_stored`); one failure refuses service (503 `gateway_unavailable`) and nothing
+falls back to "no prices".
+
+Only the administrator's input has the time-dependent checks (`valid_until` later than
+now, and at most 400 days from now). A stored declaration whose `valid_until` has
+passed is valid, not malformed: it stays in the view as `expired` until replaced or
+withdrawn (C6).
 
 ### Administrative update: request and response
 
@@ -169,16 +217,36 @@ Request:
   `provider/model`). The gateway resolves it exactly as a pin does, and stores the
   resulting `kind`, `name`, `route`, `provider` and fingerprint. The administrator
   cannot declare a price for something the gateway would not pin.
-- A withdrawal names a declaration by `model` (resolved the same way) or, for one
-  that no longer resolves (an alias since removed), by its stored `kind`, `name` and
-  `route`.
-- The connection must be approved now (else 422 `invalid_request` naming the entry,
-  as the approval checks do) and must not be an OpenRouter route (P9).
-- Declaring an existing key replaces it (new `declared_at` and fingerprint). A key in
-  both lists of one update, or twice in `declare`, is refused. Withdrawing a key that
-  is not held is `invalid_request`, as for approvals.
-- Every invalid part names its field (`prices.declare[0].currency`) and changes
-  nothing, including any valid part of the same update.
+- A withdrawal names a declaration by `model` (resolved the same way) or **by its stored
+  identity** (`kind`, `name`, `route`). The stored form needs no resolution, so it
+  works for a declaration that is expired, whose connection is not approved, whose
+  alias was removed, or that no longer resolves (C3).
+
+**Atomic semantics (C3).**
+
+1. The update is applied in the order the existing settings use, to a copy of the
+   loaded settings: ceilings, approvals (withdrawals, then approvals), `local_ollama`,
+   then `prices.withdraw`, then `prices.declare`.
+2. Every `declare` is validated against that **resulting snapshot**: the connection must
+   be approved in it. So a connection can be approved and priced in one update, and a
+   declaration for a connection whose approval the same update withdraws is refused
+   (422 `invalid_request`, field `prices.declare[i].model`, "is not approved").
+3. **One registry snapshot** (`get_registry()` read once) resolves every `model` in the
+   update and every status in the reply. No declaration is resolved against a registry
+   that changed part-way.
+4. Any invalid part (price or otherwise) raises before the write: nothing is stored,
+   including any approval, ceiling or `local_ollama` change in the same update. The
+   existing lock, atomic write and read-before-write are unchanged.
+5. A key may appear once across `withdraw` and `declare` of one update. **Duplicate
+   withdrawal keys are refused**, never merged: two entries that reduce to the same
+   key, by `model`, by stored identity or one of each, are a 422 `invalid_request`
+   naming the later entry (`prices.withdraw[j]`). A withdrawal of a key that is not
+   held is `invalid_request` too, and a key in both `withdraw` and `declare` is
+   refused. Declaring an existing key replaces it (new `declared_at` and
+   fingerprint).
+6. The connection must be approved in the resulting snapshot (step 2) and must not be an
+   OpenRouter route or a zero rate on a non-Ollama provider (P9, P8a).
+7. Every invalid part names its field (`prices.declare[0].currency`).
 
 Response (the existing settings view, with `prices`): rates are not secret and the
 administrator needs to see what is in force.
@@ -200,11 +268,20 @@ administrator needs to see what is in force.
 }
 ```
 
-`status` is computed when the view is built, so an administrator can see why a pin
-request would be refused: `in_force`; `expired` (past `valid_until`);
-`connection_changed` (the connection's fingerprint is no longer the stored one);
-`not_approved`; or `unresolvable` (the name no longer resolves). The fingerprint is
-never shown. `status` is an addition to the view and is not part of the pin contract.
+`status` is computed when the view is built, from one registry snapshot and the
+current settings, so an administrator can see why a pin request would be refused. It
+is the **first** of these that applies (precedence, top to bottom):
+
+| Precedence | `status` | When | A pin request for it would be |
+| --- | --- | --- | --- |
+| 1 | `unresolvable` | The stored identity no longer resolves (alias removed, endpoint gone, provider unsupported) | `price_not_declared` |
+| 2 | `not_approved` | The identity resolves but is not approved now | refused earlier, `connection_not_approved` (403) |
+| 3 | `connection_changed` | The fingerprint differs from the stored one, or the alias now resolves to a different route | `price_not_declared` |
+| 4 | `expired` | `valid_until` has passed | `price_expires_too_soon` |
+| 5 | `in_force` | None of the above | priced, if the currency matches and the pin ends by `valid_until` |
+
+The fingerprint is never shown. `status` is an addition to the view and is not part of
+the pin contract. A declaration is never deleted by a status.
 
 ### Pin: price claim and validation
 
@@ -228,12 +305,19 @@ The pin carries the assumption in a compact claim in the signed payload and in
 `PinClaims.price`:
 
 ```json
-"pr": {"c": "USD", "i": "5.00", "o": "15.00", "u": 1798675200}
+"pr": {"c": "USD", "i": "5.00", "o": "15.00", "u": 1803859200}
 ```
 
 (`c` currency, `i` and `o` the rate strings exactly as declared, `u` the `valid_until`
-as UTC epoch seconds.) `verify` checks the claim's shape strictly and refuses a
-malformed one as `pin_invalid`. The pin reply's `price`, with the agreed names
+as UTC epoch seconds: 1803859200 is 2027-03-01T00:00:00Z.) Times are compared as exact
+whole UTC seconds, never as local or floating values, and the boundary is inclusive
+(`u` equal to the pin's `exp` is accepted). **`verify` enforces the claim's semantic
+invariants, not only its types**, and refuses a violation as `pin_invalid`: exactly the
+four keys; `c` on the allowlist; `i` and `o` matching the rate pattern; `u` a whole
+number (not a boolean) and **not earlier than the pin's own `exp`**; the pin's
+provider is not OpenRouter; and a zero rate only where the pin's provider is `ollama`
+(C1). The same parser turns the stored `valid_until` into `u` and `u` back into the
+reply's string, so the three forms round-trip exactly (C5). The pin reply's `price`, with the agreed names
 (Contract B), states the same, fixed in the pin:
 
 ```json
@@ -279,6 +363,16 @@ recommendation, the alternatives, the rationale and any difference from Contract
   `price_not_declared` until it is declared again; replacing the fingerprint key does
   the same. Rotating the API key or a `credential_headers` value does not. Nothing is
   deleted.
+- **Limitation (C2, accepted).** Credential values are not fingerprinted, so replacing a
+  credential with one that belongs to **another billing account or other commercial
+  terms** (a different plan, a negotiated rate, another organization) may not be
+  detectable. The administrator must re-declare when the applicable billing account or
+  commercial terms change. The gateway adds no billing-account discovery and does not
+  fingerprint credentials.
+- **Restoration (C4, accepted).** Restoring the original routing makes a still-valid,
+  unwithdrawn declaration `in_force` again. That does not resurrect a revoked pin (a
+  pin records its approval identifier, FR-054), restore a revoked approval, or bypass
+  approval: pricing is checked after approval, never instead of it.
 - **Difference from Contract B:** FR-034 binds a declaration to "one connection and
   model route" and FR-045 binds approvals to provider and address. Binding to the
   fingerprint is stricter than both and adds no wire change.
@@ -286,11 +380,18 @@ recommendation, the alternatives, the rationale and any difference from Contract
 ### P2. Currency
 
 - **Owner position:** recognized uppercase ISO 4217 currencies; no conversion.
-- **Recommendation:** adopt, with a fixed list in `prices.py`: the active ISO 4217
-  alphabetic codes, excluding fund, metal, test and "no currency" codes (`XXX`, `XTS`,
-  `XAU`, `XAG`, `XPD`, `XPT`, `XBA` to `XBD`, `XDR`, `XSU`, `XUA`, `BOV`, `CHE`, `CHW`,
-  `CLF`, `COU`, `MXV`, `USN`, `UYI`, `UYW`). Exact match, so `usd` and ` USD` are
-  refused.
+- **Recommendation:** adopt, with a fixed list in `prices.py`. **Source and effective
+  date:** ISO 4217 "List One" (current currency, fund and precious-metal codes) from
+  the maintenance agency, SIX Financial Information, **published 2026-09-17**
+  (`list-one.xml`, SHA-256 `33139b438657d1cee116ba737807ea71d19d6de4b90f799a09c56f0cc6a1b0ff`),
+  fetched 2026-12-11. It holds 178 distinct codes; **23 are excluded** and **155
+  allowed**. Excluded: the funds and indexed units `BOV`, `CHE`, `CHW`, `CLF`, `COU`,
+  `MXV`, `USN`, `UYI`, `UYW`; the metals `XAG`, `XAU`, `XPD`, `XPT`; the test and
+  "no currency" codes `XTS`, `XXX`; and the units of account and composite units `XAD`,
+  `XBA`, `XBB`, `XBC`, `XBD`, `XDR`, `XSU`, `XUA`. (`XAF`, `XCD`, `XCG`, `XOF` and
+  `XPF` are currencies and stay.) Exact match, so `usd` and ` USD` are refused. The
+  implementation records the same source and date in `prices.py` and a test checks the
+  count and every excluded code.
 - **Alternatives:** any three uppercase letters (a typo becomes a currency nobody
   reconciles); a longer list that includes funds.
 - **Rationale:** FR-034 says one ISO 4217 currency; a checked list catches typos at the
@@ -378,21 +479,29 @@ recommendation, the alternatives, the rationale and any difference from Contract
 ### P8. Zero prices, and missing prices
 
 - **Owner position:** explicit zero-price declarations for local Ollama permitted;
-  missing pricing must not imply zero.
-- **Recommendation:** adopt. `0` and `0` is a valid declaration for a connection of kind
-  `ollama` (local or remote Ollama), is stated in the pin reply as `"0"` and `"0"`, and
-  a pin with `price_currency` for a connection with no declaration is
-  `price_not_declared`, never zero. One rate may be zero.
-  **Sub-decision P8a:** a rate of `0` for a **hosted** connection is refused in V1
-  (`invalid_request`, field `prices.declare[i].input_per_million` or `output_per_million`),
-  because a zero on a hosted provider is more likely a mistake than a free tier.
-- **Alternatives for P8a:** allow zero on any connection (the administrator's
-  assumption, as for any rate); a flag for free tiers.
+  missing pricing must not imply zero. **Final, with C1.**
+- **Rule (C1).** Eligibility is judged by the **resolved provider**, because the stored
+  `kind` is the identity kind (`alias`, `endpoint`, `provider`) and says nothing about
+  the provider:
+  - an approved native Ollama connection (provider `ollama`), **local or remote**, may
+    declare `0` for either or both rates, whatever its identity kind;
+  - **Ollama Cloud stays deferred**: a route whose model tag is `cloud` or ends
+    `-cloud` (FR-026's test) is not eligible for a zero rate; a non-zero rate may be
+    declared for it as for any assumption;
+  - **either zero rate is refused for every non-Ollama hosted provider** in V1 (P8a)
+    (`invalid_request`, field `prices.declare[i].input_per_million` or
+    `.output_per_million`), also when it is read back from the settings file (C6) or
+    from a pin (C5);
+  - **a missing price never implies zero.** A pin with `price_currency` for a
+    connection with no declaration is `price_not_declared`.
+- A zero is stated in the pin reply as `"0"` (or the zero string as declared).
+- **Alternatives for P8a:** allow zero on any provider (the administrator's assumption,
+  as for any rate); a flag for free tiers.
 - **Rationale:** a zero is what lets a runtime enforce a money ceiling across a run
   that includes local calls (slice 4 carried this forward); it must be a statement
-  someone made.
-- **Difference from Contract B:** FR-034 does not forbid zero; refusing it for hosted
-  connections (P8a) is new.
+  someone made, and only where "no per-token charge" is the usual fact.
+- **Difference from Contract B:** FR-034 does not forbid zero; refusing it for
+  non-Ollama providers and Ollama Cloud routes is new.
 
 ### P9. OpenRouter
 
@@ -400,6 +509,7 @@ recommendation, the alternatives, the rationale and any difference from Contract
   monetary-budget-controlled investigations unless a defensible upper-bound price can
   be represented by the existing two-rate declaration. Ordinary unpriced OpenRouter
   inference remains supported.
+- **Final: Option A, defer (owner, 2026-12-11).** No OpenRouter declaration or priced pin in V1.
 - **Recommendation: Option A, defer.** In V1 the gateway refuses to store a declaration
   for an OpenRouter route (422 `invalid_request`, field `prices.declare[i].model`, "price
   declarations are not supported for this provider in this version"), and a pin with
@@ -434,76 +544,123 @@ status or error code.
 | 5 | FR-034, P2 | One ISO 4217 currency | A fixed recognized list, exact uppercase |
 | 6 | FR-019, P5 | Prices change through the admin route | The `prices.declare` / `prices.withdraw` shape; `status` in the view |
 | 7 | FR-039, P9 | "No price should be declared" when rates cannot bound billing | OpenRouter routes cannot be priced in V1 |
-| 8 | FR-034, P8a | Silent on zero | Zero allowed for kind `ollama`; refused for hosted connections |
+| 8 | FR-034, P8, C1 | Silent on zero | Zero allowed for an approved native Ollama connection (local or remote); refused for every other provider and for Ollama cloud routes |
 | 9 | FR-037, names | Pin reply `price` members listed | Same members; `valid_until` as RFC 3339 UTC (format not stated there) |
 | 10 | FR-003 | The pin holds the price if money will be enforced | A compact `pr` claim; verified strictly |
 | 11 | FR-052, P7 | Limits lists no price | Unchanged |
 | 12 | Boundaries, P6 | Runtime owns cumulative budgets | Unchanged; the gateway adds no cost |
+| 13 | FR-020, FR-055, C3 | A change applies to later pins; updates are atomic | Prices are validated against the resulting snapshot of the same update |
+| 14 | FR-003, C5 | The pin holds the price | The claim's semantic invariants (validity covers `exp`, provider and zero rules) are enforced when a pin is verified |
+
+**Resolution.** The owner asked that the parent specification not be left contradicting
+the accepted decisions. FR-034 to FR-039, acceptance 10 and 15 and the names section of
+[spec.md](spec.md) are rewritten in the documentation commit that precedes production
+code (S5-0): this table then describes the changes, not a conflict.
 
 The accepted error table (`price_not_declared`, `price_currency_mismatch`,
 `price_expires_too_soon`, 422) is unchanged.
 
 ## Acceptance criteria (offline, loopback mocks, no live inference)
 
-They refine the spec's acceptance 10 and 15.
+They refine the spec's acceptance 10 and 15 and carry C1 to C6. Each is a failing test
+first.
 
 1. **Declare and view.** A valid declaration through the admin route is stored, shown
    in the settings reply with every field above, with `status`, and not its
    fingerprint, and survives a reload. The caller token is refused on the route.
-2. **Whole-update atomicity.** Each invalid part (currency unlisted, lower case or
-   padded; a JSON number or boolean as a rate; a rate with seven fraction digits, a
-   sign, an exponent, a leading zero, ten integer digits; `valid_until` in the past, a
-   second beyond 400 days, with an offset or fractions; a route over 256 characters; an
-   unapproved or unresolvable connection; an OpenRouter route; hosted zero; the same
-   key twice or in both lists; a withdrawal of nothing; the 257th declaration) is a 422
-   naming its field, and a valid declaration in the same update is not stored.
-3. **Fail closed.** A settings file with a malformed `prices` refuses service
-   (503 `gateway_unavailable`) and nothing falls back to "no prices". A file without
-   `prices` loads as none.
+2. **Whole-update atomicity (C3).** Each invalid part (currency unlisted, lower case or
+   padded; a JSON number or boolean as a rate; seven fraction digits, a sign, an
+   exponent, a leading zero, ten integer digits; `valid_until` in the past, a second
+   beyond 400 days, with an offset or fractions; a route over 256 characters; an
+   unapproved or unresolvable connection; an OpenRouter route; a zero rate on a
+   non-Ollama provider; the same key twice, or in both lists; a withdrawal of nothing;
+   the 257th declaration) is a 422 naming its field, and **every** other change in the
+   same update, valid prices, approvals, ceilings and `local_ollama` alike, is not
+   stored.
+3. **Fail closed and expired is not malformed (C6).** A settings file whose `prices` is
+   malformed or semantically invalid refuses service (503 `gateway_unavailable`) and
+   nothing falls back to "no prices": each of a missing field, an extra field, a bad
+   currency, a bad rate, a bad timestamp, `declared_at` not before `valid_until`, a
+   lifetime over 400 days, a duplicate key, an OpenRouter provider, a zero rate on a
+   non-Ollama provider, a zero rate on an Ollama cloud route, more than 256 entries and
+   a malformed fingerprint. A file without `prices` loads as none. A stored
+   declaration whose `valid_until` has passed loads, and is shown as `expired`.
 4. **No currency, no change.** A pin request without `price_currency` (absent or
    `null`) is exactly as before; every existing test that does not name a currency
    passes unchanged.
-5. **Priced pin.** With a matching declaration the pin reply states currency, both
-   rates as declared, `valid_until` and the output bound; the verified claims carry the
-   same; a malformed `pr` is `pin_invalid`.
+5. **Priced pin and exact times (C5).** With a matching declaration the pin reply
+   states currency, both rates as declared, `valid_until` and the output bound; the
+   verified claims carry the same. The declared `2027-03-01T00:00:00Z` becomes claim
+   `u` = 1803859200 and returns as `2027-03-01T00:00:00Z`; `2026-12-31T00:00:00Z` is
+   1798675200; a leap day and a year boundary round-trip.
 6. **The refusals, in order.** Each names `price_currency` and sends nothing (the mock
    provider receives no request): not a recognized code → `invalid_request`; no
    declaration (also another route of the same alias, and another alias on the same
    model) → `price_not_declared`; another currency → `price_currency_mismatch`;
    `valid_until` one second before `expires_at` → `price_expires_too_soon`, equal to it
    → accepted. When two apply, the earlier step is reported.
-7. **Fixed in the pin.** After issue, redeclaring with other rates, withdrawing,
-   expiry, or a routing change does not alter the issued pin's claims or reply; a new
-   pin sees the new state.
-8. **Binding (P1).** Each of these makes the declaration `connection_changed` and a new
-   pin `price_not_declared`: another address, another non-credential header value, an
-   added header, another account selector or API version, a replaced fingerprint key.
-   Rotating the API key and rotating a `credential_headers` value keep it `in_force`
-   and the pin is priced. Repointing an alias to another model leaves the old route's
-   declaration unused. Restoring the original routing makes it `in_force` again.
+7. **Fixed in the pin.** After issue, redeclaring with other rates, withdrawing, expiry
+   or a routing change does not alter the issued pin's claims or reply; a new pin sees
+   the new state.
+8. **Binding and restoration (P1, C2, C4).** Each of these makes the declaration
+   `connection_changed` and a new pin `price_not_declared`: another address, another
+   non-credential header value, an added header, another account selector or API
+   version, a replaced fingerprint key, an alias repointed to another model. Rotating
+   the API key and rotating a `credential_headers` value keep it `in_force` and the pin
+   priced. Restoring the original routing makes it `in_force` again, **and** a pin
+   issued before the change is not revived by it, an approval that was withdrawn is not
+   restored, and re-approving gives a new approval identifier, so pins from before the
+   withdrawal stay refused while a new pin is priced. Pricing is never consulted
+   instead of approval.
 9. **Size.** The worst-case pin (longest names, every setting at its maximum, the
    largest valid price) is at most 4,096 bytes, measured and recorded; the existing
    "too large" refusal still applies.
 10. **No money in a call.** A completion on a priced pin sends the same request and
-    returns the same reply as on an unpriced pin: no cost, no price, no extra field;
-    no request is made to look a price up. A structural test fails if any gateway
-    module references the model library's cost or price-table functions (FR-034).
+    returns the same reply as on an unpriced pin: no cost, no price, no extra field; no
+    request is made to look a price up. A structural test fails if any gateway module
+    references the model library's cost or price-table functions (FR-034).
 11. **Exact numbers.** Rates come back exactly as declared (`0.000001`, `0`, `5.00`,
     `999999999.999999`), never through a float.
 12. **Nothing leaks.** No fingerprint, credential or address appears in the settings
     view, a pin reply, an error or a log line; the pin log line is unchanged.
-13. **Zero (P8).** `0` and `0` is accepted for kind `ollama` and stated as `"0"`,
-    `"0"`; a pin with `price_currency` on a local Ollama is priced when declared and
-    `price_not_declared` when not; hosted zero is refused.
+13. **Zero (P8, P8a, C1).** `0` and `0` is accepted for an approved native Ollama
+    connection of **each identity kind** (an alias, an endpoint and a provider
+    prefix), local and remote, and stated as `"0"`, `"0"`; one zero rate alone is
+    accepted; a pin with `price_currency` on it is priced when declared and
+    `price_not_declared` when not (never zero); either zero rate is refused for every
+    non-Ollama provider, and for an Ollama cloud-tag route.
 14. **OpenRouter (P9).** A declaration for an OpenRouter route is refused; a pin with
-    `price_currency` on one is `price_not_declared`; an unpriced OpenRouter pin and
-    call are exactly as before.
-15. **Validity.** A declaration at exactly 400 days is accepted and one second beyond
-    refused; an expired declaration stays in the view as `expired` and refuses pins
-    with `price_expires_too_soon`.
+    `price_currency` on one is `price_not_declared`; an unpriced OpenRouter pin and call
+    are exactly as before.
+15. **Validity (P4).** A declaration at exactly 400 days is accepted and one second
+    beyond refused; an expired declaration stays in the view as `expired` and refuses
+    pins with `price_expires_too_soon`.
 16. **Regression.** All slice 1 to 4 gateway tests pass untouched except the test that
     asserts `price_currency` is `unsupported_setting`, which is rewritten and justified
     in the verification record.
+17. **Signed-claim invariants (C5).** A correctly signed pin whose `pr` has an extra or
+    missing key, a currency off the allowlist, a malformed rate, a non-integer or boolean
+    `u`, a `u` one second before the pin's `exp`, an OpenRouter provider, or a zero rate
+    on a non-Ollama provider is `pin_invalid` and sends nothing; a `u` equal to `exp` is
+    accepted.
+18. **One snapshot and atomic approval with price (C3).** A connection can be approved
+    and priced in one update; an update that withdraws an approval and declares a price
+    for the same connection is refused and changes nothing; a registry that changes
+    between two resolutions of one update is not observed (the update uses the one
+    snapshot); and an approval made in the same update as an invalid price is not kept.
+19. **Withdrawal by stored identity (C3).** A declaration that is expired, whose
+    connection is not approved, whose alias was removed or that no longer resolves is
+    withdrawn by its stored `kind`, `name` and `route`. Two withdrawals that reduce to
+    the same key (by `model`, by identity, or one of each) are refused naming the later
+    entry; nothing is changed.
+20. **Status precedence (C3).** A declaration that is at once unresolvable, unapproved,
+    changed and expired shows `unresolvable`; each lower combination shows the highest
+    row that applies (the table above); the pin refusal for each is the one the table
+    names.
+21. **The currency list (P2).** `prices.py` records the source (ISO 4217 List One, SIX
+    Financial Information, published 2026-09-17) and its effective date; a test checks
+    the 155 allowed codes, that each of the 23 excluded codes is refused, and that `XAF`,
+    `XCD`, `XCG`, `XOF` and `XPF` are accepted.
 
 ## Operator guidance (a DOCS page, written with the slice)
 
@@ -513,9 +670,14 @@ rate that covers reasoning (FR-038). Do not declare a price when long-context or
 priority tiers, per-request fees, provider-side tools, minimums or taxes apply and the
 rates cannot bound them (FR-039). Router providers cannot be priced in V1. Re-declare
 before `valid_until`, and after any routing change (the view says `connection_changed`).
-A declaration is an assumption: it does not guard against failed or cancelled calls
-that are billed, unknown usage, or an underestimated input; the gateway enforces
-nothing and the runtime reserves and reconciles. It links FR-034 to FR-039 and this
+**A credential replacement that changes the billing account or commercial terms may not
+be detectable** (credential values are not fingerprinted, and the gateway discovers no
+billing account): re-declare whenever the account, plan or negotiated terms behind a
+connection change. A declaration is an administrator's assumption, not a provider
+quote, an independently verified rate or an absolute spending guarantee: it does not
+guard against failed or cancelled calls that are billed, unknown usage, or an
+underestimated input; the gateway enforces nothing and the runtime reserves and
+reconciles. It links FR-034 to FR-039 and this
 page.
 
 ## Not decided here, carried forward

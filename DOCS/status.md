@@ -1246,10 +1246,12 @@ over three successive requests (10 further breaks caught); see the
 the PA-05 live-validation requirements (usage semantics, authoritative usage, the
 budget effect of unknown-usage charging, tool choice, native behavior) are recorded in
 [slice 4](/specs/022-tool-capable-gateway/slice-4-native-ollama.md).
-**Slice 5, declared prices and money limits, is specified and awaits the owner's
-review; nothing is implemented** ([slice 5](/specs/022-tool-capable-gateway/slice-5-declared-prices.md),
-with nine decisions, P1 to P9, for the owner). The gateway only declares and states a
-price; it computes no cost and enforces nothing, the runtime owns every budget.
+**Slice 5, declared prices and money limits, is specified and approved
+(2026-12-11, decisions P1 to P9 with clarifications C1 to C6); its test-first
+implementation is authorized and unmerged until the owner accepts it**
+([slice 5](/specs/022-tool-capable-gateway/slice-5-declared-prices.md)). The gateway only
+declares and states an administrator's pricing assumption; it computes no cost and
+enforces nothing, the runtime owns every budget.
 Capture and cancellation (6) are not authorized. #516 stays open for them.
 
 ## Known issues

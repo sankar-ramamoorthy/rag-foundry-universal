@@ -318,26 +318,54 @@ See [names and errors](#names-and-errors).
 
 ### Price
 
-- **FR-034**: Only an administrator-declared price counts. The model library's
-  price table is never consulted. A declaration is for one connection and model
-  route and gives: an input rate and an output rate, as decimals per 1,000,000
-  tokens; one ISO 4217 currency; the date declared; and a valid-until date.
-- **FR-035**: A model without a declaration is fully usable when no money
-  ceiling is requested. Until prices exist (slice 5), a pin request that
-  names `price_currency` is refused with 422 `unsupported_setting`.
-- **FR-036**: A pin request that will enforce money names its currency. The pin
-  is refused, with nothing sent, if there is no declaration, the currency
-  differs (there is no conversion) or the declaration ends before the pin
-  would.
-- **FR-037**: The pin reply states rates, currency, validity and the output
-  bound before any call. They are fixed in the pin.
-- **FR-038**: The two rates must be upper bounds. The input rate is the highest
-  input rate, including cache writes; no cache discount is applied. The output
-  rate covers reasoning tokens.
+Slice 5 ([slice-5-declared-prices.md](slice-5-declared-prices.md)) carries the detail
+and the owner's decisions of 2026-12-11; where this section and that document differ,
+that document is the more specific.
+
+- **FR-034**: Only an administrator-declared price counts, and a declaration is the
+  administrator's pricing assumption: not a provider quote, an independently verified
+  rate or a guarantee. The model library's price table is never consulted. A
+  declaration is for one connection identity (an alias, an endpoint or a provider
+  prefix), one model route and that connection's routing fingerprint (FR-028), and
+  gives: an input rate and an output rate, each an exact decimal string per
+  1,000,000 tokens within fixed bounds; one currency, a recognized uppercase ISO 4217
+  code from a fixed list that excludes fund, metal, test and unit-of-account codes;
+  the time declared, which is the gateway's; and a valid-until time in UTC at most 400
+  days after the declaration. Rotating a credential does not change the fingerprint;
+  a credential replacement that changes the billing account or commercial terms may
+  not be detectable, and the administrator re-declares when either changes. A rate of
+  zero is accepted only for an approved native Ollama connection (not an Ollama cloud
+  model); a price cannot be declared for an OpenRouter route.
+- **FR-035**: A model without a declaration is fully usable when no money ceiling is
+  requested. A missing declaration never means a zero price.
+- **FR-036**: A pin request that will enforce money names its currency. The pin is
+  refused, with nothing sent, in this order: the currency is not a recognized code
+  (422 `invalid_request`); there is no declaration for this connection, route and
+  current fingerprint (`price_not_declared`); the currency differs, with no conversion
+  (`price_currency_mismatch`); the declaration ends before the pin would
+  (`price_expires_too_soon`; ending exactly when the pin does is accepted). Every
+  refusal names `price_currency`.
+- **FR-037**: The pin reply states rates, currency, validity and the output bound
+  before any call. They are fixed in the pin, and a later price change, withdrawal or
+  expiry does not alter it.
+- **FR-038**: The two rates are meant to be upper bounds. The input rate is the
+  highest input rate, including cache writes; no cache discount is applied. The output
+  rate covers reasoning tokens. The gateway cannot verify this and does not claim it.
 - **FR-039**: Other charges are not modelled: per-request fees, provider-side
   tools or search, images or audio, long-context or priority tiers, minimums
   and taxes. If the rates cannot bound what a connection bills, or reasoning is
   billed beyond the output bound, no price should be declared.
+- **FR-056**: Prices are declared and withdrawn in the administrator's settings update
+  (FR-019), validated against the settings the update would produce, so an approval
+  and its price can be made together. An invalid price changes nothing else in the
+  update. One registry reading serves the update. A declaration can be withdrawn by
+  its stored identity when its connection no longer resolves or is not approved. A
+  declaration for a connection that the same update un-approves is refused.
+- **FR-057**: The stored prices are checked by the same rules as an administrator's
+  input, on every read; a malformed or semantically invalid file refuses service and
+  never falls back to "no prices". An expired declaration is valid and stays visible.
+  A pin's price claim is verified by the same invariants, including that its validity
+  covers the pin's own expiry.
 
 **Limits of money enforcement.** A declared price does not guarantee against
 overshoot. Input size is the caller's estimate before a call; usage can be
@@ -391,7 +419,8 @@ All against a mock provider; no live inference.
 8. Each unsupported control is a 422 with no provider request.
 9. Lowering a ceiling affects new pins and not existing ones.
 10. Each refusal in FR-036 sends nothing. A later price change does not alter
-    an issued pin.
+    an issued pin. A pin's price claim and the stored declarations are verified by
+    the invariants of FR-057 (the slice 5 criteria list each).
 11. Synthetic credentials and content markers appear in no log or error reply.
 12. FR-024.
 13. A call reaches the mock once and nothing else, and loads no tokenizer, on
@@ -439,7 +468,8 @@ Agreed with the runtime side on 2026-12-08.
 - Pin reply: `pin`, `pin_id`, `expires_at`, `connection`, `model`,
   `context_window`, `max_output_tokens`, `max_request_bytes`,
   `timeout_seconds` and `price` (`currency`, `input_per_million`,
-  `output_per_million`, `valid_until`; amounts as decimal strings).
+  `output_per_million`, `valid_until`; amounts as decimal strings, exactly as
+  declared, and `valid_until` as an RFC 3339 UTC time).
 - `context_window` is what the gateway will apply, for Ollama only. Otherwise it
   is null: the gateway does not know a hosted model's context size. The
   runtime's planning budget is its own setting, independent of this one.
@@ -478,7 +508,8 @@ Agreed with the runtime side on 2026-12-08.
   [ADR-060](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md) are
   accepted (revision 550a2da).
 - Done for slices 1, 2, 3 and 4 (slice 3 merged with PR #526 and slice 4 with PR #529, 2026-12-11); slice 5
-  is specified ([slice-5-declared-prices.md](slice-5-declared-prices.md)) and awaits the owner's review: the
+  is specified and approved ([slice-5-declared-prices.md](slice-5-declared-prices.md), 2026-12-11), its
+  implementation authorized and unmerged until accepted: the
   owner authorizes #516 slice by slice. Each later slice needs its own authorization.
 
 ## Out of scope

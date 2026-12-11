@@ -121,7 +121,7 @@ NVIDIA NIM, Groq, OpenRouter and Anthropic routes, is merged
 Ollama, is merged
 ([verification](/DOCS/test_results/2026-12-11-516-slice-4-verification.md),
 [slice 4](/specs/022-tool-capable-gateway/slice-4-native-ollama.md)); slice 5, declared
-prices, is specified and awaits review
+prices, is specified and approved, with its implementation in progress
 ([slice 5](/specs/022-tool-capable-gateway/slice-5-declared-prices.md)). Status is in
 [`status.md`](/DOCS/status.md). The
 [offline feasibility results](/DOCS/test_results/2026-12-08-516-gateway-raw-reply-feasibility.md)
