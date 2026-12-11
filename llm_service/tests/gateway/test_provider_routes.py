@@ -658,15 +658,48 @@ def test_an_absent_or_empty_reply_continuation_is_no_continuation(r):
         assert r.go().json()["foundry"]["continuation"] is None
 
 
-def test_a_text_route_ignores_a_continuation_that_is_not_text(r):
+@pytest.mark.parametrize("value", [5, 1.5, True, ["a"], [], {"a": 1}, {}])
+def test_a_text_route_refuses_a_continuation_that_is_not_text(r, value):
+    """Finding 3: a present value of the wrong type is an error, not silence."""
     if not isinstance(r.route.value, str):
         pytest.skip("object-list route")
-    for value in (5, ["a"], {"a": 1}):
-        r.provider.reply_with(
-            {"json": completion("x", message_extra={r.route.key: value})}
-        )
+    r.provider.reply_with(
+        {
+            "json": completion(
+                "x",
+                message_extra={r.route.key: value},
+                usage={"prompt_tokens": 4, "completion_tokens": 2},
+            )
+        }
+    )
 
-        assert r.go().json()["foundry"]["continuation"] is None
+    body = failure(r.go(), 502, "provider_error")
+
+    assert body["foundry"]["provider_attempt"] == "response_received"
+    assert body["foundry"]["provider_status"] == 200
+    assert body["foundry"]["usage"]["input_tokens"] == 4
+    assert len(r.provider.requests) == 1
+    assert "foundry" not in body or "continuation" not in body["foundry"]
+
+
+def test_a_200_with_an_error_and_valid_choices_is_refused(r):
+    """Finding 4: success and error in one reply is not a reply to trust."""
+    reply = completion(
+        "an answer that looks fine",
+        usage={"prompt_tokens": 4, "completion_tokens": 2},
+    )
+    reply["error"] = {"message": "SECRET-PROVIDER-TEXT", "code": 429, "type": "x"}
+    r.provider.reply_with({"json": reply})
+
+    response = r.go()
+
+    body = failure(response, 502, "provider_error")
+    assert body["foundry"]["provider_attempt"] == "response_received"
+    assert body["foundry"]["provider_status"] == 200
+    assert body["foundry"]["usage"]["input_tokens"] == 4
+    assert "SECRET-PROVIDER-TEXT" not in response.text
+    assert "an answer that looks fine" not in response.text
+    assert len(r.provider.requests) == 1
 
 
 @pytest.mark.parametrize(

@@ -224,6 +224,34 @@ def copy_objects(part: Any) -> List[Dict[str, Any]]:
     return copied
 
 
+# The Anthropic blocks a continuation may hold, and the field that carries each
+# one's content. Nothing else may travel as "thinking", because the blocks go
+# back to the provider inside the assistant message and would otherwise bypass
+# the checks every other part of that message gets.
+THINKING_FIELDS = {"thinking": "thinking", "redacted_thinking": "data"}
+
+
+def is_thinking_block(block: Any) -> bool:
+    """The minimum structure of a thinking block: an object of a thinking type
+    whose content field is text. Everything else in it is opaque and unchecked.
+    One rule for what a reply may carry out and what a caller may send back."""
+    if not isinstance(block, dict):
+        return False
+    kind = block.get("type")
+    return isinstance(kind, str) and isinstance(
+        block.get(THINKING_FIELDS.get(kind, "")), str
+    )
+
+
+def _check_thinking_blocks(blocks: List[Dict[str, Any]], at: str) -> None:
+    for position, block in enumerate(blocks):
+        if not is_thinking_block(block):
+            raise _bad(
+                "must be a thinking or redacted_thinking block with its text",
+                f"{at}[{position}]",
+            )
+
+
 def _continuation_value(part: Any, shape: str, at: str) -> Any:
     if shape == profiles.TEXT:
         if not isinstance(part, str):
@@ -256,6 +284,8 @@ def _continuation(value: Any, path: str, provider: str) -> Dict[str, Any]:
         if key != allowed:
             raise _bad("is not continuation data of this route", here)
         checked[key] = _continuation_value(part, shape, here)
+        if provider == "anthropic":
+            _check_thinking_blocks(checked[key], here)
     return checked
 
 

@@ -29,7 +29,11 @@ from urllib.parse import urlsplit, urlunsplit
 
 from src.gateway import body as bodies
 from src.gateway import connections, profiles
-from src.gateway.completion_request import CompletionRequest, copy_objects
+from src.gateway.completion_request import (
+    CompletionRequest,
+    copy_objects,
+    is_thinking_block,
+)
 from src.gateway.errors import GatewayError
 from src.gateway.openai_route import (  # noqa: PLC2701
     _HEADER_VALUE,
@@ -70,8 +74,6 @@ FINISH_REASONS = {
 
 # A 400 is an overflow only on this signal, Anthropic's own wording.
 OVERFLOW_PHRASES = ("prompt is too long",)
-
-_THINKING_KINDS = ("thinking", "redacted_thinking")
 
 
 # ------------------------------------------------------------------ the request
@@ -436,13 +438,43 @@ def build(verified: VerifiedPin, request: CompletionRequest) -> Outbound:
 # -------------------------------------------------------------------- the reply
 
 
+_BREAKDOWN_PARTS = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
+
+
+def _breakdown_sound(breakdown: Any, creation: Optional[int]) -> bool:
+    """Whether the ``cache_creation`` breakdown is consistent with the stated total.
+    It is not when it is not an object, holds a part that is not a count, shows
+    more creation than the total (or any, with no total), or is complete and does
+    not add up to the total. No total is ever derived from it."""
+    if breakdown is None:
+        return True
+    if not isinstance(breakdown, dict):
+        return False
+    parts: List[int] = []
+    for key in _BREAKDOWN_PARTS:
+        value = breakdown.get(key)
+        if value is None:
+            continue
+        count = _count(value)
+        if count is None:
+            return False
+        parts.append(count)
+    shown = sum(parts)
+    if creation is None:
+        return shown == 0  # evidence of creation, and nothing to say how much
+    if shown > creation:
+        return False
+    return len(parts) < len(_BREAKDOWN_PARTS) or shown == creation
+
+
 def usage_of(raw: Any) -> Dict[str, Any]:
     """Usage as Anthropic states it. ``input_tokens`` excludes cached tokens, so the
     gateway's input total is that plus cache creation plus cache read, and the two
     cache counts are reported as the breakdown, never added a second time. The
     optional cache fields may be absent (or null); a field that is present but
-    malformed, or a ``cache_creation`` breakdown that contradicts its total, makes
-    the usage ``unknown``. Counts that are stated and well formed are kept."""
+    malformed, or a ``cache_creation`` breakdown that is malformed, contradicts its
+    total, or shows creation the total does not state, makes the usage ``unknown``.
+    Counts that are stated and well formed are kept."""
     stated = raw if isinstance(raw, dict) else {}
     given_in = _count(stated.get("input_tokens"))
     given_out = _count(stated.get("output_tokens"))
@@ -453,15 +485,9 @@ def usage_of(raw: Any) -> Dict[str, Any]:
         cache[key] = None if value is None else _count(value)
         if value is not None and cache[key] is None:
             sound = False
-    breakdown = stated.get("cache_creation")
     creation = cache["cache_creation_input_tokens"]
-    if isinstance(breakdown, dict) and creation is not None:
-        parts = [
-            _count(breakdown.get("ephemeral_5m_input_tokens")),
-            _count(breakdown.get("ephemeral_1h_input_tokens")),
-        ]
-        if None not in parts and sum(p for p in parts if p is not None) != creation:
-            sound = False  # ambiguous: two statements of the same count disagree
+    if not _breakdown_sound(stated.get("cache_creation"), creation):
+        sound = False  # two statements of the same count disagree, or one is unusable
     known = sound and given_in is not None and given_out is not None
     total: Optional[int] = None
     if known and given_in is not None:
@@ -513,12 +539,6 @@ def _status_error(status: int, parsed: Any) -> GatewayError:
     return _status_error_for(status, parsed, _overflow(parsed), _fail)
 
 
-def _thinking(block: Dict[str, Any]) -> bool:
-    kind = block["type"]
-    field = "thinking" if kind == "thinking" else "data"
-    return isinstance(block.get(field), str)
-
-
 def _tool_use(block: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     ident, name, arguments = block.get("id"), block.get("name"), block.get("input")
     if not (
@@ -550,7 +570,7 @@ def _blocks(content: Any, status: int, parsed: Any) -> Tuple[List, Optional[str]
     calls: List[Dict[str, Any]] = []
     for block in content:
         kind = block.get("type") if isinstance(block, dict) else None
-        if kind in _THINKING_KINDS and not texts and not calls and _thinking(block):
+        if is_thinking_block(block) and not texts and not calls:
             thinking.append(block)
         elif kind == "text" and not texts and not calls:
             if not isinstance(block.get("text"), str):
@@ -573,6 +593,8 @@ def _success(status: int, parsed: Any) -> Completion:
         or parsed.get("role") != "assistant"
     ):
         raise _malformed(status, parsed)
+    if parsed.get("error") is not None:
+        raise _malformed(status, parsed)  # success and failure in one reply
     thinking, text, calls = _blocks(parsed.get("content"), status, parsed)
     continuation: Optional[Dict[str, Any]] = None
     if thinking:

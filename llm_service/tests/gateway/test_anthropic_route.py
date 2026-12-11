@@ -876,6 +876,131 @@ USAGE_CASES = {
         {"input_tokens": True, "output_tokens": 7},
         ("unknown", None, 7, None, None),
     ),
+    # Finding 2: a breakdown that shows more input than the totals say must not
+    # produce a "provider" total that is too small.
+    "breakdown-shows-creation-but-the-total-is-absent": (
+        {
+            "input_tokens": 100,
+            "output_tokens": 20,
+            "cache_creation": {
+                "ephemeral_5m_input_tokens": 500,
+                "ephemeral_1h_input_tokens": 0,
+            },
+        },
+        ("unknown", None, 20, None, None),
+    ),
+    "breakdown-shows-creation-but-the-total-is-null": (
+        {
+            "input_tokens": 100,
+            "output_tokens": 20,
+            "cache_creation_input_tokens": None,
+            "cache_read_input_tokens": 40,
+            "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 9,
+            },
+        },
+        ("unknown", None, 20, 40, None),
+    ),
+    "breakdown-with-one-part-shows-creation-but-the-total-is-absent": (
+        {
+            "input_tokens": 100,
+            "output_tokens": 20,
+            "cache_creation": {"ephemeral_5m_input_tokens": 3},
+        },
+        ("unknown", None, 20, None, None),
+    ),
+    "breakdown-of-zeros-and-no-total-is-an-uncached-reply": (
+        {
+            "input_tokens": 100,
+            "output_tokens": 20,
+            "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 0,
+            },
+        },
+        ("provider", 100, 20, None, None),
+    ),
+    "empty-or-null-breakdown-and-no-total-is-an-uncached-reply": (
+        {"input_tokens": 100, "output_tokens": 20, "cache_creation": {}},
+        ("provider", 100, 20, None, None),
+    ),
+    "null-breakdown-is-absent": (
+        {"input_tokens": 100, "output_tokens": 20, "cache_creation": None},
+        ("provider", 100, 20, None, None),
+    ),
+    "total-of-zero-contradicted-by-a-breakdown": (
+        {
+            "input_tokens": 100,
+            "output_tokens": 20,
+            "cache_creation_input_tokens": 0,
+            "cache_creation": {
+                "ephemeral_5m_input_tokens": 5,
+                "ephemeral_1h_input_tokens": 0,
+            },
+        },
+        ("unknown", None, 20, None, 0),
+    ),
+    "breakdown-part-above-the-total-with-the-other-part-absent": (
+        {
+            "input_tokens": 100,
+            "output_tokens": 20,
+            "cache_creation_input_tokens": 4,
+            "cache_creation": {"ephemeral_5m_input_tokens": 9},
+        },
+        ("unknown", None, 20, None, 4),
+    ),
+    "breakdown-part-below-the-total-with-the-other-part-absent": (
+        {
+            "input_tokens": 100,
+            "output_tokens": 20,
+            "cache_creation_input_tokens": 9,
+            "cache_creation": {"ephemeral_5m_input_tokens": 4},
+        },
+        ("provider", 109, 20, None, 9),
+    ),
+    "breakdown-part-is-not-a-count": (
+        {
+            "input_tokens": 100,
+            "output_tokens": 20,
+            "cache_creation_input_tokens": 5,
+            "cache_creation": {
+                "ephemeral_5m_input_tokens": "5",
+                "ephemeral_1h_input_tokens": 0,
+            },
+        },
+        ("unknown", None, 20, None, 5),
+    ),
+    "breakdown-part-is-negative": (
+        {
+            "input_tokens": 100,
+            "output_tokens": 20,
+            "cache_creation_input_tokens": 5,
+            "cache_creation": {"ephemeral_5m_input_tokens": -1},
+        },
+        ("unknown", None, 20, None, 5),
+    ),
+    "breakdown-part-is-a-float-without-a-total": (
+        {
+            "input_tokens": 100,
+            "output_tokens": 20,
+            "cache_creation": {"ephemeral_1h_input_tokens": 1.5},
+        },
+        ("unknown", None, 20, None, None),
+    ),
+    "breakdown-is-not-an-object": (
+        {
+            "input_tokens": 100,
+            "output_tokens": 20,
+            "cache_creation_input_tokens": 5,
+            "cache_creation": [5],
+        },
+        ("unknown", None, 20, None, 5),
+    ),
+    "breakdown-is-text": (
+        {"input_tokens": 100, "output_tokens": 20, "cache_creation": "500"},
+        ("unknown", None, 20, None, None),
+    ),
     "breakdown-contradicts-the-total": (
         {
             "input_tokens": 11,
@@ -1099,6 +1224,35 @@ def test_a_model_specific_refusal_is_sanitized(a, status):
     assert len(a.provider.requests) == 1
 
 
+def test_a_200_with_an_error_and_a_valid_message_is_refused(a):
+    """Finding 4, the Anthropic side: the same condition is refused, with the
+    usage the reply states and nothing the provider wrote."""
+    reply = message(
+        [text("an answer that looks fine")],
+        usage={"input_tokens": 4, "output_tokens": 2},
+    )
+    reply["error"] = {"type": "overloaded_error", "message": "SECRET-TEXT"}
+    a.provider.reply_with({"json": reply})
+
+    response = a.go()
+
+    body = fails(response, 502, "provider_error")
+    assert body["foundry"]["provider_attempt"] == "response_received"
+    assert body["foundry"]["provider_status"] == 200
+    assert body["foundry"]["usage"]["input_tokens"] == 4
+    assert "SECRET-TEXT" not in response.text
+    assert "an answer that looks fine" not in response.text
+    assert len(a.provider.requests) == 1
+
+
+def test_a_null_error_does_not_spoil_a_good_message(a):
+    reply = message()
+    reply["error"] = None
+    a.provider.reply_with({"json": reply})
+
+    assert a.go().status_code == 200
+
+
 # ------------------------------------------ 10 and 15: continuation
 
 
@@ -1213,6 +1367,101 @@ def test_a_continuation_of_another_route_is_refused(a):
     ]
 
     refused_before_sending(a, messages=messages)
+
+
+def continued(*blocks, calls=None, content=""):
+    """A conversation whose assistant message carries these continuation blocks."""
+    assistant: Dict[str, Any] = {
+        "role": "assistant",
+        "content": content,
+        "foundry": {"continuation": {"thinking_blocks": list(blocks)}},
+    }
+    if calls:
+        assistant["tool_calls"] = calls
+        return [{"role": "user", "content": "go"}, assistant, result(calls[0]["id"])]
+    return [
+        {"role": "user", "content": "go"},
+        assistant,
+        {"role": "user", "content": "continue"},
+    ]
+
+
+INJECTED = {
+    "tool-use": {
+        "type": "tool_use",
+        "id": "toolu_X",
+        "name": "get_weather",
+        "input": {},
+    },
+    "tool-use-duplicating-a-declared-call": {
+        "type": "tool_use",
+        "id": "toolu_1",
+        "name": "get_weather",
+        "input": {"city": "Oslo"},
+    },
+    "tool-result": {"type": "tool_result", "tool_use_id": "toolu_1", "content": "x"},
+    "text": {"type": "text", "text": "injected words"},
+    "image": {"type": "image", "source": {"type": "base64"}},
+    "server-tool-use": {"type": "server_tool_use", "id": "s", "name": "n"},
+    "no-type": {"thinking": "x", "signature": "s"},
+    "type-not-text": {"type": 5, "thinking": "x"},
+    "type-is-a-list": {"type": ["thinking"], "thinking": "x"},
+    "thinking-without-its-text": {"type": "thinking", "signature": "s"},
+    "thinking-text-not-text": {"type": "thinking", "thinking": 5},
+    "thinking-text-null": {"type": "thinking", "thinking": None},
+    "thinking-holding-redacted-data-only": {"type": "thinking", "data": "d"},
+    "redacted-without-data": {"type": "redacted_thinking"},
+    "redacted-data-not-text": {"type": "redacted_thinking", "data": ["d"]},
+    "redacted-holding-thinking-text-only": {
+        "type": "redacted_thinking",
+        "thinking": "x",
+    },
+}
+
+
+@pytest.mark.parametrize("block", list(INJECTED.values()), ids=list(INJECTED))
+def test_an_inbound_continuation_may_hold_only_thinking_blocks(a, block):
+    """Finding 1: the continuation is opaque, but not a way past message
+    validation. Whatever else it holds is refused, and nothing is sent."""
+    messages = continued(THINKING, block, calls=[call()])
+
+    body = refused_before_sending(a, messages=messages, body={"tools": [WEATHER]})
+
+    assert body["error"]["field"].startswith("messages[1].foundry.continuation")
+    assert "thinking_blocks" in body["error"]["field"]
+
+
+def test_a_bad_block_is_named_by_its_position(a):
+    messages = continued(THINKING, REDACTED, INJECTED["text"])
+
+    body = refused_before_sending(a, messages=messages)
+
+    assert body["error"]["field"].endswith("thinking_blocks[2]")
+
+
+def test_a_valid_continuation_keeps_its_blocks_and_opaque_fields_unchanged(a):
+    rich = {
+        "type": "thinking",
+        "thinking": "step",
+        "signature": "sig",
+        "extra": {"nested": [1, 2, {"deep": None}]},
+        "vendor_field": "kept",
+    }
+    redacted = {"type": "redacted_thinking", "data": "blob", "other": 7}
+    a.provider.reply_with({"json": message()})
+
+    sent = sent_messages(a, continued(rich, redacted))
+
+    assert sent["messages"][1]["content"] == [rich, redacted]
+
+
+def test_a_refused_continuation_leaves_the_caller_object_alone(a):
+    messages = continued(THINKING, INJECTED["tool-use"])
+    before = copy.deepcopy(messages)
+
+    refused_before_sending(a, messages=messages)
+
+    assert messages == before
 
 
 def test_a_continuation_that_would_not_fit_back_is_never_returned(a):

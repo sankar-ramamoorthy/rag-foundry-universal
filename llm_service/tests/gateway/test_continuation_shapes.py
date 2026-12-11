@@ -79,6 +79,14 @@ def at(key: str) -> str:
     return f"messages[1].foundry.continuation.{key}"
 
 
+def shaped(provider: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    """An object the route will carry: Anthropic's continuation may hold only
+    thinking blocks, so its probe objects are thinking blocks with extra fields."""
+    if provider == "anthropic":
+        return {"type": "thinking", "thinking": "t", **payload}
+    return payload
+
+
 def sample(shape: str) -> Any:
     return "synthetic thought" if shape == "text" else BLOCKS
 
@@ -130,8 +138,12 @@ def test_a_list_over_the_item_bound_is_refused(provider):
     key = ROUTES[provider][0]
     limit = completion_request.MAX_CONTINUATION_ITEMS
 
-    parse(provider, {key: [{"i": i} for i in range(limit)]})
-    refused(provider, {key: [{"i": i} for i in range(limit + 1)]}, at(key))
+    parse(provider, {key: [shaped(provider, {"i": i}) for i in range(limit)]})
+    refused(
+        provider,
+        {key: [shaped(provider, {"i": i}) for i in range(limit + 1)]},
+        at(key),
+    )
 
 
 @pytest.mark.parametrize("provider", ["openrouter", "anthropic"])
@@ -145,8 +157,8 @@ def test_nesting_over_the_depth_bound_is_refused(provider):
             value = {"n": value}
         return value
 
-    parse(provider, {key: [nested(limit - 1)]})
-    refused(provider, {key: [nested(limit)]}, at(key))
+    parse(provider, {key: [shaped(provider, nested(limit - 1))]})
+    refused(provider, {key: [shaped(provider, nested(limit))]}, at(key))
 
 
 @pytest.mark.parametrize("provider", ["openrouter", "anthropic"])
@@ -155,8 +167,11 @@ def test_a_value_over_the_size_bound_is_refused(provider):
     limit = completion_request.MAX_CONTINUATION_BYTES
     padding = "a" * (limit // 2)
 
-    parse(provider, {key: [{"t": padding}]})
-    refused(provider, {key: [{"t": padding}, {"t": padding}, {"t": "a"}]}, at(key))
+    def block(text: str) -> Dict[str, Any]:
+        return shaped(provider, {"t": text})
+
+    parse(provider, {key: [block(padding)]})
+    refused(provider, {key: [block(padding), block(padding), block("a")]}, at(key))
 
 
 @pytest.mark.parametrize("provider", ["openrouter", "anthropic"])

@@ -519,9 +519,11 @@ def _continuation_of(
     than a silent loss, because the provider may need it on the next turn."""
     value = raw_message.get(profile.continuation_key)
     if profile.continuation_shape == profiles.TEXT:
-        if isinstance(value, str) and value:
-            return {profile.continuation_key: value}
-        return None
+        if value is None or value == "":
+            return None  # absent, null and empty are no continuation
+        if not isinstance(value, str):
+            raise _malformed(status, parsed)  # present, but not what this route carries
+        return {profile.continuation_key: value}
     if value is None or value == []:
         return None
     try:
@@ -531,8 +533,8 @@ def _continuation_of(
 
 
 def _success(status: int, parsed: Any, profile: profiles.Profile) -> Completion:
-    if not isinstance(parsed, dict):
-        raise _malformed(status, parsed)
+    if not isinstance(parsed, dict) or parsed.get("error") is not None:
+        raise _malformed(status, parsed)  # an error beside choices is not a success
     choices = parsed.get("choices")
     if not isinstance(choices, list) or len(choices) != 1:
         raise _malformed(status, parsed)
