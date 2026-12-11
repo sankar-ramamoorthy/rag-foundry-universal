@@ -1254,6 +1254,8 @@ Capture and cancellation (6) are not authorized. #516 stays open for them.
 
 ## Known issues
 
+- **Known intermittent CI failure (2026-12-11):** `tests/feasibility/test_offline_guard.py::test_async_connection_to_another_port_is_refused` in the `unit-tests` job fails now and then with `httpx.ReadTimeout`. It failed on main at `3338386` and on the first run of PR #530 (both documentation-only commits) and passed on rerun and on every code head. Recorded as a known flake by the owner; it is not investigated under #516 and a rerun is the response.
+
 **Production-correctness track (WP-R1–R8) is substantially closed.**
 R1/#160, R2/#161, R3/#166, R4/#167, R5/#168, R6/#169, and R7/#170 are all
 merged to main; only R8/#171 (full pinned-lifecycle Linux validation) and

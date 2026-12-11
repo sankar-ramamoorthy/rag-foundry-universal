@@ -159,28 +159,35 @@ Not in this slice: prices, capture, cancellation, streaming, live inference.
 # Tasks: slice 5, declared prices and money limits
 
 Issue #516; [slice-5-declared-prices.md](slice-5-declared-prices.md). **Specification
-for owner review, 2026-12-11. Not authorized: nothing below starts until the owner
-approves the specification and decides P1 to P9.** Failing test first for every task.
-One draft PR, commits in the order below. No merge until the owner approves. Pyright
-exception scoped to #516 (`SKIP=pyright`) only if the owner renews it for this slice.
+for owner review, revised 2026-12-11 after the owner's provisional positions on P1 to
+P9. Not authorized: nothing below starts until the owner gives final approval of the
+specification.** Failing test first for every task. One draft PR, commits in the order
+below. No merge until the owner approves. Pyright exception scoped to #516
+(`SKIP=pyright`) only if the owner renews it for this slice.
 
 - [ ] S5-0 Specification, plan, tasks and acceptance criteria (documentation only).
       This step is the one now before the owner.
-- [ ] S5-1 Declarations (`prices.py`, `settings.py`): currency list, rate and validity
-      validation, the `prices` list in the settings file (absent loads as none,
-      malformed fails closed), the `prices.declare` / `prices.withdraw` update and its
-      view, whole-update atomicity (criteria 1 to 3, 11, 13).
-- [ ] S5-2 The priced pin (`pins.py`, `routes.py`): `price_currency` checks in order,
-      the `pr` claim, `PinClaims.price`, the pin reply's `price`, the unchanged
-      no-currency path, a price fixed in the pin, other routes and other addresses
-      unpriced; the one `unsupported_setting` test rewritten and justified (criteria
-      4 to 8, 12, 13, 14).
-- [ ] S5-3 Size and the call path (criteria 9, 10): the worst-case pin with a price,
-      no cost and no lookup in a call, the structural test against the model library's
-      cost functions.
-- [ ] S5-4 Operator guidance page, final verification (ruff, Pyright comparison, gateway
-      and full suites, deliberate breaks, verification record, status, slice outcome, CI
-      on the final head); report to the owner.
+- [ ] S5-1 Declarations (`prices.py`, `settings.py`): the recognized currency list
+      (P2), exact rate strings and bounds (P3), validity format, 400-day maximum and
+      the gateway-set declaration time (P4), the `prices` list in the settings file
+      (absent loads as none, malformed fails closed, at most 256), the
+      `prices.declare` / `prices.withdraw` update resolving `model` as a pin does, the
+      stored routing fingerprint (P1), OpenRouter refused (P9), hosted zero refused
+      (P8a), whole-update atomicity, the view with its computed `status` (criteria 1
+      to 3, 8, 11, 13 to 15).
+- [ ] S5-2 The priced pin (`pins.py`, `routes.py`): `price_currency` checks in order
+      against the current fingerprint, the `pr` claim and its strict verification,
+      `PinClaims.price`, the pin reply's `price`, the unchanged no-currency path, a
+      price fixed in the pin; the one `unsupported_setting` test rewritten and
+      justified (criteria 4 to 8, 12, 13, 14, 16).
+- [ ] S5-3 Size and the call path (criteria 9, 10, 12): the worst-case pin with a
+      price, no cost and no lookup in a call, the structural test against the model
+      library's cost functions.
+- [ ] S5-4 Operator guidance page, `spec.md` FR-035 text updated, final verification
+      (ruff, Pyright comparison, gateway and full suites, deliberate breaks,
+      verification record, status, slice outcome, CI on the final head); report to the
+      owner.
 
-Not in this slice: any money arithmetic or enforcement in the gateway, currency
-conversion, capture, cancellation, streaming, live inference, provider spending.
+Not in this slice: any money arithmetic or enforcement in the gateway, PeriAgent's
+PA-05 reservation and reconciliation, currency conversion, capture, cancellation,
+streaming, live inference, provider spending.
