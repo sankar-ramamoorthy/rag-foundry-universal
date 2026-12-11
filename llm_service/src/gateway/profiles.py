@@ -80,6 +80,9 @@ PROFILES: Mapping[str, Profile] = MappingProxyType(
 # key variable and continuation belong to the same tables.
 ANTHROPIC_KEY_VARIABLE = "ANTHROPIC_API_KEY"
 ANTHROPIC_CONTINUATION_KEY = "thinking_blocks"
+# Native Ollama has no key variable: the environment is never consulted (D2). Its
+# continuation is the native `thinking` field, as text.
+OLLAMA_CONTINUATION_KEY = "thinking"
 
 KEY_VARIABLES: Mapping[str, str] = MappingProxyType(
     {
@@ -98,6 +101,7 @@ CONTINUATIONS: Mapping[str, Tuple[str, str]] = MappingProxyType(
             for name, p in PROFILES.items()
         },
         "anthropic": (ANTHROPIC_CONTINUATION_KEY, OBJECTS),
+        "ollama": (OLLAMA_CONTINUATION_KEY, TEXT),
     }
 )
 DEFAULT_CONTINUATION: Tuple[str, str] = (OPENAI.continuation_key, TEXT)

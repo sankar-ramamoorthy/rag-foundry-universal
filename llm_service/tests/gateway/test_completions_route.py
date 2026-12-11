@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from src.gateway import completion_request, connections, pins
+from src.gateway import completion_request, completions, connections, pins
 from tests.gateway.conftest import (
     ADMIN,
     CALLER,
@@ -112,8 +112,11 @@ def test_the_pin_is_checked_before_the_body_is_read(served):
     never_sent(response, served, 409, "pin_invalid")
 
 
-def test_a_route_without_an_adapter_is_not_served(served):
-    # Slice 3 serves OpenAI-compatible and Anthropic routes; native Ollama is slice 4.
+def test_a_route_without_an_adapter_is_not_served(served, monkeypatch):
+    # Slice 4 gives every supported provider an adapter, so the refusal is shown by
+    # taking one away: a pinned provider with no adapter is refused before sending.
+    without = {k: v for k, v in completions.ADAPTERS.items() if k != "ollama"}
+    monkeypatch.setattr(completions, "ADAPTERS", without)
     approve(served, kind="alias", name="local")
     body = never_sent(served.call(model="local"), served, 422, "unsupported_provider")
     assert "not available" in body["error"]["message"]

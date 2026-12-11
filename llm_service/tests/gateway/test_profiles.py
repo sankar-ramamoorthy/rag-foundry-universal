@@ -114,7 +114,7 @@ def test_the_adapter_follows_the_pinned_provider():
     assert adapter.interpret is openai_route.interpret
 
 
-@pytest.mark.parametrize("provider", ["ollama", "bedrock", "", "OPENAI"])
+@pytest.mark.parametrize("provider", ["bedrock", "", "OPENAI"])
 def test_a_provider_without_an_adapter_is_refused_before_anything_is_sent(provider):
     with pytest.raises(GatewayError) as caught:
         completions.adapter_for(provider)

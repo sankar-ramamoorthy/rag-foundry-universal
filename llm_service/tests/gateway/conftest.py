@@ -112,6 +112,8 @@ def gw(tmp_path: Path, monkeypatch):
         "OPENROUTER_API_KEY",
         "ANTHROPIC_API_KEY",
         "ANTHROPIC_API_BASE",
+        "OLLAMA_API_KEY",
+        "OLLAMA_API_BASE",
         "HTTP_PROXY",
         "HTTPS_PROXY",
         "ALL_PROXY",
