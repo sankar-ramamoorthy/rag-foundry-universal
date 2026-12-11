@@ -18,7 +18,8 @@ The order is fixed, and each step sends nothing if it refuses:
 
 The pinned provider selects the adapter (`ADAPTERS`). Slice 2 served the OpenAI-
 compatible route with a custom address; slice 3 adds the NVIDIA NIM, Groq,
-OpenRouter and Anthropic routes. Cancellation and capture belong to later slices.
+OpenRouter and Anthropic routes; slice 4 adds native Ollama. Cancellation and
+capture belong to later slices.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ from src.gateway import body as bodies
 from src.gateway import (
     anthropic_route,
     completion_request,
+    ollama_route,
     openai_route,
     pins,
     profiles,
@@ -81,6 +83,7 @@ ADAPTERS: Dict[str, Adapter] = {
     "anthropic": Adapter(
         build=anthropic_route.build, interpret=anthropic_route.interpret
     ),
+    "ollama": Adapter(build=ollama_route.build, interpret=ollama_route.interpret),
     **{
         name: _compatible(profile)
         for name, profile in profiles.PROFILES.items()

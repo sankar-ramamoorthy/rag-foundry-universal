@@ -1228,11 +1228,26 @@ commit; see the
 and [slice 3](/specs/022-tool-capable-gateway/slice-3-provider-routes.md). The
 slice 5 caution: one outbound request from the gateway is not one billed inference.
 Whether Ask's NIM calls use the documented `NVIDIA_API_KEY` is tracked in #527.
-Native Ollama (slice 4) is specified (owner decisions of 2026-12-11) and under
-implementation, not merged
-([slice 4](/specs/022-tool-capable-gateway/slice-4-native-ollama.md)); nothing of it
-is implemented. Prices (5), capture and cancellation (6) are not authorized. #516
-stays open for them.
+**Slice 4, native Ollama, is implemented and verified offline; awaiting owner
+approval, not merged.** The gateway builds the native `/api/chat` request itself:
+name-based tool results in call order (the neutral identifiers validate the sequence
+and are never sent), `OLLAMA_API_KEY` never read (a secured endpoint uses what the
+registry configures), `num_ctx` only when the pin sets a context window, `think:
+false` only for `reasoning: off`, and no overflow claim. **Usage from this route is
+never labelled `provider`**: the Ollama documentation does not say whether
+`prompt_eval_count` includes `prompt_eval_cached_count`, so the stated counts are kept
+with source `unknown` and the runtime's conservative charge applies. Verified against
+a mock provider only: 165 new tests (1,576 gateway tests), 25 of 25 deliberate breaks
+caught, ruff clean, Pyright unchanged at 637. The owner's source review found one defect,
+synthetic tool-call identifiers repeating across turns, now corrected with a regression
+over three successive requests (10 further breaks caught); see the
+[slice 4 verification](/DOCS/test_results/2026-12-11-516-slice-4-verification.md) and
+[slice 4](/specs/022-tool-capable-gateway/slice-4-native-ollama.md). Live behavior
+(native identifiers, `tool_name`, `thinking`, truncation, error shapes) is unverified:
+the PA-05 live-validation requirements (usage semantics, authoritative usage, the
+budget effect of unknown-usage charging, tool choice, native behavior) are recorded in
+[slice 4](/specs/022-tool-capable-gateway/slice-4-native-ollama.md).
+Prices (5), capture and cancellation (6) are not authorized. #516 stays open for them.
 
 ## Known issues
 
