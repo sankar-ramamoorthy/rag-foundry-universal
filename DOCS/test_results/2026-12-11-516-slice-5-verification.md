@@ -13,9 +13,9 @@ related:
 
 # Gateway slice 5: verification
 
-**Outcome:** implemented and verified offline on branch
-`feat/516-gateway-slice-5-declared-prices`, draft PR, **not merged**: the owner has not
-accepted it. Part of #516, Phase 6 workstream A, under the owner's approval of
+The owner accepted the pricing design and authorized merge of PR #531 after
+the two review findings and verification gates are satisfied. Part of #516,
+Phase 6 workstream A, under the owner's approval of
 2026-12-11 (P1 to P9 with P8a and P9 Option A, clarifications C1 to C6; specification
 merged with PR #530 at 9423f02).
 
@@ -37,6 +37,24 @@ optional registry argument to `make_approval`) and `routes.py` (one line). Nothi
 `src/core` or `src/api`; Ask is untouched.
 
 ## Results
+
+### Independent review corrections at 3410e0e
+
+Both HTTP update regressions and all three malformed signed timestamps failed
+their tests on ad371e6. Applying the final regression tests to an isolated copy
+of that implementation reproduced all five failures. On the correction, the
+two pricing test modules passed all 242 cases, including exact pin expiry and
+the 400-day priced pin. The worst-case pin remained 1,706 bytes. The route
+tests cover registry replacement during combined approval and declaration,
+and byte-for-byte preservation of the settings file after a failed view.
+
+Ruff passed repository-wide and all 49 gateway files passed the format check.
+Scoped Pyright reported zero errors. Whole-project Pyright reported 637,
+matching the recorded workspace baseline. A separate comparison against an
+archive of ad371e6 found identical diagnostics in tracked sources. The
+workspace includes 25 additional diagnostics in local scripts and raw evidence.
+
+The table below records the original verification before independent review.
 
 | Check | Result |
 | --- | --- |
