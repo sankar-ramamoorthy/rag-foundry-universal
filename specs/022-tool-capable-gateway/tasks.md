@@ -150,5 +150,9 @@ renews it for this slice.
 - [x] S4-5 Final verification (record `DOCS/test_results/2026-12-11-516-slice-4-verification.md`): ruff, Pyright comparison, gateway and full suites,
       deliberate breaks, verification record, status, slice outcome, CI on the final
       head; report to the owner.
+- [x] S4-6 Owner review correction: synthetic identifiers repeated across turns (failing
+      three-request regression first, per-response token, 10 breaks), and the
+      registry-to-wire evidence that an ambient `OLLAMA_API_KEY` cannot enter
+      `resolved.api_key`; verification record updated.
 
 Not in this slice: prices, capture, cancellation, streaming, live inference.

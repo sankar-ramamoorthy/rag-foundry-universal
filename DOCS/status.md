@@ -1237,8 +1237,10 @@ false` only for `reasoning: off`, and no overflow claim. **Usage from this route
 never labelled `provider`**: the Ollama documentation does not say whether
 `prompt_eval_count` includes `prompt_eval_cached_count`, so the stated counts are kept
 with source `unknown` and the runtime's conservative charge applies. Verified against
-a mock provider only: 156 new tests (1,567 gateway tests), 25 of 25 deliberate breaks
-caught, ruff clean, Pyright unchanged at 637; see the
+a mock provider only: 165 new tests (1,576 gateway tests), 25 of 25 deliberate breaks
+caught, ruff clean, Pyright unchanged at 637. The owner's source review found one defect,
+synthetic tool-call identifiers repeating across turns, now corrected with a regression
+over three successive requests (10 further breaks caught); see the
 [slice 4 verification](/DOCS/test_results/2026-12-11-516-slice-4-verification.md) and
 [slice 4](/specs/022-tool-capable-gateway/slice-4-native-ollama.md). Live behavior
 (native identifiers, `tool_name`, `thinking`, truncation, error shapes) is unverified:

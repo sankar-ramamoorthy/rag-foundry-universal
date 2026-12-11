@@ -85,7 +85,7 @@ A 200 whose body is one JSON object with `done: true`, a `message` object with
 | Part | Rule |
 | --- | --- |
 | Text | `message.content`, a string (empty allowed when there are tool calls). |
-| Tool calls | `message.tool_calls[].function.{name, arguments}`: `name` non-empty text, `arguments` an object, returned as JSON text. A valid provider-supplied `id` (non-empty plain text of bounded length) is preserved; otherwise the gateway assigns `ollama_call_<n>` (n is the position, from 0). **Identifiers are unique within the reply, including a synthetic one colliding with a supplied one** (the synthetic id is made unique by a suffix; a duplicate among supplied ids is a controlled `provider_error`, never repaired). Pairing uses them; they are not sent back (D1). |
+| Tool calls | `message.tool_calls[].function.{name, arguments}`: `name` non-empty text, `arguments` an object, returned as JSON text. A valid provider-supplied `id` (non-empty plain text of bounded length) is preserved; otherwise the gateway assigns `ollama_call_<token>_<n>` (n is the position, from 0; the token is 64 random bits drawn once per response, so a later response never repeats it). **Identifiers are unique within the reply, including a synthetic one colliding with a supplied one** (the synthetic id is made unique by a suffix; a duplicate among supplied ids is a controlled `provider_error`, never repaired) **and across the turns of one conversation**, because the request that carries every turn is validated as a whole (see the review correction below). Pairing uses them; they are not sent back (D1). |
 | Continuation | `message.thinking`, text, returned unchanged as `foundry.continuation.thinking`; sent back unchanged as `thinking` on the assistant message it came with (D3). Absent, null and empty are none; any other non-text value is a controlled `provider_error` (the slice 3 rule), and the existing Unicode, size and privacy checks apply. The gateway never enables reasoning beyond the pin: `think` is `false` for `off` and absent for `default`. |
 | Finish | `done_reason` `stop` is `stop`, or `tool_calls` when the message carries calls; `length` is `length` and **beats a tool call** (truncation precedence, FR-016); any other or missing value is null. The original is kept in `foundry.provider_finish_reason`. |
 | Usage | **Always `source: "unknown"` in V1, with the stated counts kept** (decision D6): `input_tokens` is a well-formed `prompt_eval_count`, `output_tokens` a well-formed `eval_count`; a missing, malformed, negative, fractional or boolean count is null, never zero. `prompt_eval_cached_count` is not reported and is never added or subtracted: the documentation does not say whether `prompt_eval_count` includes it. Nothing is estimated and no total is derived. |
@@ -270,3 +270,16 @@ authorization for live inference.
   inference.
 - Cancellation and capture (slice 6); money (slice 5, where a local call has no
   provider charge but still needs a declared price of zero to be accounted).
+
+## Review correction: synthetic identifiers across turns (owner review, 2026-12-11)
+
+An independent source review found that the first version numbered an ID-less call by its position in
+the reply alone (`ollama_call_0`). The next reply numbers from zero again, and the request that carries
+both turns is validated for unique identifiers across the whole conversation, so a multi-turn
+investigation against an Ollama that supplies no identifiers was refused on its third request (`messages[3].tool_calls[0].id: is used by another
+tool call`). Corrected with a stateless, per-response component: each response draws one random token and
+names its ID-less calls `ollama_call_<token>_<position>`. The format is opaque to the caller; the gateway
+keeps no conversation state; identifiers are still never sent to Ollama; a valid supplied identifier is
+still preserved; within-response uniqueness, collision avoidance against supplied identifiers, duplicate
+detection and ordered, name-based pairing are unchanged. A content-derived identifier was rejected because a
+model that repeats an identical call would repeat it.

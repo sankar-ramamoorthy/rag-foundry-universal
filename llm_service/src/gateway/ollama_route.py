@@ -32,6 +32,7 @@ import copy
 import hmac
 import json
 import re
+import secrets
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit, urlunsplit
 
@@ -394,9 +395,22 @@ def _status_error(status: int, parsed: Any) -> GatewayError:
     return _status_error_for(status, parsed, False, _fail)
 
 
+def _response_token() -> str:
+    """The part of a synthetic identifier that belongs to one response alone.
+
+    A tool call may only be identified by its position in the reply, and the next
+    reply numbers from zero again, so a position by itself repeats from one turn to
+    the next while the request that carries both turns needs every identifier
+    distinct. The gateway keeps no conversation state to count across turns, so each
+    response draws its own random token (64 bits, never reused on purpose, opaque to
+    the caller, never sent to Ollama)."""
+    return secrets.token_hex(8)
+
+
 def _identifiers(raw: List[Any], status: int, parsed: Any) -> List[str]:
     """One identifier per call: a valid supplied one is kept; a missing or empty one
-    is assigned ``ollama_call_<position>``, made unique if that name is taken."""
+    is assigned ``ollama_call_<response token>_<position>``, made unique within the
+    response if a supplied identifier already has that name."""
     supplied: List[Optional[str]] = []
     for call in raw:
         ident = call.get("id")
@@ -410,10 +424,11 @@ def _identifiers(raw: List[Any], status: int, parsed: Any) -> List[str]:
     if len(set(taken)) != len(taken):
         raise _malformed(status, parsed)  # never repaired
     used = set(taken)
+    token = _response_token()
     final: List[str] = []
     for position, ident in enumerate(supplied):
         if ident is None:
-            base = candidate = f"ollama_call_{position}"
+            base = candidate = f"ollama_call_{token}_{position}"
             suffix = 0
             while candidate in used:
                 suffix += 1

@@ -3,7 +3,7 @@ title: "Gateway slice 4 (native Ollama route): verification"
 date: 2026-12-11
 type: test-result
 status: current
-summary: "Offline, against a mock provider on loopback: 156 new tests for the native Ollama adapter (1,567 gateway tests pass, 20 skipped by design; two non-gateway baseline failures unchanged); ruff clean; whole-project Pyright unchanged at 637 errors, scoped Pyright 0; 25 deliberate breaks of the adapter all caught (two only after tests were strengthened). Usage from this route is never labelled provider (owner decision D6). No live inference, no provider spending, no deployment."
+summary: "Offline, against a mock provider on loopback: 165 new tests for the native Ollama adapter (1,576 gateway tests pass, 20 skipped by design; two non-gateway baseline failures unchanged); ruff clean; whole-project Pyright unchanged at 637 errors, scoped Pyright 0; 25 deliberate breaks of the adapter all caught (two only after tests were strengthened); after the owner's source review, one defect (synthetic tool-call identifiers repeated across turns) was reproduced with a failing test, corrected and re-verified, with 10 more deliberate breaks all caught. Usage from this route is never labelled provider (owner decision D6). No live inference, no provider spending, no deployment."
 tags: [llm-service, gateway, ollama, phase-6]
 related:
   - "[Spec 022](/specs/022-tool-capable-gateway/spec.md)"
@@ -31,7 +31,9 @@ deployment, no container recreation, and Ask's provider code is untouched
 |---|---|
 | Specification, decisions D1 to D6, documentation review (documentation, before any code) | `3d3ff6b`, merged with PR #528 as `3338386` |
 | S4-1 to S4-4 adapter, dispatch entry, continuation, tests, fixture and two existing-test changes | `8673cbe` |
-| S4-5 verification record, status, slice outcome | the commit that adds this text |
+| S4-5 verification record, status, slice outcome | `913b35a` |
+| PA-05 live-validation requirements (documentation only) | `dc6ab94` |
+| Review correction: synthetic identifiers across turns, credential-boundary evidence, this section | the commit that adds this text |
 
 The four code tasks are one commit, not four (deviation, below).
 
@@ -39,9 +41,9 @@ The four code tasks are one commit, not four (deviation, below).
 
 | Check | Result |
 |---|---|
-| New tests (`llm_service/tests/gateway/test_ollama_route.py`) | 156 |
-| All gateway tests | 1,567 passed, 20 skipped (1,412 and 20 before slice 4; one adapterless-provider parameter was removed, see the test changes) |
-| Full `llm_service` suite (local, Windows) | 1,797 passed, 21 skipped, 2 failed. The two are the documented baseline failures, unchanged and not investigated (owner instruction): `tests/api/test_models_endpoint.py::test_models_endpoint_universal_without_remote_env` and `tests/core/test_llm_client_litellm.py::test_no_params_uses_local_ollama_default`. They pass in CI |
+| New tests (`llm_service/tests/gateway/test_ollama_route.py`) | 165 (156 at `913b35a`; see the review correction) |
+| All gateway tests | 1,576 passed, 20 skipped (1,412 and 20 before slice 4; one adapterless-provider parameter was removed, see the test changes) |
+| Full `llm_service` suite (local, Windows) | 1,806 passed, 21 skipped, 2 failed. The two are the documented baseline failures, unchanged and not investigated (owner instruction): `tests/api/test_models_endpoint.py::test_models_endpoint_universal_without_remote_env` and `tests/core/test_llm_client_litellm.py::test_no_params_uses_local_ollama_default`. They pass in CI |
 | Ruff, `llm_service` | clean; the gateway source and tests are formatted |
 | Pyright, scoped to `src/gateway` and `tests/gateway` | 0 errors |
 | Pyright, whole project | 637 errors, the same as the recorded baseline (project interpreter with `--pythonpath .venv/Scripts/python.exe`, `LITELLM_MODE=PRODUCTION`) |
@@ -66,7 +68,7 @@ No other existing test changed. All slice 1 to 3 tests pass untouched.
 
 | Decision | Tests |
 |---|---|
-| D1 name-based tool results, unique identifiers, nothing repaired | The exact wire form of a full exchange (`tool_name` on each result, no identifier anywhere in the body); pairing in call order; 21 untranslatable sequences refused with nothing sent (results out of order, a result repeating the second call, a result with no call, a result twice, a call with no result before the next turn or at the end, duplicate identifiers in one turn and across turns, arguments that are text, a list, not JSON, `NaN` or a surrogate, empty user, system and part text, several text parts, `name` on a user message, a result naming another function, an empty assistant message); the refusal message says "order"; a valid provider identifier preserved; assigned `ollama_call_<n>`; a synthetic id that would collide with a supplied one made unique; duplicate supplied identifiers a controlled error; unusable supplied identifiers (number, list, object, 500 characters, a newline) a controlled error; missing or empty assigned |
+| D1 name-based tool results, unique identifiers, nothing repaired | The exact wire form of a full exchange (`tool_name` on each result, no identifier anywhere in the body); pairing in call order; 21 untranslatable sequences refused with nothing sent (results out of order, a result repeating the second call, a result with no call, a result twice, a call with no result before the next turn or at the end, duplicate identifiers in one turn and across turns, arguments that are text, a list, not JSON, `NaN` or a surrogate, empty user, system and part text, several text parts, `name` on a user message, a result naming another function, an empty assistant message); the refusal message says "order"; a valid provider identifier preserved; assigned `ollama_call_<token>_<n>`; a synthetic id that would collide with a supplied one made unique; duplicate supplied identifiers a controlled error; unusable supplied identifiers (number, list, object, 500 characters, a newline) a controlled error; missing or empty assigned |
 | D2 no ambient credentials | `OLLAMA_API_KEY` set in the environment is sent on none of three aliases (no key, a key, a credential header); the entry's own key is a bearer token; a registry credential header is sent as configured; a registry `Authorization` replaces the key; no key required; a user and password in the address refused with nothing sent and the password not echoed; a rotated credential header value keeps the pin valid; a changed header refuses the old pin |
 | D3 continuation, reasoning | `thinking` returned unchanged (leading and trailing spaces, a line separator, accents) and sent back unchanged on the assistant message; `think` absent on the second request; `think: false` only for `reasoning: off`; absent, null and empty are no continuation; 6 non-text values a controlled error with usage kept; another route's key, a wrong shape and malformed Unicode refused with nothing sent |
 | D4 context | `num_ctx` only when the pin sets `context_window`; no `truncate`, `shift`, `keep_alive` or `num_keep` ever; the context ceiling still refuses at the pin; the only path requested is `/api/chat` (no `/api/show` even with `OLLAMA_API_BASE` set to a dead address) |
@@ -134,8 +136,97 @@ The source was restored byte for byte after each break.
 - **Tool `parameters` default.** A tool without parameters is sent with an empty
   object schema, because the documented tool definition requires `parameters`.
 - **Synthetic identifier collisions** are resolved by a numeric suffix
-  (`ollama_call_1_1`); the specification said only that they stay unique.
+  (for example `ollama_call_<token>_1_1`); the specification said only that they stay unique. The
+  identifier was first numbered by position alone, which the owner's review showed repeats across
+  turns: see the review correction below.
 - **The fixture also clears `OLLAMA_API_BASE`**, which the adapter never reads.
+
+## Review correction (owner source review, 2026-12-11)
+
+The owner's independent review of the three source files accepted the architecture, decisions D1 to
+D6, the deviations and the PA-05 requirements, and reproduced one merge-blocking defect. Corrections
+were kept to that finding and to one confirmation.
+
+### Finding 1: synthetic identifiers repeated across turns
+
+**Defect.** `_identifiers` named an ID-less call `ollama_call_<position>` from zero in each reply. The
+second reply therefore also contained `ollama_call_0`, and the request that carried both exchanges
+was refused by the conversation-wide uniqueness check (`messages[3].tool_calls[0].id: is used by
+another tool call`), so an investigation against an Ollama that supplies no identifiers stopped
+after its second tool call.
+
+**Failing test first (before any production change).** Four of six new tests failed on the unchanged
+source: `test_identifier_less_calls_survive_three_successive_turns` (`'ollama_call_0' !=
+'ollama_call_0'`), `test_the_turns_keep_their_own_names_and_order_when_calls_differ_and_repeat`
+(2 distinct identifiers across 4 calls), `test_synthetic_identifiers_differ_between_responses_and_within_one`
+(the two replies' identifier sets were equal) and the collision test (no per-response token to
+pin). The other two passed on both versions and guard what must not change: a supplied identifier
+is preserved across turns beside synthetic ones, and a conversation that reuses an identifier is
+still refused (the owner's reproduced refusal).
+
+**Correction.** `llm_service/src/gateway/ollama_route.py`, `_identifiers` and the new
+`_response_token`: each response draws one random 64-bit token (`secrets.token_hex(8)`) and names an
+ID-less call `ollama_call_<token>_<position>`. No conversation state is kept; no identifier is sent
+to Ollama; the format is opaque. A content-derived identifier was rejected because a model that
+repeats an identical call would repeat the identifier. A supplied identifier is preserved; a
+duplicate among supplied identifiers is still a controlled error; a synthetic name that a
+supplied identifier already holds is made unique by suffix; ordered, name-based pairing is
+unchanged. The conversation-wide uniqueness check in `_assistant` is unchanged: uniqueness is now
+met by assignment, not by relaxing the check.
+
+**Tests added or changed.**
+
+| Test | What it shows |
+|---|---|
+| `test_identifier_less_calls_survive_three_successive_turns` | The three-request regression the owner asked for, through the real route: the first reply returns an ID-less call; the second request carries its result and the second reply returns the *identical* ID-less call; the third request carries both completed exchanges, is accepted, and the wire body has both exchanges with `tool_name`, in order, and no identifier anywhere |
+| `test_the_turns_keep_their_own_names_and_order_when_calls_differ_and_repeat` | Two calls per turn with functions reused in opposite order across turns: four distinct identifiers; names `search, get_weather, get_weather, search` and contents `found, sunny, rainy, found b` in order |
+| `test_synthetic_identifiers_differ_between_responses_and_within_one` | Three ID-less calls per reply, two replies: unique within each and disjoint between them |
+| `test_a_synthetic_identifier_avoids_every_supplied_identifier_in_its_response` | With the token pinned, a supplied identifier equal to the exact name the second call would be assigned: the assigned one steps around it |
+| `test_a_supplied_identifier_is_preserved_across_turns_beside_synthetic_ones` | Supplied and synthetic identifiers mixed across three requests, accepted and in order |
+| `test_a_conversation_that_reuses_an_identifier_is_still_refused` | The refusal stays |
+| `test_tool_calls_arguments_become_json_text_and_ids_are_assigned`, `test_a_missing_or_empty_identifier_is_assigned` | Changed: they asserted the exact old names; they now assert the new shape, position kept, one token per response, unique |
+| `test_a_synthetic_identifier_never_collides_with_a_supplied_one` | Replaced by the collision test above, which can force the collision now that the name is not fixed |
+
+### Confirmation: the ambient key cannot enter `resolved.api_key`
+
+The adapter does not read the environment; it uses `resolved.api_key` as a bearer token. That field
+is set by the model registry from the registry entry's own `api_key` alone
+(`ModelRegistry._finalize`, `api_key=entry.get("api_key") or None`); the only environment use in
+the registry is `${VAR}` interpolation of the configuration text, which is the operator writing the
+variable into an entry, and an entry whose key variable is unset does not exist (issue #488).
+
+**Existing tests were not enough.** `test_the_environment_key_is_never_sent_not_even_to_a_remote_style_alias`
+does go through the real registry, pin, dispatch and adapter, but it sets `OLLAMA_API_KEY` *after*
+the registry is built, so it could not notice a registry that copied an ambient key in at
+construction, which is what a service start would do. A focused registry-to-wire regression was
+added; no defect was found and no production code changed for it:
+
+| Test | What it shows |
+|---|---|
+| `test_an_ambient_key_present_when_the_registry_is_built_never_reaches_the_wire` | The real `ModelRegistry`, built with `OLLAMA_API_KEY` already set: an alias with no key resolves `api_key` None and the request carries no `Authorization` and no trace of the key |
+| `test_no_registry_spelling_of_an_ollama_route_resolves_the_ambient_key` | `resolve()` for the alias, `ollama_chat/<model>`, `ollama/<model>` and the default route: `api_key` None for every spelling |
+| `test_the_ambient_key_reaches_the_wire_only_through_an_explicit_registry_entry` | An entry that writes `${OLLAMA_API_KEY}` into its `api_key` is sent as a bearer token: explicit configuration works and is the only way |
+| `test_an_entry_naming_an_unset_variable_does_not_fall_back_to_the_ambient_key` | An entry whose key variable is unset is absent from the registry and cannot be resolved |
+
+### Verification of the correction
+
+| Check | Result |
+|---|---|
+| `test_ollama_route.py` | 165 passed |
+| Gateway suite | 1,576 passed, 20 skipped |
+| Full `llm_service` suite | 1,806 passed, 21 skipped, 2 failed (the two baseline failures, not investigated) |
+| Ruff; format check (46 files) | clean |
+| Pyright, scoped to `src/gateway` and `tests/gateway` | 0 errors |
+| Pyright, whole project | 637 errors, the baseline |
+| Deliberate breaks | 10 tried, 10 caught, source restored byte for byte after each |
+| Production diff of the correction | `llm_service/src/gateway/ollama_route.py` only (`import secrets`, `_response_token`, `_identifiers`) |
+
+The ten breaks: the token made constant (position alone, the original defect); the position dropped
+from the name; the collision step removed; the conversation-wide uniqueness check removed; a supplied
+identifier replaced instead of preserved; an identifier sent on a tool result; an identifier sent on
+an assistant call; the adapter falling back to the ambient key; the registry resolving the ambient
+key for Ollama routes at resolve time; and the registry injecting it at construction. The last was
+caught only by the new registry-built-with-the-key test.
 
 ## Unresolved limitations and live-validation items
 

@@ -10,10 +10,12 @@ must receive. The mock speaks the native chat shape here (``message``, ``done``,
 import copy
 import gzip
 import json
+import re
 from typing import Any, Dict, Optional
 
 import pytest
 
+from src.core import model_registry
 from src.gateway import completion_request, connections, ollama_route, pins
 from src.gateway.completions import adapter_for
 from tests.gateway.conftest import (
@@ -30,6 +32,7 @@ HEADER_KEY = "synthetic-header-key-0123456789"
 ENV_KEY = "synthetic-ollama-env-key-0123456789"
 MODEL = "ollama_chat/qwen3:4b"
 SENT_MODEL = "qwen3:4b"
+SYNTHETIC = re.compile(r"ollama_call_[0-9a-f]{16}_[0-9]+")
 HELLO = [{"role": "user", "content": "hello"}]
 WEATHER = {
     "type": "function",
@@ -595,6 +598,86 @@ def test_the_environment_key_is_never_sent_not_even_to_a_remote_style_alias(o):
     assert "authorization" not in headers_of(o, 0)
 
 
+def _registry_built_with_the_ambient_key(o, entries):
+    """What a service start looks like: the registry is built from its configuration
+    *while* the ambient Ollama key is already in the environment, then served."""
+    o.monkeypatch.setenv("OLLAMA_API_KEY", ENV_KEY)
+    base = o.provider.url
+    config = provider_config(base)
+    config["models"].update(
+        {
+            name: {"model": MODEL, "api_base": base, **entry}
+            for name, entry in entries.items()
+        }
+    )
+    use_registry(o.monkeypatch, config)
+    registry = model_registry.get_registry()
+    response = o.client.put(
+        SETTINGS,
+        json={
+            "approve": [
+                {"kind": "alias", "name": n}
+                for n in entries
+                if n in registry.aliases()  # an entry with an unset key is not one
+            ]
+        },
+        headers=ADMIN,
+    )
+    assert response.status_code == 200, response.text
+    return registry
+
+
+def test_an_ambient_key_present_when_the_registry_is_built_never_reaches_the_wire(o):
+    # Slice 4 review, credential boundary: the adapter reads only ``resolved.api_key``,
+    # so what matters is whether the registry can put an ambient key there. It sets
+    # that field from the entry's own ``api_key`` alone; this runs the real registry,
+    # built with the variable already set, through the real pin, dispatch and adapter.
+    registry = _registry_built_with_the_ambient_key(o, {"amb-plain": {}})
+
+    resolved = registry.resolve(None, "amb-plain")
+    assert resolved.api_key is None
+    assert o.go(alias="amb-plain").status_code == 200
+    assert "authorization" not in headers_of(o)
+    assert ENV_KEY not in json.dumps(headers_of(o)) + json.dumps(wire(o))
+
+
+def test_no_registry_spelling_of_an_ollama_route_resolves_the_ambient_key(o):
+    registry = _registry_built_with_the_ambient_key(o, {"amb-plain": {}})
+
+    for spelling in (
+        "amb-plain",  # an alias with no key
+        "ollama_chat/qwen3:4b",  # the raw routes
+        "ollama/qwen3:4b",
+        f"ollama_chat/{SENT_MODEL}",
+    ):
+        assert registry.resolve(None, spelling).api_key is None, spelling
+    assert registry.resolve("ollama", None).api_key is None  # the default route
+
+
+def test_the_ambient_key_reaches_the_wire_only_through_an_explicit_registry_entry(o):
+    # The one way a key is sent is the operator writing it into the entry, here by
+    # naming the variable. That is configuration, not ambient credential.
+    _registry_built_with_the_ambient_key(
+        o, {"amb-explicit": {"api_key": "${OLLAMA_API_KEY}"}}
+    )
+
+    assert o.go(alias="amb-explicit").status_code == 200
+
+    assert headers_of(o)["authorization"] == f"Bearer {ENV_KEY}"
+
+
+def test_an_entry_naming_an_unset_variable_does_not_fall_back_to_the_ambient_key(o):
+    # An entry whose key variable is unset does not exist (issue #488), so no key,
+    # ambient or otherwise, can be sent for it.
+    registry = _registry_built_with_the_ambient_key(
+        o, {"amb-unset": {"api_key": "${OLLAMA_KEY_THAT_IS_NOT_SET}"}}
+    )
+
+    assert "amb-unset" not in registry.aliases()
+    with pytest.raises(ValueError):
+        registry.resolve(None, "amb-unset")
+
+
 def test_the_entrys_own_key_is_sent_as_a_bearer_token(o):
     o.go(alias="ol-key")
 
@@ -702,7 +785,11 @@ def test_tool_calls_arguments_become_json_text_and_ids_are_assigned(o):
     message = o.go(body={"tools": [WEATHER]}).json()["choices"][0]["message"]
 
     calls = message["tool_calls"]
-    assert [c["id"] for c in calls] == ["ollama_call_0", "ollama_call_1"]
+    ids = [c["id"] for c in calls]
+    assert [bool(SYNTHETIC.fullmatch(i)) for i in ids] == [True, True]
+    assert [i.rsplit("_", 1)[1] for i in ids] == ["0", "1"]  # position kept
+    assert len({i.rsplit("_", 1)[0] for i in ids}) == 1  # one token per response
+    assert len(set(ids)) == 2
     assert [c["type"] for c in calls] == ["function", "function"]
     assert json.loads(calls[0]["function"]["arguments"]) == {"city": "Oslo"}
     assert json.loads(calls[1]["function"]["arguments"]) == {"q": "é"}
@@ -723,26 +810,6 @@ def test_a_valid_provider_identifier_is_preserved(o):
     ]
 
     assert [c["id"] for c in calls] == ["call_abc", "call_def"]
-
-
-def test_a_synthetic_identifier_never_collides_with_a_supplied_one(o):
-    # call 0 supplies "ollama_call_1"; call 1 supplies nothing and would be assigned
-    # the same name
-    o.provider.reply_with(
-        {
-            "json": native(
-                "", tool_calls=[tcall(ident="ollama_call_1"), tcall(), tcall()]
-            )
-        }
-    )
-
-    calls = o.go(body={"tools": [WEATHER]}).json()["choices"][0]["message"][
-        "tool_calls"
-    ]
-
-    ids = [c["id"] for c in calls]
-    assert ids[0] == "ollama_call_1"
-    assert len(set(ids)) == 3
 
 
 def test_duplicate_supplied_identifiers_are_a_controlled_error_not_repaired(o):
@@ -772,7 +839,192 @@ def test_a_missing_or_empty_identifier_is_assigned(o, ident):
         "tool_calls"
     ]
 
-    assert calls[0]["id"] == "ollama_call_0"
+    assert SYNTHETIC.fullmatch(calls[0]["id"])
+
+
+def _as_sent_back(reply: Dict[str, Any]) -> Dict[str, Any]:
+    """The assistant turn exactly as a caller replays it from a gateway reply."""
+    message = dict(reply["choices"][0]["message"])
+    message["role"] = "assistant"
+    continuation = reply["foundry"].get("continuation")
+    if continuation:
+        message["foundry"] = {"continuation": continuation}
+    return message
+
+
+def test_identifier_less_calls_survive_three_successive_turns(o):
+    # Slice 4 review, finding 1: the provider never supplies an identifier, and each
+    # response used to number its calls from zero, so the second turn's call repeated
+    # the first turn's and the whole conversation was then refused on the third
+    # request. The model also repeats the very same call, which a content-derived
+    # identifier could not tell apart.
+    o.provider.reply_with(
+        {"json": native("", tool_calls=[tcall("get_weather", {"city": "Oslo"})])},
+        {"json": native("", tool_calls=[tcall("get_weather", {"city": "Oslo"})])},
+        {"json": native("all done")},
+    )
+    user = {"role": "user", "content": "weather in Oslo?"}
+
+    first = o.go(messages=[user], body={"tools": [WEATHER]})
+    assert first.status_code == 200, first.text
+    turn_one = _as_sent_back(first.json())
+
+    second_request = [user, turn_one, result(turn_one["tool_calls"][0]["id"], "sunny")]
+    second = o.go(messages=second_request, body={"tools": [WEATHER]})
+    assert second.status_code == 200, second.text
+    turn_two = _as_sent_back(second.json())
+
+    assert (
+        turn_one["tool_calls"][0]["id"] != turn_two["tool_calls"][0]["id"]
+    )  # the same call, asked again, is still a different call
+    third_request = [
+        *second_request,
+        turn_two,
+        result(turn_two["tool_calls"][0]["id"], "rainy"),
+    ]
+    third = o.go(messages=third_request, body={"tools": [WEATHER]})
+
+    assert third.status_code == 200, third.text
+    assert len(o.provider.requests) == 3
+    assert wire(o, 2)["messages"] == [
+        {"role": "user", "content": "weather in Oslo?"},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {"function": {"name": "get_weather", "arguments": {"city": "Oslo"}}}
+            ],
+        },
+        {"role": "tool", "content": "sunny", "tool_name": "get_weather"},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {"function": {"name": "get_weather", "arguments": {"city": "Oslo"}}}
+            ],
+        },
+        {"role": "tool", "content": "rainy", "tool_name": "get_weather"},
+    ]
+    assert "ollama_call" not in json.dumps(wire(o, 2))  # identifiers never go out
+
+
+def test_the_turns_keep_their_own_names_and_order_when_calls_differ_and_repeat(o):
+    # Turn one has two calls (different functions), turn two has two calls that
+    # reuse those functions in the opposite order; the third request carries all
+    # four, and each result is paired by name with its own call, in order.
+    o.provider.reply_with(
+        {
+            "json": native(
+                "",
+                tool_calls=[
+                    tcall("search", {"q": "a"}),
+                    tcall("get_weather", {"city": "Oslo"}),
+                ],
+            )
+        },
+        {
+            "json": native(
+                "",
+                tool_calls=[
+                    tcall("get_weather", {"city": "Rome"}),
+                    tcall("search", {"q": "b"}),
+                ],
+            )
+        },
+        {"json": native("done")},
+    )
+    user = {"role": "user", "content": "go"}
+    first = _as_sent_back(o.go(messages=[user]).json())
+    ids_one = [c["id"] for c in first["tool_calls"]]
+    history = [user, first, result(ids_one[0], "found"), result(ids_one[1], "sunny")]
+    second = _as_sent_back(o.go(messages=history).json())
+    ids_two = [c["id"] for c in second["tool_calls"]]
+    history += [second, result(ids_two[0], "rainy"), result(ids_two[1], "found b")]
+
+    assert len({*ids_one, *ids_two}) == 4
+    assert o.go(messages=history).status_code == 200
+    names = [m.get("tool_name") for m in wire(o, 2)["messages"] if m["role"] == "tool"]
+    assert names == ["search", "get_weather", "get_weather", "search"]
+    contents = [m["content"] for m in wire(o, 2)["messages"] if m["role"] == "tool"]
+    assert contents == ["found", "sunny", "rainy", "found b"]
+
+
+def test_synthetic_identifiers_differ_between_responses_and_within_one(o):
+    o.provider.reply_with({"json": native("", tool_calls=[tcall(), tcall(), tcall()])})
+
+    def ids():
+        message = o.go(body={"tools": [WEATHER]}).json()["choices"][0]["message"]
+        return [c["id"] for c in message["tool_calls"]]
+
+    one, two = ids(), ids()
+
+    assert len(set(one)) == 3 and len(set(two)) == 3
+    assert not set(one) & set(two)
+
+
+def test_a_synthetic_identifier_avoids_every_supplied_identifier_in_its_response(
+    o, monkeypatch
+):
+    # With the per-response component pinned, a supplied identifier can land exactly
+    # on a name the assigner would choose; the assigned ones must step around it.
+    monkeypatch.setattr(ollama_route, "_response_token", lambda: "t")
+    assert ollama_route._identifiers([{}, {}], 200, None)[1] == "ollama_call_t_1"
+    taken = "ollama_call_t_1"  # exactly what the second call would be assigned
+    o.provider.reply_with(
+        {
+            "json": native(
+                "",
+                tool_calls=[tcall(ident=taken), tcall(), tcall(ident="call_abc")],
+            )
+        }
+    )
+
+    calls = o.go(body={"tools": [WEATHER]}).json()["choices"][0]["message"][
+        "tool_calls"
+    ]
+
+    ids = [c["id"] for c in calls]
+    assert ids[0] == taken and ids[2] == "call_abc"
+    assert ids[1] != taken
+    assert len(set(ids)) == 3
+
+
+def test_a_supplied_identifier_is_preserved_across_turns_beside_synthetic_ones(o):
+    o.provider.reply_with(
+        {"json": native("", tool_calls=[tcall(ident="call_abc")])},
+        {"json": native("", tool_calls=[tcall(), tcall(ident="call_def")])},
+        {"json": native("done")},
+    )
+    user = {"role": "user", "content": "go"}
+    first = _as_sent_back(o.go(messages=[user]).json())
+    assert first["tool_calls"][0]["id"] == "call_abc"
+    history = [user, first, result("call_abc", "one")]
+    second = _as_sent_back(o.go(messages=history).json())
+    assert second["tool_calls"][1]["id"] == "call_def"
+    synthetic = second["tool_calls"][0]["id"]
+    history += [second, result(synthetic, "two"), result("call_def", "three")]
+
+    assert o.go(messages=history).status_code == 200
+    assert [m["content"] for m in wire(o, 2)["messages"] if m["role"] == "tool"] == [
+        "one",
+        "two",
+        "three",
+    ]
+
+
+def test_a_conversation_that_reuses_an_identifier_is_still_refused(o):
+    # The refusal stays: uniqueness is now met by assignment, not by relaxing it.
+    messages = [
+        {"role": "user", "content": "go"},
+        assistant(call("same")),
+        result("same", "one"),
+        assistant(call("same")),
+        result("same", "two"),
+    ]
+
+    body = refused_before_sending(o, messages=messages)
+
+    assert "used by another tool call" in body["error"]["message"]
 
 
 def test_empty_content_with_tool_calls_is_a_valid_reply(o):
