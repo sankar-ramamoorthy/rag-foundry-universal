@@ -1206,9 +1206,9 @@ records, [spec 022](/specs/022-tool-capable-gateway/spec.md) and
 [ADR-060](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md).
 Carried forward, not blockers: live-provider compatibility, DNS and certificate
 failure classification, multi-worker start-up, cancellation and capture (slice 6).
-**Slice 3, the NVIDIA NIM, Groq, OpenRouter and Anthropic routes, is implemented
-and verified offline; it is in draft pull request #526 awaiting owner review and is
-not merged.** The three OpenAI-compatible routes share one adapter with a per-provider
+**Slice 3, the NVIDIA NIM, Groq, OpenRouter and Anthropic routes, is implemented,
+verified offline and merged (PR #526, merge commit a730673, 2026-12-11, after the
+owner's source reviews).** The three OpenAI-compatible routes share one adapter with a per-provider
 profile (path, key variable, settings, overflow signals, reasoning continuation);
 OpenRouter sends a fixed `provider` object (`require_parameters`, no fallbacks) on
 every request. Anthropic has its own Messages adapter: exact request translation,
@@ -1228,8 +1228,10 @@ commit; see the
 and [slice 3](/specs/022-tool-capable-gateway/slice-3-provider-routes.md). The
 slice 5 caution: one outbound request from the gateway is not one billed inference.
 Whether Ask's NIM calls use the documented `NVIDIA_API_KEY` is tracked in #527.
-Native Ollama (slice 4), prices (5), capture and cancellation (6) are not
-authorized. #516 stays open for them.
+Native Ollama (slice 4) is specified and awaiting owner review
+([slice 4](/specs/022-tool-capable-gateway/slice-4-native-ollama.md)); nothing of it
+is implemented. Prices (5), capture and cancellation (6) are not authorized. #516
+stays open for them.
 
 ## Known issues
 
