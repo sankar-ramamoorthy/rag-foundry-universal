@@ -129,9 +129,8 @@ PR, commits in the order below. Pyright exception scoped to #516 (`SKIP=pyright`
 # Tasks: slice 4, native Ollama adapter
 
 Issue #516; [slice-4-native-ollama.md](slice-4-native-ollama.md). **Specification
-approved with the owner's decisions D1 to D6 (2026-12-11); implementation
-authorized for S4-1 to S4-5, with no merge until the owner approves. Implemented
-and verified offline 2026-12-11.** Failing test first for every task. One draft PR, commits in
+approved with the owner's decisions D1 to D6 (2026-12-11); implemented and
+verified offline 2026-12-11, accepted after the owner's source review, merged with PR #529 (c1f6b8a, 2026-12-11).** Failing test first for every task. One draft PR, commits in
 the order below. Pyright exception scoped to #516 (`SKIP=pyright`) only if the owner
 renews it for this slice.
 
@@ -156,3 +155,32 @@ renews it for this slice.
       `resolved.api_key`; verification record updated.
 
 Not in this slice: prices, capture, cancellation, streaming, live inference.
+
+# Tasks: slice 5, declared prices and money limits
+
+Issue #516; [slice-5-declared-prices.md](slice-5-declared-prices.md). **Specification
+for owner review, 2026-12-11. Not authorized: nothing below starts until the owner
+approves the specification and decides P1 to P9.** Failing test first for every task.
+One draft PR, commits in the order below. No merge until the owner approves. Pyright
+exception scoped to #516 (`SKIP=pyright`) only if the owner renews it for this slice.
+
+- [ ] S5-0 Specification, plan, tasks and acceptance criteria (documentation only).
+      This step is the one now before the owner.
+- [ ] S5-1 Declarations (`prices.py`, `settings.py`): currency list, rate and validity
+      validation, the `prices` list in the settings file (absent loads as none,
+      malformed fails closed), the `prices.declare` / `prices.withdraw` update and its
+      view, whole-update atomicity (criteria 1 to 3, 11, 13).
+- [ ] S5-2 The priced pin (`pins.py`, `routes.py`): `price_currency` checks in order,
+      the `pr` claim, `PinClaims.price`, the pin reply's `price`, the unchanged
+      no-currency path, a price fixed in the pin, other routes and other addresses
+      unpriced; the one `unsupported_setting` test rewritten and justified (criteria
+      4 to 8, 12, 13, 14).
+- [ ] S5-3 Size and the call path (criteria 9, 10): the worst-case pin with a price,
+      no cost and no lookup in a call, the structural test against the model library's
+      cost functions.
+- [ ] S5-4 Operator guidance page, final verification (ruff, Pyright comparison, gateway
+      and full suites, deliberate breaks, verification record, status, slice outcome, CI
+      on the final head); report to the owner.
+
+Not in this slice: any money arithmetic or enforcement in the gateway, currency
+conversion, capture, cancellation, streaming, live inference, provider spending.

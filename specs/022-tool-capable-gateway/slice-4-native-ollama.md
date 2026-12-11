@@ -1,14 +1,13 @@
 # Slice 4: native Ollama adapter
 
-**Status: implemented and verified offline 2026-12-11 (commit 8673cbe); awaiting
-owner approval; not merged.** Specification approved with the owner's decisions of
-2026-12-11 (below); implementation authorized for S4-1 to S4-5, test first, with no
-merge. Verification:
+**Status: delivered. Implemented and verified offline 2026-12-11 (commit 8673cbe),
+corrected after the owner's source review (a45c0ed), merged with PR #529 (c1f6b8a, 2026-12-11).** Specification approved with the owner's decisions of
+2026-12-11 (below), implemented test first. Verification:
 [2026-12-11-516-slice-4-verification.md](/DOCS/test_results/2026-12-11-516-slice-4-verification.md).
 Part of #516, spec 022. Plan and tasks: [plan.md](plan.md),
 [tasks.md](tasks.md). Baseline: main at a730673 (slice 3 merged, PR #526). Builds on
 [slice 2](slice-2-openai-transport.md) and [slice 3](slice-3-provider-routes.md);
-read them first. Implementation merges only after the owner approves it.
+read them first. The live-validation items below remain open.
 
 ## Scope
 

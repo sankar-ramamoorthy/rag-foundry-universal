@@ -477,9 +477,9 @@ Agreed with the runtime side on 2026-12-08.
 - Done: this specification and
   [ADR-060](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md) are
   accepted (revision 550a2da).
-- Done for slices 1, 2 and 3 (slice 3 merged with PR #526, 2026-12-11); slice 4 is implemented and verified
-  offline, awaiting approval, unmerged: the owner authorizes #516 slice by slice. Each later slice needs its own
-  authorization.
+- Done for slices 1, 2, 3 and 4 (slice 3 merged with PR #526 and slice 4 with PR #529, 2026-12-11); slice 5
+  is specified ([slice-5-declared-prices.md](slice-5-declared-prices.md)) and awaits the owner's review: the
+  owner authorizes #516 slice by slice. Each later slice needs its own authorization.
 
 ## Out of scope
 

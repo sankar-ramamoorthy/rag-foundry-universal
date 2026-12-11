@@ -1228,8 +1228,7 @@ commit; see the
 and [slice 3](/specs/022-tool-capable-gateway/slice-3-provider-routes.md). The
 slice 5 caution: one outbound request from the gateway is not one billed inference.
 Whether Ask's NIM calls use the documented `NVIDIA_API_KEY` is tracked in #527.
-**Slice 4, native Ollama, is implemented and verified offline; awaiting owner
-approval, not merged.** The gateway builds the native `/api/chat` request itself:
+**Slice 4, native Ollama, is delivered: merged with PR #529 (c1f6b8a, 2026-12-11).** The gateway builds the native `/api/chat` request itself:
 name-based tool results in call order (the neutral identifiers validate the sequence
 and are never sent), `OLLAMA_API_KEY` never read (a secured endpoint uses what the
 registry configures), `num_ctx` only when the pin sets a context window, `think:
@@ -1247,7 +1246,11 @@ over three successive requests (10 further breaks caught); see the
 the PA-05 live-validation requirements (usage semantics, authoritative usage, the
 budget effect of unknown-usage charging, tool choice, native behavior) are recorded in
 [slice 4](/specs/022-tool-capable-gateway/slice-4-native-ollama.md).
-Prices (5), capture and cancellation (6) are not authorized. #516 stays open for them.
+**Slice 5, declared prices and money limits, is specified and awaits the owner's
+review; nothing is implemented** ([slice 5](/specs/022-tool-capable-gateway/slice-5-declared-prices.md),
+with nine decisions, P1 to P9, for the owner). The gateway only declares and states a
+price; it computes no cost and enforces nothing, the runtime owns every budget.
+Capture and cancellation (6) are not authorized. #516 stays open for them.
 
 ## Known issues
 
