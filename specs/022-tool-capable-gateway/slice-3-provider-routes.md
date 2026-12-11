@@ -77,7 +77,10 @@ thinking blocks, tool use and tool results is required.
 `cache_creation_input_tokens` plus `cache_read_input_tokens`. A documented
 optional cache field that is absent is distinct from a malformed or ambiguous
 value. No complete total is made from incomplete information, and a breakdown is
-never added twice. Tests: normal uncached, cached, partial and malformed.
+never added twice. A `cache_creation` breakdown that shows creation the total does
+not state (the total absent or null, or smaller than a part), or that is not an
+object or holds a part that is not a count, makes the usage `unknown`; no total is
+derived from it. Tests: normal uncached, cached, partial and malformed.
 
 **Authentication.** Provider-appropriate precedence and privacy. No silent Basic
 authentication in place of a missing Anthropic key. A configuration that cannot be
@@ -185,7 +188,10 @@ Anthropic: input is the sum above, output is `output_tokens`, cache read and
 creation are reported as the breakdown; a documented optional field that is absent
 leaves the total known only if the others are present and well formed, a malformed
 or negative or non-integer count makes usage `unknown`, and stated counts are
-kept.
+kept. A `cache_creation` breakdown is checked against the total, never used to
+make one: it is `unknown` if the breakdown is not an object, a part is not a count,
+a part (or the sum of the parts) is above the total, the total is absent or null
+while a part is above zero, or both parts are given and do not sum to the total.
 
 | Anthropic `stop_reason` | `finish_reason` |
 | --- | --- |
@@ -213,11 +219,17 @@ leaves the gateway.
 | `nvidia_nim` | `reasoning_content` | text |
 | `groq` | `reasoning` | text |
 | `openrouter` | `reasoning_details` | list of objects, opaque |
-| `anthropic` | `thinking_blocks` | list of objects, opaque, order kept |
+| `anthropic` | `thinking_blocks` | list of `thinking` or `redacted_thinking` blocks, order kept |
 
-Carried without being read, size-bounded, returned unchanged in
+Carried without being interpreted, size-bounded, returned unchanged in
 `foundry.continuation`, accepted back only on assistant messages for the route's
-own key. A wrong shape is `invalid_request`.
+own key. A wrong shape is `invalid_request`. Anthropic's list may hold only blocks
+of those two types, each with its text field (`thinking`, or `data`) as text, the
+same minimum a reply must meet; every other field is opaque. A `tool_use`,
+`tool_result`, `text` or any other block there is refused before anything is sent,
+so the continuation is not a way around message validation. On a text route a
+reply value that is present, not null and not text is a controlled
+`provider_error`, not a silent loss; absent, null and empty are no continuation.
 
 ## Acceptance criteria (offline, loopback mocks)
 
@@ -240,7 +252,8 @@ Slice 2 criteria still pass unchanged. For each new route:
    absent stays unknown.
 8. Every finish mapping per route, truncation precedence, an unmapped reason.
 9. Overflow on a 400; any other 400 a `provider_error`; a 200 carrying an error
-   object is controlled and sanitized.
+   object is controlled and sanitized, whether or not it also carries valid choices
+   or a valid message.
 10. Continuation round trip per route; malformed or oversize continuation refused.
 11. Malformed JSON, malformed Unicode, concatenated gzip and oversize replies are
     controlled errors on every route.

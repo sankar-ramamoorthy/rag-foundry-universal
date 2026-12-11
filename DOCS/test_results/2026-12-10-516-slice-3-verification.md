@@ -3,7 +3,7 @@ title: "Gateway slice 3 (NVIDIA NIM, Groq, OpenRouter and Anthropic routes): ver
 date: 2026-12-10
 type: test-result
 status: current
-summary: "Offline, against a mock provider on loopback: 489 new tests (1,311 gateway tests pass, 14 skipped by design; two non-gateway baseline failures reproduced on the pre-slice-3 commit); ruff clean; whole-project Pyright unchanged at 637 errors; 20 deliberate breaks of the new code all caught; all five CI checks pass on the last code commit. No live inference, no provider spending, no deployment."
+summary: "Offline, against a mock provider on loopback: 577 new tests including four corrections from the owner's source review (1,393 gateway tests pass, 20 skipped by design; two non-gateway baseline failures reproduced on the pre-slice-3 commit); ruff clean; whole-project Pyright unchanged at 637 errors; 20 deliberate breaks of the original code and 20 of the corrections all caught; all five CI checks pass on the last code commit. No live inference, no provider spending, no deployment."
 tags: [llm-service, gateway, phase-6]
 related:
   - "[Spec 022](/specs/022-tool-capable-gateway/spec.md)"
@@ -14,7 +14,8 @@ related:
 
 # Gateway slice 3: verification
 
-**Outcome:** implemented and verified offline, awaiting owner review. Slice 3 only:
+**Outcome:** implemented and verified offline, with four corrections from the
+owner's independent source review (below), awaiting owner approval. Slice 3 only:
 #516 stays open for slices 4 to 6. Nothing is merged.
 
 Part of #516, Phase 6 workstream A, under the owner's authorization of 2026-12-09
@@ -32,19 +33,23 @@ recreation, and Ask's provider code is untouched.
 | S3-1 provider profiles, adapter dispatch, per-route continuation, API version | `244ffdb` |
 | S3-2 NVIDIA NIM, Groq and OpenRouter | `6617927` |
 | S3-3 Anthropic | `d718978` |
-| S3-4 verification record, status, slice outcome | the commit that adds this file |
+| S3-4 verification record, status, slice outcome | `7fda18f` |
+| Record correction: the two baseline failures reproduced on `49768fb` | `a2d1ffd` |
+| Review corrections 1 to 4 (code and tests) | `1fc13fa` |
+| Review corrections, documentation | the commit that adds this text |
 
 ## Results
 
 | Check | Result |
 |---|---|
-| New tests (4 files, `llm_service/tests/gateway/`) | 489: profiles 21, continuation shapes 36, OpenAI-compatible routes 279 (each test once per route), Anthropic 153 |
-| All gateway tests | 1,311 passed, 14 skipped (835 and 1 before; 13 of the skips are route-specific cases in the new parametrized tests, one is the POSIX file-mode test on Windows) |
-| Full `llm_service` suite (local, Windows) | 1,541 passed, 15 skipped, 2 failed. Both failures, `tests/api/test_models_endpoint.py::test_models_endpoint_universal_without_remote_env` and `tests/core/test_llm_client_litellm.py::test_no_params_uses_local_ollama_default`, are **baseline failures, not caused by slice 3**: they fail identically on the pre-slice-3 commit `49768fb` (the slice 2 merge), run from a clean throwaway worktree of it with the same interpreter, with and without copies of the local `.env` and `llm_service/models.local.yaml`, and on the slice 3 head. The assertions are that no `remote` alias is listed and that the default model is `ollama/phi4-mini:latest` (got `ollama/Qwen3:4b`). The cause was not investigated and nothing in the owner's model configuration was changed; both pass in CI on `d718978` and `7fda18f` |
-| Ruff, `llm_service` | clean |
-| Pyright, whole project | 637 errors, the same as the recorded baseline. Run with the project interpreter (`--pythonpath .venv/Scripts/python.exe`) and `LITELLM_MODE=PRODUCTION`. A clean checkout of the slice 2 merge (`49768fb`) run the same way gives 612: the 25 extra are in untracked local files (raw captures and scripts) that a clean checkout does not have; no gateway file's count differs |
-| Deliberate breaks of the new code | 20 tried, 20 caught (one was first missed because the break did not apply to a CRLF file, a fault of the check not of the code; it was repaired and caught) |
-| CI (Linux), all five required checks | passed on `d718978`, the last code commit (bounded-memory, frontend-contract, integration-tests, lint, unit-tests). The result for the head with the documentation commit is on pull request #526 |
+| New tests (4 files, `llm_service/tests/gateway/`) | 489 at `7fda18f`: profiles 21, continuation shapes 36, OpenAI-compatible routes 279 (each test once per route), Anthropic 153. The review corrections add 88 collected tests: Anthropic +35 (153 to 188), OpenAI-compatible routes +21 (279 to 300), and `test_openai_reply.py` +32 (124 to 156, net of the replaced test); continuation shapes stay at 36 |
+| All gateway tests | 1,393 passed, 20 skipped after the review corrections (1,311 and 14 at `7fda18f`; 835 and 1 before slice 3; 13 of the skips are route-specific cases in the new parametrized tests, one is the POSIX file-mode test on Windows) |
+| Full `llm_service` suite (local, Windows) | After the review corrections: 1,625 passed, 21 skipped, 0 failed. At `7fda18f` the same suite gave 1,541 passed, 15 skipped, 2 failed. Those two, `tests/api/test_models_endpoint.py::test_models_endpoint_universal_without_remote_env` and `tests/core/test_llm_client_litellm.py::test_no_params_uses_local_ollama_default`, are **baseline failures, not caused by slice 3**: run alone they fail identically on the pre-slice-3 commit `49768fb` (the slice 2 merge, in a clean throwaway worktree with the same interpreter, with and without copies of the local `.env` and `llm_service/models.local.yaml`), at `7fda18f` and at `1fc13fa`. The assertions are that no `remote` alias is listed and that the default model is `ollama/phi4-mini:latest` (got `ollama/Qwen3:4b`). In the one full run after the corrections both passed, so the outcome depends on which tests run before them or on the machine's state; the cause was not investigated (owner instruction) and nothing in the owner's model configuration was changed. Both pass in CI |
+| Ruff, `llm_service` | clean, and the changed files are formatted. Scoped Pyright on `src/gateway` and `tests/gateway`: 0 errors |
+| Pyright, whole project | 637 errors, the same as the recorded baseline, before and after the review corrections. Run with the project interpreter (`--pythonpath .venv/Scripts/python.exe`) and `LITELLM_MODE=PRODUCTION`. A clean checkout of the slice 2 merge (`49768fb`) run the same way gives 612: the 25 extra are in untracked local files (raw captures and scripts) that a clean checkout does not have; no gateway file's count differs |
+| Deliberate breaks of the review corrections | 20 tried, 20 caught (listed in the section on the review corrections) |
+| Deliberate breaks of the original code | 20 tried, 20 caught (one was first missed because the break did not apply to a CRLF file, a fault of the check not of the code; it was repaired and caught) |
+| CI (Linux), all five required checks | passed on `d718978` and `7fda18f`, and on `1fc13fa`, the review-corrections code commit (bounded-memory, frontend-contract, integration-tests, lint, unit-tests). The result for the head with the documentation commit is on pull request #526 |
 
 The local `pyright` hook was skipped for the commits only, under the owner's scoped
 exception for #516 (`SKIP=pyright`). Pyright was run first: the new and modified
@@ -84,6 +89,50 @@ code adds no diagnostic.
 | 17 | Key variables equal `models.yaml` | `test_profiles.py`; Anthropic's and OpenAI's are checked against `.env.example` |
 | 18 | Sanitized model-specific refusal | See the six decisions |
 
+## Review corrections (owner's independent source review, 2026-12-10)
+
+The owner reviewed the six source files at `7fda18f` and accepted the architecture,
+profiles, dispatch, fingerprint, OpenRouter fixed parameters and transport reuse.
+Four narrow findings were corrected. Each was reproduced with failing tests first
+(72 failing tests in three files, with every existing test, including the Anthropic two-turn
+regression, still passing), then fixed; none was found to be wrong or already
+covered by another layer.
+
+| # | Finding | Correction | Tests |
+|---|---|---|---|
+| 1 | Anthropic inbound `thinking_blocks` copied any bounded object into the outbound assistant content, so a `tool_use` or `text` block could bypass tool-call bookkeeping and message validation | The continuation may hold only `thinking` and `redacted_thinking` blocks whose content field (`thinking`, or `data`) is text. The same function, `completion_request.is_thinking_block`, now decides what a reply may carry out and what a caller may send back. Everything else in a block stays opaque and unchanged. A bad block is `invalid_request` before anything is sent, with the field naming its position (`...thinking_blocks[2]`). No server-side state, signature check or new format | 16 refused blocks (an injected `tool_use`, one that duplicates a declared call's id, `tool_result`, `text`, `image`, `server_tool_use`, no type, a type that is not text or is a list, thinking without its text or with null or non-text text, redacted without `data`, `data` not text, a block holding the other type's field), zero outbound requests; the position of a bad block; opaque fields and nesting kept exactly; the caller's object untouched; the legitimate two-turn test unchanged |
+| 2 | With `input_tokens` 100, `cache_creation.ephemeral_5m_input_tokens` 500 and no `cache_creation_input_tokens`, usage was `provider` with 100 input tokens | Usage is `unknown` when the breakdown shows creation the total does not state (total absent or null while a part is above zero, or a part above the total), when it is not an object, or when a part is not a count. Counts that are stated and well formed are still reported, and no total is derived from the breakdown | The reported case, a null total, a one-part breakdown, a total of 0 against a positive part, a part above or below the total with the other part absent, parts that are text, negative or fractional, a breakdown that is a list or text; and unchanged: ordinary uncached, zero cache fields, an all-zero, empty or null breakdown, a consistent total, the breakdown never added twice |
+| 3 | A text continuation (OpenAI, NIM, Groq) that was present, not null and not text was silently dropped | Absent, null and empty text are no continuation; any other non-text value is a controlled `provider_error` (`response_received`, the provider's status, the usage the reply stated, a fixed message). Valid text and OpenRouter's object list are unchanged | Numbers, booleans, objects and lists, empty and non-empty, on each of the three profiles, at the unit level and through the route (one outbound request, usage kept); valid text still carried; absent, null and empty still none; the OpenRouter tests unchanged |
+| 4 | A reply with a non-null top-level `error` and valid `choices` could be accepted | Refused as a `provider_error` with the existing sanitized envelope. The Anthropic equivalent (a `message` that also carries `error`) had the same hole and has the same correction. A null `error` does not spoil a good reply | A 200 with `error` and valid choices or message on every route and profile: status 502, `provider_status` 200, the usage the reply stated, neither the error text nor the answer returned, one outbound request; a null `error` still succeeds |
+
+**Existing tests that described the old behavior.** `test_reasoning_content_that_is_not_text_is_not_continuation`
+(unit) and `test_a_text_route_ignores_a_continuation_that_is_not_text` (route) asserted the dropping that
+finding 3 removes; they are replaced by the tests above. Three Anthropic cases in
+`test_continuation_shapes.py` (the item, depth and size bounds) used arbitrary objects as thinking
+blocks, which finding 1 correctly refuses; they now use thinking blocks with extra fields, with the same
+bounds and the same outcomes.
+
+**Deliberate breaks of the corrections.** 20 tried, 20 caught: the inbound check skipped; any object
+accepted as a thinking block; a redacted block that needs no `data`; a thinking block that needs no
+text; the position left out of the field; the reply side no longer using the shared check; a breakdown
+that is not an object accepted; a malformed part ignored; creation with no total accepted; a part above
+the total accepted; a complete breakdown that need not add up; a total derived from the breakdown;
+a non-text continuation dropped; an empty text continuation carried; an absent text continuation
+treated as an error; OpenRouter's empty-list rule changed; an error beside choices accepted (OpenAI-compatible
+and Anthropic); a null error refused (both). The source was restored byte for byte after each.
+
+**Remaining limitations of the corrections.**
+
+- A thinking block is checked for its type and its text field only. Its signature and the rest of its
+  content are not authenticated, so a caller can still send a thinking block that the provider will reject;
+  that is the provider's refusal, returned sanitized.
+- The `cache_creation` check knows the two parts Anthropic documents. A part the gateway does not know that
+  shows creation while the total is absent is not detected; if a total is given and the known parts do not
+  add up to it, the usage is `unknown` (the cautious outcome).
+- Whether a live provider ever sends a `cache_creation` breakdown without its total, or an `error` beside a
+  successful reply, is unknown; none of this has run against a live provider.
+- The two baseline test failures remain, as above.
+
 ## Did the tests notice breakage
 
 Twenty deliberate breaks, one at a time: OpenRouter's fixed object dropped, the NIM
@@ -115,7 +164,8 @@ code is restored (the tree was clean after the run).
   reply whose list the gateway could not accept back unchanged (more than 256
   objects, deeper than 8 containers, over 512 KiB, or malformed text) is a
   controlled `provider_error`, not a silent loss, because the next turn needs it.
-  A null or empty value is simply no continuation. Text continuation is unchanged.
+  A null or empty value is simply no continuation. Text continuation was unchanged
+  at this point; after the review, a present value that is not text is an error too.
 - **Continuation text is now checked for malformed Unicode when a caller sends it
   back** (it was caught only on the reply side before). The check is the same one
   applied to the JSON values.
@@ -130,7 +180,9 @@ code is restored (the tree was clean after the run).
   fields the route cannot express (such as `strict`) is refused.
 - **Anthropic usage:** a `null` cache field counts as absent. A `cache_creation`
   breakdown is never added; if its two parts are valid and do not sum to
-  `cache_creation_input_tokens`, the usage is `unknown` (ambiguous).
+  `cache_creation_input_tokens`, the usage is `unknown` (ambiguous). After the
+  review: so it is when the breakdown shows creation the total does not state,
+  or is malformed.
 - **OpenRouter:** only `reasoning_details` is carried as continuation; the
   `reasoning` text field is not.
 - **The gateway test fixture now clears** `NVIDIA_API_KEY`, `NVIDIA_NIM_API_KEY`,
