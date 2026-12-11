@@ -2,7 +2,7 @@
 
 Implements [spec.md](spec.md) under #516, one slice at a time. Each slice is
 test-first, mergeable on its own and needs the owner's authorization before it
-starts. **Slices 1 (PR #517), 2 (PR #524) and 3 (PR #526) are delivered; slice 4 is specified (owner decisions 2026-12-11) and in implementation, unmerged; the others are not authorized.**
+starts. **Slices 1 (PR #517), 2 (PR #524) and 3 (PR #526) are delivered; slice 4 is implemented and verified offline (owner decisions 2026-12-11), awaiting owner approval, unmerged; the others are not authorized.**
 
 ## Slices
 
@@ -11,7 +11,7 @@ starts. **Slices 1 (PR #517), 2 (PR #524) and 3 (PR #526) are delivered; slice 4
 | 1 | Control plane: credentials, approvals, ceilings, signed pins, limits, admin routes, errors ([slice-1-control-plane.md](slice-1-control-plane.md)) | Delivered, merged with PR #517 |
 | 2 | Completion route, owned transport, OpenAI-compatible route, usage and finish reason ([slice-2-openai-transport.md](slice-2-openai-transport.md)) | Delivered, merged with PR #524 (accepted at e3675f7, 2026-12-09) |
 | 3 | `nvidia_nim`, `groq`, `openrouter`, `anthropic` routes ([slice-3-provider-routes.md](slice-3-provider-routes.md)) | Delivered, merged with PR #526 (a730673, 2026-12-11) ([verification](/DOCS/test_results/2026-12-10-516-slice-3-verification.md)) |
-| 4 | Native Ollama adapter ([slice-4-native-ollama.md](slice-4-native-ollama.md)) | Specification approved 2026-12-11 (D1 to D6); implementation authorized, no merge without owner approval |
+| 4 | Native Ollama adapter ([slice-4-native-ollama.md](slice-4-native-ollama.md)) | Implemented and verified offline 2026-12-11 ([verification](/DOCS/test_results/2026-12-11-516-slice-4-verification.md)); awaiting owner approval, not merged |
 | 5 | Declared prices and money limits (money accounting must not assume one outbound gateway request is one billed inference: OpenRouter can route inside its own infrastructure) | Not authorized |
 | 6 | Capture, privacy checks, cancellation | Not authorized |
 

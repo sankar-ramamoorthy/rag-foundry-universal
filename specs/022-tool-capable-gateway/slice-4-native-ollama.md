@@ -1,7 +1,10 @@
 # Slice 4: native Ollama adapter
 
-**Status: specification approved with the owner's decisions of 2026-12-11
-(below); implementation authorized for S4-1 to S4-5, test first, with no merge.**
+**Status: implemented and verified offline 2026-12-11 (commit 8673cbe); awaiting
+owner approval; not merged.** Specification approved with the owner's decisions of
+2026-12-11 (below); implementation authorized for S4-1 to S4-5, test first, with no
+merge. Verification:
+[2026-12-11-516-slice-4-verification.md](/DOCS/test_results/2026-12-11-516-slice-4-verification.md).
 Part of #516, spec 022. Plan and tasks: [plan.md](plan.md),
 [tasks.md](tasks.md). Baseline: main at a730673 (slice 3 merged, PR #526). Builds on
 [slice 2](slice-2-openai-transport.md) and [slice 3](slice-3-provider-routes.md);
@@ -223,7 +226,8 @@ Slice 2 and 3 criteria still pass unchanged. For the `ollama` route:
     cloud tag, a remote address and a withdrawn approval are refused as before.
 16. **Slice 2 and 3 suites pass untouched, and Ask is unchanged.** The one slice 3
     endpoint test that used native Ollama as the example of a route without an
-    adapter is changed to another unlisted provider, and says why.
+    adapter now removes an adapter instead (every supported provider has one, and
+    an unsupported provider is refused earlier, at approval), and says why.
 17. **Wording.** Provider text, codes and the model's words never appear in an
     error; Contract B envelope unchanged.
 
