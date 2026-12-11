@@ -1247,8 +1247,10 @@ the PA-05 live-validation requirements (usage semantics, authoritative usage, th
 budget effect of unknown-usage charging, tool choice, native behavior) are recorded in
 [slice 4](/specs/022-tool-capable-gateway/slice-4-native-ollama.md).
 **Slice 5, declared prices and money limits, is specified and approved
-(2026-12-11, decisions P1 to P9 with clarifications C1 to C6); its test-first
-implementation is authorized and unmerged until the owner accepts it**
+(2026-12-11, decisions P1 to P9 with clarifications C1 to C6) and implemented test
+first on a draft PR, unmerged until the owner accepts it** (worst-case priced pin
+1,706 of 4,096 bytes; [verification](/DOCS/test_results/2026-12-11-516-slice-5-verification.md),
+[operator guidance](/DOCS/deployment/gateway-price-declarations.md))
 ([slice 5](/specs/022-tool-capable-gateway/slice-5-declared-prices.md)). The gateway only
 declares and states an administrator's pricing assumption; it computes no cost and
 enforces nothing, the runtime owns every budget.
