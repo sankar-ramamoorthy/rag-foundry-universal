@@ -129,9 +129,8 @@ PR, commits in the order below. Pyright exception scoped to #516 (`SKIP=pyright`
 # Tasks: slice 4, native Ollama adapter
 
 Issue #516; [slice-4-native-ollama.md](slice-4-native-ollama.md). **Specification
-approved with the owner's decisions D1 to D6 (2026-12-11); implementation
-authorized for S4-1 to S4-5, with no merge until the owner approves. Implemented
-and verified offline 2026-12-11.** Failing test first for every task. One draft PR, commits in
+approved with the owner's decisions D1 to D6 (2026-12-11); implemented and
+verified offline 2026-12-11, accepted after the owner's source review, merged with PR #529 (c1f6b8a, 2026-12-11).** Failing test first for every task. One draft PR, commits in
 the order below. Pyright exception scoped to #516 (`SKIP=pyright`) only if the owner
 renews it for this slice.
 
@@ -156,3 +155,50 @@ renews it for this slice.
       `resolved.api_key`; verification record updated.
 
 Not in this slice: prices, capture, cancellation, streaming, live inference.
+
+# Tasks: slice 5, declared prices and money limits
+
+Issue #516; [slice-5-declared-prices.md](slice-5-declared-prices.md). **Specification
+approved by the owner on 2026-12-11 (P1 to P9 with P8a and P9 Option A, and
+clarifications C1 to C6). Implementation authorized for S5-1 to S5-4, test first, under
+#516 (Phase 6, workstream A), with no merge of the implementation, no slice 6, no
+deployment, container recreation, live inference or provider spending until the owner
+accepts it.** Failing test first for every task. One draft PR, commits in the order
+below. The scoped Pyright exception (`SKIP=pyright`, #516 only) is renewed for this
+slice on the condition that scoped and whole-project Pyright are run by hand first;
+never `--no-verify`. Production changes stay within pricing, settings, pins and routes.
+
+- [x] S5-0 Specification, plan, tasks, acceptance criteria and the parent specification's
+      normative requirements (FR-034 to FR-039, new FR-056 and FR-057, acceptance 10,
+      the names section), recording C1 to C6 and the final decisions; documentation
+      only. Merged with PR #530.
+- [ ] S5-1 Declarations (`prices.py`, `settings.py`): the currency allowlist with its
+      recorded source and date (P2, 155 codes), exact rate strings and bounds (P3),
+      validity format, 400-day maximum and the gateway-set declaration time (P4), zero
+      eligibility by resolved provider (C1) and OpenRouter refused (P9), one validator
+      for administrator input and stored declarations (C6), the `prices` list (absent
+      loads as none, malformed or semantically invalid fails closed, expired is valid,
+      at most 256), the `prices.declare` / `prices.withdraw` update validated against
+      the resulting snapshot with one registry reading, withdrawal by stored identity,
+      duplicate withdrawals refused, the stored fingerprint (P1), whole-update rollback
+      (C3), and the view with its computed `status` in the documented precedence
+      (criteria 1 to 3, 8, 11, 13 to 15, 18 to 21).
+- [ ] S5-2 The priced pin (`pins.py`, `routes.py`): `price_currency` checks in order
+      against the current fingerprint, the `pr` claim, exact timestamp round trip, strict
+      verification with its semantic invariants (C5), `PinClaims.price`, the pin reply's
+      `price`, the unchanged no-currency path, a price fixed in the pin; restoration of
+      routing never revives a pin or an approval (C4); the one `unsupported_setting` test
+      rewritten and justified (criteria 4 to 8, 12 to 14, 16, 17).
+- [ ] S5-3 Size and the call path (criteria 9, 10, 12): the worst-case pin with a
+      price (the maximum is recorded), no cost and no lookup in a call, the structural
+      test against the model library's cost functions.
+- [ ] S5-4 Operator guidance page (including the billing-account limitation, C2),
+      final verification (ruff, scoped and whole-project Pyright, gateway and full
+      suites, deliberate breaks, verification record with the exact commits, deviations
+      and unresolved limitations, status, slice outcome, CI on the final head); report to
+      the owner.
+
+Not in this slice: any money arithmetic or enforcement in the gateway, PeriAgent's
+PA-05 reservation and reconciliation, currency conversion, capture, cancellation,
+streaming, live inference, provider spending, and investigating the two known local
+baseline failures or the recorded offline-guard CI flake.

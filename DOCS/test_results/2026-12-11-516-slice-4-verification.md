@@ -14,8 +14,8 @@ related:
 
 # Gateway slice 4: verification
 
-**Outcome:** implemented and verified offline, awaiting owner approval. Slice 4
-only: #516 stays open for slices 5 and 6. Nothing is merged.
+**Outcome:** implemented and verified offline, corrected after the owner's source
+review, and merged with PR #529 (c1f6b8a, 2026-12-11). Slice 4 only: #516 stays open for slices 5 and 6.
 
 Part of #516, Phase 6 workstream A, under the owner's authorization of 2026-12-11
 (specification approved with decisions D1 to D6, PR #528). Every request in these
@@ -33,7 +33,8 @@ deployment, no container recreation, and Ask's provider code is untouched
 | S4-1 to S4-4 adapter, dispatch entry, continuation, tests, fixture and two existing-test changes | `8673cbe` |
 | S4-5 verification record, status, slice outcome | `913b35a` |
 | PA-05 live-validation requirements (documentation only) | `dc6ab94` |
-| Review correction: synthetic identifiers across turns, credential-boundary evidence, this section | the commit that adds this text |
+| Review correction: synthetic identifiers across turns, credential-boundary evidence, this section | `a45c0ed` |
+| Merge of PR #529 (all five CI checks green on `a45c0ed`) | `c1f6b8a` |
 
 The four code tasks are one commit, not four (deviation, below).
 

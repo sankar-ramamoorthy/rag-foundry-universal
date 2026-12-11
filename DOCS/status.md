@@ -1228,8 +1228,7 @@ commit; see the
 and [slice 3](/specs/022-tool-capable-gateway/slice-3-provider-routes.md). The
 slice 5 caution: one outbound request from the gateway is not one billed inference.
 Whether Ask's NIM calls use the documented `NVIDIA_API_KEY` is tracked in #527.
-**Slice 4, native Ollama, is implemented and verified offline; awaiting owner
-approval, not merged.** The gateway builds the native `/api/chat` request itself:
+**Slice 4, native Ollama, is delivered: merged with PR #529 (c1f6b8a, 2026-12-11).** The gateway builds the native `/api/chat` request itself:
 name-based tool results in call order (the neutral identifiers validate the sequence
 and are never sent), `OLLAMA_API_KEY` never read (a secured endpoint uses what the
 registry configures), `num_ctx` only when the pin sets a context window, `think:
@@ -1247,9 +1246,17 @@ over three successive requests (10 further breaks caught); see the
 the PA-05 live-validation requirements (usage semantics, authoritative usage, the
 budget effect of unknown-usage charging, tool choice, native behavior) are recorded in
 [slice 4](/specs/022-tool-capable-gateway/slice-4-native-ollama.md).
-Prices (5), capture and cancellation (6) are not authorized. #516 stays open for them.
+**Slice 5, declared prices and money limits, is specified and approved
+(2026-12-11, decisions P1 to P9 with clarifications C1 to C6); its test-first
+implementation is authorized and unmerged until the owner accepts it**
+([slice 5](/specs/022-tool-capable-gateway/slice-5-declared-prices.md)). The gateway only
+declares and states an administrator's pricing assumption; it computes no cost and
+enforces nothing, the runtime owns every budget.
+Capture and cancellation (6) are not authorized. #516 stays open for them.
 
 ## Known issues
+
+- **Known intermittent CI failure (2026-12-11):** `tests/feasibility/test_offline_guard.py::test_async_connection_to_another_port_is_refused` in the `unit-tests` job fails now and then with `httpx.ReadTimeout`. It failed on main at `3338386` and on the first run of PR #530 (both documentation-only commits) and passed on rerun and on every code head. Recorded as a known flake by the owner; it is not investigated under #516 and a rerun is the response.
 
 **Production-correctness track (WP-R1–R8) is substantially closed.**
 R1/#160, R2/#161, R3/#166, R4/#167, R5/#168, R6/#169, and R7/#170 are all
