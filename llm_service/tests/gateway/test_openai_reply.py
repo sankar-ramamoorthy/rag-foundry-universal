@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from src.gateway import openai_route
+from src.gateway import openai_route, profiles
 from src.gateway.errors import GatewayError
 from src.gateway.transport import Reply
 from tests.gateway.mock_provider import completion, tool_call
@@ -105,11 +105,80 @@ def test_reasoning_content_is_continuation_data_outside_the_answer():
     assert "thought-9" not in json.dumps(result.message)
 
 
-@pytest.mark.parametrize("value", ["", None, 5, {"a": 1}, ["x"]])
-def test_reasoning_content_that_is_not_text_is_not_continuation(value):
-    result = read(completion("x", message_extra={"reasoning_content": value}))
+TEXT_PROFILES = {
+    "openai": (profiles.OPENAI, "reasoning_content"),
+    "nvidia_nim": (profiles.NVIDIA_NIM, "reasoning_content"),
+    "groq": (profiles.GROQ, "reasoning"),
+}
 
-    assert result.continuation is None
+
+@pytest.mark.parametrize("profile,key", TEXT_PROFILES.values(), ids=list(TEXT_PROFILES))
+@pytest.mark.parametrize("value", ["", None])
+def test_absent_null_or_empty_reasoning_text_is_no_continuation(profile, key, value):
+    for extra in ({key: value}, {}):
+        result = openai_route.interpret(
+            reply(completion("x", message_extra=extra)), profile
+        )
+
+        assert result.continuation is None
+
+
+@pytest.mark.parametrize("profile,key", TEXT_PROFILES.values(), ids=list(TEXT_PROFILES))
+@pytest.mark.parametrize(
+    "value", [5, 1.5, True, False, {"a": 1}, {}, ["x"], []], ids=repr
+)
+def test_reasoning_text_that_is_not_text_is_a_controlled_error(profile, key, value):
+    """Finding 3: a present, non-null value of another type used to be dropped, so
+    the next turn would have gone back without state the provider may need."""
+    body = completion("x", message_extra={key: value})
+    body["usage"] = {"prompt_tokens": 4, "completion_tokens": 2}
+
+    with pytest.raises(GatewayError) as caught:
+        openai_route.interpret(reply(body), profile)
+
+    error = caught.value
+    assert error.code == "provider_error"
+    assert error.provider_attempt == "response_received"
+    assert error.provider_status == 200
+    assert error.usage is not None
+    assert error.usage["input_tokens"] == 4 and error.usage["output_tokens"] == 2
+    assert repr(value) not in error.message
+
+
+@pytest.mark.parametrize("profile,key", TEXT_PROFILES.values(), ids=list(TEXT_PROFILES))
+def test_valid_reasoning_text_is_still_carried(profile, key):
+    result = openai_route.interpret(
+        reply(completion("x", message_extra={key: "thought-9"})), profile
+    )
+
+    assert result.continuation == {key: "thought-9"}
+
+
+@pytest.mark.parametrize("profile", [p for p, _ in TEXT_PROFILES.values()])
+def test_a_200_with_an_error_and_valid_choices_is_refused(profile):
+    """Finding 4: success and error in one reply is not a reply to trust."""
+    body = completion("a real looking answer")
+    body["error"] = {"message": MARKER, "code": 429, "type": MARKER}
+    body["usage"] = {"prompt_tokens": 4, "completion_tokens": 2}
+
+    with pytest.raises(GatewayError) as caught:
+        openai_route.interpret(reply(body), profile)
+
+    error = caught.value
+    assert error.code == "provider_error"
+    assert error.provider_attempt == "response_received"
+    assert error.provider_status == 200
+    assert error.usage is not None
+    assert error.usage["source"] == "provider"
+    assert error.usage["input_tokens"] == 4
+    assert MARKER not in error.message and MARKER not in repr(error.__dict__)
+
+
+def test_a_null_error_does_not_spoil_a_good_reply():
+    body = completion("fine")
+    body["error"] = None
+
+    assert read(body).message["content"] == "fine"
 
 
 def test_other_fields_of_the_message_are_not_passed_on():

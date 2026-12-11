@@ -97,3 +97,28 @@ failing test first. Authorized 2026-12-09, for this slice only.
 
 Not in this slice: other routes, prices, capture, cancellation, product
 integration, deployment, live inference.
+
+# Tasks: slice 3, NVIDIA NIM, Groq, OpenRouter and Anthropic routes
+
+Issue #516; [slice-3-provider-routes.md](slice-3-provider-routes.md). Failing test
+first for every task. Branch `feat/516-gateway-slice-3-provider-routes`, one draft
+PR, commits in the order below. Pyright exception scoped to #516 (`SKIP=pyright`).
+
+- [x] S3-0 Slice document, tasks, plan and spec status committed before any code;
+      branch; draft PR; baseline Pyright 637.
+- [x] S3-1 Infrastructure (commit a): adapter dispatch by provider; profile table;
+      `openai` reads its profile and its tests pass untouched; continuation widened
+      to bounded opaque JSON per route key; `api_version` in `RoutingInputs`, only
+      in the fingerprint when set; profile key variables equal `models.yaml`.
+- [x] S3-2 NVIDIA NIM, Groq, OpenRouter (commit b): path, model, auth, settings and
+      ranges, key requirement, OpenRouter fixed `provider` object and caller
+      refusals, continuation, finish, usage, overflow, sanitized errors, one attempt
+      (criteria 1-4, 7-14, 17, 18).
+- [x] S3-3 Anthropic (commit c): request translation and refusals, auth with no
+      Basic substitution, version default, override and fingerprint, reply blocks,
+      stop reasons, usage cases, continuation, the two-turn regression (criteria
+      1-12, 15, 16, 18).
+- [x] S3-4 Final verification (commit d): ruff, Pyright comparison, full suite,
+      deliberate breaks, verification record, status, slice outcome, CI on the
+      final head; report to the owner. Slice 5 note: the single outbound request
+      is not a single billed inference.

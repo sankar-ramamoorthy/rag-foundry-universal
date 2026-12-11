@@ -8,7 +8,9 @@
 agreed with the runtime side. **Slice 1 (the control plane) is delivered**
 and merged with PR #517. **Slice 2 (completion route and OpenAI-compatible
 transport) is delivered** and merged with PR #524 (accepted by the owner at
-e3675f7, 2026-12-09). Later slices are not authorized ([plan](plan.md), [tasks](tasks.md)).
+e3675f7, 2026-12-09). **Slice 3 (the NVIDIA NIM, Groq, OpenRouter and Anthropic
+routes) is implemented and verified offline (2026-12-10, draft PR #526, awaiting
+owner review).** Later slices are not authorized ([plan](plan.md), [tasks](tasks.md)).
 
 **Tracking Issue**: #516
 
@@ -34,10 +36,14 @@ tools or keep run state (#207 is unchanged).
 - The gateway keeps no investigation state, no running totals and no agent loop.
 - `/generate`, summarization and Ask keep their behaviour. Ask's provider
   implementation is not modified.
-- Provider translation sits behind the one gateway interface: a Foundry-owned
-  native adapter for Ollama, and the model library through the gateway's
-  transport for the other routes. Both use the existing resolver, credential
-  handling and settings validation.
+- Provider translation sits behind the one gateway interface: Foundry-owned
+  direct HTTP provider adapters on the gateway's own transport, one per
+  dialect (OpenAI-compatible routes, Anthropic Messages, and native Ollama in
+  a later slice). The model library is not used on the gateway's completion
+  path. All adapters use the existing resolver, credential handling and
+  settings validation. (Corrected 2026-12-10 to the architecture accepted in
+  slice 2; the earlier wording named the model library as the transport for
+  the non-Ollama routes.)
 - No second provider registry and no capability database: connections, aliases
   and credentials come from the existing resolver and `models.yaml`.
 - No per-model registration or qualification.
@@ -471,7 +477,7 @@ Agreed with the runtime side on 2026-12-08.
 - Done: this specification and
   [ADR-060](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md) are
   accepted (revision 550a2da).
-- Done for slices 1 and 2 only: the owner authorizes #516 slice by slice. Each
+- Done for slices 1 and 2; slice 3 implemented and verified offline, awaiting review: the owner authorizes #516 slice by slice. Each
   later slice needs its own authorization.
 
 ## Out of scope

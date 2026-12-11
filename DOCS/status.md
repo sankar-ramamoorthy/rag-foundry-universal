@@ -1192,9 +1192,9 @@ custom address only: one attempt, one deadline for the whole of it, a bounded an
 decoded reply, no redirects, retries, proxy or certificate environment, TLS
 verification on. Usage, finish reason and overflow come from the provider's raw
 reply. Verified offline against a mock provider only: nothing has run against a
-live provider, and nothing is deployed. The other routes (Anthropic, Groq, NVIDIA
-NIM, OpenRouter, native Ollama), prices, capture, cancellation and product
-integration are not built. Ask is unchanged.
+live provider, and nothing is deployed. At slice 2 the other routes, prices,
+capture, cancellation and product integration were not built (slice 3 adds four
+routes, below). Ask is unchanged.
 
 Evidence: 835 gateway tests, the 1,067-test `llm_service` suite, ruff, Pyright
 unchanged at 637 errors. The owner's source review required four corrections (TLS
@@ -1206,7 +1206,30 @@ records, [spec 022](/specs/022-tool-capable-gateway/spec.md) and
 [ADR-060](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md).
 Carried forward, not blockers: live-provider compatibility, DNS and certificate
 failure classification, multi-worker start-up, cancellation and capture (slice 6).
-Slices 3 to 6 are not authorized. #516 stays open for them.
+**Slice 3, the NVIDIA NIM, Groq, OpenRouter and Anthropic routes, is implemented
+and verified offline; it is in draft pull request #526 awaiting owner review and is
+not merged.** The three OpenAI-compatible routes share one adapter with a per-provider
+profile (path, key variable, settings, overflow signals, reasoning continuation);
+OpenRouter sends a fixed `provider` object (`require_parameters`, no fallbacks) on
+every request. Anthropic has its own Messages adapter: exact request translation,
+`x-api-key` (never Basic), an effective `anthropic-version` in the fingerprint
+(default 2023-06-01), thinking blocks carried unchanged, and refusal of any sequence
+that cannot be translated faithfully. Errors keep the sanitized envelope; no provider
+text or code is returned. Verified against a mock provider only: nothing has run
+against a live provider, nothing is deployed, and Ask is unchanged. The owner's
+independent source review found four narrow defects, now corrected with tests (an
+Anthropic continuation could carry non-thinking blocks, cache usage could be
+undercounted, a malformed text continuation was dropped, and an error beside valid
+choices was accepted), and a final pass made the thinking-block validator require a
+supported type before it looks up a content field. Evidence: 1,412 gateway tests
+(596 new), every deliberate break caught (one equivalent), ruff clean, Pyright unchanged at 637, CI green on the last code
+commit; see the
+[slice 3 verification](/DOCS/test_results/2026-12-10-516-slice-3-verification.md)
+and [slice 3](/specs/022-tool-capable-gateway/slice-3-provider-routes.md). The
+slice 5 caution: one outbound request from the gateway is not one billed inference.
+Whether Ask's NIM calls use the documented `NVIDIA_API_KEY` is tracked in #527.
+Native Ollama (slice 4), prices (5), capture and cancellation (6) are not
+authorized. #516 stays open for them.
 
 ## Known issues
 

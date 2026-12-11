@@ -28,6 +28,7 @@ the gateway does not understand becomes a controlled error that repeats none of 
 from __future__ import annotations
 
 import base64
+import copy
 import hmac
 import json
 import os
@@ -37,15 +38,17 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import unquote, urlsplit, urlunsplit
 
 from src.gateway import body as bodies
-from src.gateway import connections
-from src.gateway.completion_request import CONTINUATION_KEYS, CompletionRequest
+from src.gateway import connections, profiles
+from src.gateway.completion_request import CompletionRequest, copy_objects
 from src.gateway.errors import GatewayError
 from src.gateway.pins import VerifiedPin
 from src.gateway.transport import Outbound, Reply
 
-PROVIDER = "openai"
-COMPLETIONS_PATH = "/chat/completions"
-KEY_VARIABLE = "OPENAI_API_KEY"
+# The OpenAI route's own facts come from its profile; the other OpenAI-compatible
+# routes pass theirs to `build` and `interpret`.
+PROVIDER = profiles.OPENAI.provider
+COMPLETIONS_PATH = profiles.OPENAI.path
+KEY_VARIABLE = profiles.OPENAI.key_variable
 USER_AGENT = "foundry-gateway"
 
 # Headers the transport owns. A registry entry cannot set them: sending two, or one
@@ -76,7 +79,7 @@ PROJECT_HEADER = "OpenAI-Project"
 
 # Settings the route applies as request fields. `reasoning: default` is applied by
 # sending nothing.
-APPLIED_SETTINGS = ("temperature", "top_p", "seed")
+APPLIED_SETTINGS = profiles.OPENAI.applied_settings
 
 _HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 _HEADER_VALUE = re.compile(r"[\t\x20-\x7e]*")
@@ -100,13 +103,13 @@ def _model_of(route: str) -> str:
     return route.split("/", 1)[1]
 
 
-def _check_route(verified: VerifiedPin) -> str:
+def _check_route(verified: VerifiedPin, profile: profiles.Profile) -> str:
     claims, connection = verified.claims, verified.connection
     provider = connections._provider_of(claims.route)  # noqa: SLF001
     if (
-        provider != PROVIDER
-        or claims.provider != PROVIDER
-        or connection.provider != PROVIDER
+        provider != profile.provider
+        or claims.provider != profile.provider
+        or connection.provider != profile.provider
         or "/" not in claims.route
         or not _model_of(claims.route)
     ):
@@ -163,8 +166,10 @@ def _userinfo(api_base: Optional[str]) -> Optional[Tuple[str, str]]:
     return unquote(user or ""), unquote(password or "")
 
 
-def _authorization(connection: connections.Connection) -> Optional[str]:
-    key = connection.resolved.api_key or os.environ.get(KEY_VARIABLE)
+def _authorization(
+    connection: connections.Connection, profile: profiles.Profile
+) -> Optional[str]:
+    key = connection.resolved.api_key or os.environ.get(profile.key_variable)
     if key:
         if not isinstance(key, str) or not _HEADER_VALUE.fullmatch(key):
             raise _not_usable("the connection's key cannot be sent as a header")
@@ -177,7 +182,7 @@ def _authorization(connection: connections.Connection) -> Optional[str]:
 
 
 def _headers(
-    verified: VerifiedPin, inputs: connections.RoutingInputs
+    verified: VerifiedPin, inputs: connections.RoutingInputs, profile: profiles.Profile
 ) -> Dict[str, str]:
     headers: Dict[str, str] = {
         "Content-Type": "application/json",
@@ -202,24 +207,33 @@ def _headers(
             raise _not_usable("a header of the connection cannot be sent faithfully")
         headers[header] = value
     if "authorization" not in taken:
-        authorization = _authorization(verified.connection)
+        authorization = _authorization(verified.connection, profile)
         if authorization is not None:
             headers["Authorization"] = authorization
+        elif _hosted(inputs, profile) and profile.key_required_at_default:
+            # No key at the provider's own address: it would answer 401 for a
+            # configuration the gateway can see is incomplete, so refuse first.
+            raise _not_usable("the route needs an API key and none is configured")
     return headers
 
 
-def _url(address: str) -> str:
+def _hosted(inputs: connections.RoutingInputs, profile: profiles.Profile) -> bool:
+    """True at the provider's own hosted address (a self-hosted one may have no key)."""
+    return inputs.address == connections.DEFAULT_ADDRESS.get(profile.provider)
+
+
+def _url(address: str, profile: profiles.Profile) -> str:
     parts = urlsplit(address)
-    path = parts.path.rstrip("/") + COMPLETIONS_PATH
+    path = parts.path.rstrip("/") + profile.path
     return urlunsplit((parts.scheme, parts.netloc, path, parts.query, ""))
 
 
-def _applied(settings: Dict[str, Any]) -> Dict[str, Any]:
+def _applied(settings: Dict[str, Any], profile: profiles.Profile) -> Dict[str, Any]:
     """Each pinned setting becomes a request field, or the call is refused."""
     fields: Dict[str, Any] = {}
     for name in sorted(settings):
         value = settings[name]
-        if name in APPLIED_SETTINGS:
+        if name in profile.applied_settings:
             fields[name] = value
         elif name == "reasoning" and value == "default":
             continue  # the provider's default is what sending nothing asks for
@@ -232,26 +246,29 @@ def _applied(settings: Dict[str, Any]) -> Dict[str, Any]:
     return fields
 
 
-def _wire_message(message: Dict[str, Any]) -> Dict[str, Any]:
+def _wire_message(message: Dict[str, Any], profile: profiles.Profile) -> Dict[str, Any]:
     wire = {k: v for k, v in message.items() if k != "continuation"}
     continuation = message.get("continuation") or {}
-    for key in CONTINUATION_KEYS:
-        if key in continuation:
-            wire[key] = continuation[key]
+    if profile.continuation_key in continuation:
+        wire[profile.continuation_key] = continuation[profile.continuation_key]
     return wire
 
 
-def build(verified: VerifiedPin, request: CompletionRequest) -> Outbound:
+def build(
+    verified: VerifiedPin,
+    request: CompletionRequest,
+    profile: profiles.Profile = profiles.OPENAI,
+) -> Outbound:
     """The provider request for a verified pin and a validated request."""
-    model = _check_route(verified)
+    model = _check_route(verified, profile)
     inputs = connections.routing_inputs(verified.connection)
     _check_unchanged(verified, inputs)
-    headers = _headers(verified, inputs)
-    fields = _applied(verified.claims.settings)
+    headers = _headers(verified, inputs, profile)
+    fields = _applied(verified.claims.settings, profile)
 
     body: Dict[str, Any] = {
         "model": model,
-        "messages": [_wire_message(m) for m in request.messages],
+        "messages": [_wire_message(m, profile) for m in request.messages],
         "max_tokens": request.max_tokens,
         "stream": False,
         **fields,
@@ -262,9 +279,11 @@ def build(verified: VerifiedPin, request: CompletionRequest) -> Outbound:
         body["tool_choice"] = request.tool_choice
     if request.response_format is not None:
         body["response_format"] = request.response_format
+    for name, fixed in profile.fixed_body.items():
+        body[name] = copy.deepcopy(fixed)  # the gateway's own, never the caller's
 
     return Outbound(
-        url=_url(inputs.address),
+        url=_url(inputs.address, profile),
         headers=headers,
         body=json.dumps(body, separators=(",", ":"), allow_nan=False).encode("ascii"),
         max_tokens=request.max_tokens,
@@ -290,8 +309,8 @@ _PLAIN_REASON = re.compile(r"[ -~]{1,64}")
 
 # A 400 is an overflow only on these signals (FR-050): the documented error code,
 # or the message every compatible server shares ("maximum context length").
-OVERFLOW_CODES = ("context_length_exceeded",)
-OVERFLOW_PHRASES = ("maximum context length", "context_length_exceeded")
+OVERFLOW_CODES = profiles.OPENAI.overflow_codes
+OVERFLOW_PHRASES = profiles.OPENAI.overflow_phrases
 
 
 @dataclass(frozen=True)
@@ -302,7 +321,7 @@ class Completion:
     finish_reason: Optional[str]
     provider_finish_reason: Optional[str]
     usage: Dict[str, Any]
-    continuation: Optional[Dict[str, str]]
+    continuation: Optional[Dict[str, Any]]
     status: int
 
 
@@ -409,30 +428,39 @@ def _texts(parsed: Any) -> Tuple[List[str], List[str]]:
     return codes, messages
 
 
-def _overflow(parsed: Any) -> bool:
+def _overflow(parsed: Any, profile: profiles.Profile) -> bool:
     codes, messages = _texts(parsed)
-    return any(code in OVERFLOW_CODES for code in codes) or any(
-        phrase in message.lower() for message in messages for phrase in OVERFLOW_PHRASES
+    return any(code in profile.overflow_codes for code in codes) or any(
+        phrase in message.lower()
+        for message in messages
+        for phrase in profile.overflow_phrases
     )
 
 
-def _status_error(status: int, parsed: Any) -> GatewayError:
+def _status_error_for(status: int, parsed: Any, overflow: bool, fail) -> GatewayError:
+    """The controlled error for a non-success status. ``overflow`` is the route's
+    own judgment of whether a 400 is a context overflow; ``fail`` builds the error
+    with the route's own reading of the usage a reply states."""
     if 300 <= status < 400:
-        return _fail(
+        return fail(
             "provider_error",
             "the provider answered with a redirect, which the gateway does not follow",
             status,
         )
-    if status == 400 and _overflow(parsed):
-        return _fail(
+    if status == 400 and overflow:
+        return fail(
             "context_exceeded",
             "the request does not fit the model's context window",
             status,
             parsed,
         )
-    return _fail(
+    return fail(
         "provider_error", "the provider answered with an error status", status, parsed
     )
+
+
+def _status_error(status: int, parsed: Any, profile: profiles.Profile) -> GatewayError:
+    return _status_error_for(status, parsed, _overflow(parsed, profile), _fail)
 
 
 def _tool_call(call: Any, index: int) -> Optional[Dict[str, Any]]:
@@ -482,9 +510,31 @@ def _finish(raw: Any) -> Tuple[Optional[str], Optional[str]]:
     return FINISH_REASONS.get(raw), raw
 
 
-def _success(status: int, parsed: Any) -> Completion:
-    if not isinstance(parsed, dict):
-        raise _malformed(status, parsed)
+def _continuation_of(
+    raw_message: Dict[str, Any], profile: profiles.Profile, status: int, parsed: Any
+) -> Optional[Dict[str, Any]]:
+    """The reasoning state the provider returned, on the route's own key. Text is
+    carried if there is any. A list of objects is carried only if the gateway would
+    accept it back unchanged; one it could not return faithfully is an error rather
+    than a silent loss, because the provider may need it on the next turn."""
+    value = raw_message.get(profile.continuation_key)
+    if profile.continuation_shape == profiles.TEXT:
+        if value is None or value == "":
+            return None  # absent, null and empty are no continuation
+        if not isinstance(value, str):
+            raise _malformed(status, parsed)  # present, but not what this route carries
+        return {profile.continuation_key: value}
+    if value is None or value == []:
+        return None
+    try:
+        return {profile.continuation_key: copy_objects(value)}
+    except ValueError:
+        raise _malformed(status, parsed) from None
+
+
+def _success(status: int, parsed: Any, profile: profiles.Profile) -> Completion:
+    if not isinstance(parsed, dict) or parsed.get("error") is not None:
+        raise _malformed(status, parsed)  # an error beside choices is not a success
     choices = parsed.get("choices")
     if not isinstance(choices, list) or len(choices) != 1:
         raise _malformed(status, parsed)
@@ -499,10 +549,7 @@ def _success(status: int, parsed: Any) -> Completion:
     message: Dict[str, Any] = {"role": "assistant", "content": content}
     if calls:
         message["tool_calls"] = calls
-    thought = raw_message.get("reasoning_content")
-    continuation = (
-        {"reasoning_content": thought} if isinstance(thought, str) and thought else None
-    )
+    continuation = _continuation_of(raw_message, profile, status, parsed)
     mapped, original = _finish(choice.get("finish_reason"))
     return Completion(
         message=message,
@@ -514,7 +561,7 @@ def _success(status: int, parsed: Any) -> Completion:
     )
 
 
-def interpret(reply: Reply) -> Completion:
+def interpret(reply: Reply, profile: profiles.Profile = profiles.OPENAI) -> Completion:
     """The completion in a provider's reply, or the controlled error it amounts to.
 
     Nothing the provider wrote is repeated: error replies carry fixed messages, the
@@ -528,11 +575,11 @@ def interpret(reply: Reply) -> Completion:
     else:
         unreadable = False
     if not 200 <= reply.status < 300:
-        raise _status_error(reply.status, parsed)
+        raise _status_error(reply.status, parsed, profile)
     if unreadable:
         raise _malformed(reply.status)
     try:
-        return _success(reply.status, parsed)
+        return _success(reply.status, parsed, profile)
     except GatewayError:
         raise
     except Exception:  # a reply shape this code did not foresee is still just a reply
