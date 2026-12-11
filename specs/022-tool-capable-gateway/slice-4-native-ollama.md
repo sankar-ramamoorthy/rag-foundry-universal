@@ -231,6 +231,33 @@ Slice 2 and 3 criteria still pass unchanged. For the `ollama` route:
 17. **Wording.** Provider text, codes and the model's words never appear in an
     error; Contract B envelope unchanged.
 
+## PA-05 integration requirements (owner, 2026-12-11)
+
+The owner accepted the slice 4 implementation and, for now, the conservative usage
+classification (D6). These are the live-validation requirements recorded for PA-05
+integration. **None is implemented or run in slice 4**; each needs the owner's
+authorization for live inference.
+
+1. **Usage semantics.** Establish, for the installed Ollama version, what
+   `prompt_eval_count` counts and whether `prompt_eval_cached_count` is present and
+   included in it: with no cache reuse, with a reused prefix and with a fully cached
+   prompt, on `/api/chat` with `stream: false`.
+2. **Authoritative usage.** Decide from that evidence whether authoritative provider
+   usage can safely be reported, and under what conditions, before any change to
+   `source: "unknown"`. Until then the conservative classification stands.
+3. **Budget effect.** Measure the effect of conservative unknown-usage charging on
+   investigation budgets (the runtime's cumulative accounting is the caller's), using
+   the stated counts the gateway keeps beside the charge.
+4. **Tool choice.** Verify native `tool_choice` compatibility. The gateway accepts
+   only `auto` (or none) and refuses `none`, `required` and a named function with
+   `unsupported_setting`; PeriAgent must not assume forced tool-choice support from
+   this route.
+5. **Native behavior.** Verify `tool_name` on tool results, `thinking` accepted back
+   as a continuation, several tool results in call order, context-window behavior
+   (`num_ctx` honored, the default size), truncation and context shifting, the
+   `done_reason` values and the error shapes (including what a context overflow
+   returns), and whether the installed version sends `ToolCall.ID`.
+
 ## Not decided here, carried forward
 
 - Live behavior of every item above: reply shapes (including whether `id` and

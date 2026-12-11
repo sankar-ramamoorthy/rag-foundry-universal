@@ -1241,7 +1241,10 @@ a mock provider only: 156 new tests (1,567 gateway tests), 25 of 25 deliberate b
 caught, ruff clean, Pyright unchanged at 637; see the
 [slice 4 verification](/DOCS/test_results/2026-12-11-516-slice-4-verification.md) and
 [slice 4](/specs/022-tool-capable-gateway/slice-4-native-ollama.md). Live behavior
-(native identifiers, `tool_name`, `thinking`, truncation, error shapes) is unverified.
+(native identifiers, `tool_name`, `thinking`, truncation, error shapes) is unverified:
+the PA-05 live-validation requirements (usage semantics, authoritative usage, the
+budget effect of unknown-usage charging, tool choice, native behavior) are recorded in
+[slice 4](/specs/022-tool-capable-gateway/slice-4-native-ollama.md).
 Prices (5), capture and cancellation (6) are not authorized. #516 stays open for them.
 
 ## Known issues

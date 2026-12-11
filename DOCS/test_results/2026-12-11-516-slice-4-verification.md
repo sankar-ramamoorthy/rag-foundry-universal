@@ -153,6 +153,8 @@ The source was restored byte for byte after each break.
   truncates or shifts context, its default context size and the controls for them are
   unverified, and none is sent.
 - **No overflow signal** is claimed from native Ollama.
+- **PA-05 requirements** for the live validation of all of the above are recorded in
+  [slice 4](/specs/022-tool-capable-gateway/slice-4-native-ollama.md) (owner, 2026-12-11).
 - **Ollama Cloud** is deferred; no environment-key handling is added.
 - **Carried from earlier slices:** DNS and certificate failure classification,
   multi-worker start-up, cancellation and capture, proxy and private CA support
