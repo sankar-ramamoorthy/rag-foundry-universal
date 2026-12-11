@@ -238,9 +238,9 @@ def is_thinking_block(block: Any) -> bool:
     if not isinstance(block, dict):
         return False
     kind = block.get("type")
-    return isinstance(kind, str) and isinstance(
-        block.get(THINKING_FIELDS.get(kind, "")), str
-    )
+    if not isinstance(kind, str) or kind not in THINKING_FIELDS:
+        return False  # membership first: no lookup may stand in for an unsupported type
+    return isinstance(block.get(THINKING_FIELDS[kind]), str)
 
 
 def _check_thinking_blocks(blocks: List[Dict[str, Any]], at: str) -> None:

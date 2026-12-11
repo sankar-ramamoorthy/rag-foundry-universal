@@ -3,7 +3,7 @@ title: "Gateway slice 3 (NVIDIA NIM, Groq, OpenRouter and Anthropic routes): ver
 date: 2026-12-10
 type: test-result
 status: current
-summary: "Offline, against a mock provider on loopback: 577 new tests including four corrections from the owner's source review (1,393 gateway tests pass, 20 skipped by design; two non-gateway baseline failures reproduced on the pre-slice-3 commit); ruff clean; whole-project Pyright unchanged at 637 errors; 20 deliberate breaks of the original code and 20 of the corrections all caught; all five CI checks pass on the last code commit. No live inference, no provider spending, no deployment."
+summary: "Offline, against a mock provider on loopback: 596 new tests including four corrections from the owner's source review and a final narrow pass on the thinking-block validator (1,412 gateway tests pass, 20 skipped by design; two non-gateway baseline failures reproduced on the pre-slice-3 commit); ruff clean; whole-project Pyright unchanged at 637 errors; every deliberate break caught; all five CI checks pass on the final head. No live inference, no provider spending, no deployment."
 tags: [llm-service, gateway, phase-6]
 related:
   - "[Spec 022](/specs/022-tool-capable-gateway/spec.md)"
@@ -15,8 +15,8 @@ related:
 # Gateway slice 3: verification
 
 **Outcome:** implemented and verified offline, with four corrections from the
-owner's independent source review (below), awaiting owner approval. Slice 3 only:
-#516 stays open for slices 4 to 6. Nothing is merged.
+owner's independent source review and one final narrow correction to the
+thinking-block validator (below). Slice 3 only: #516 stays open for slices 4 to 6.
 
 Part of #516, Phase 6 workstream A, under the owner's authorization of 2026-12-09
 for this slice and the six specification-review decisions of 2026-12-10. Every
@@ -36,20 +36,21 @@ recreation, and Ask's provider code is untouched.
 | S3-4 verification record, status, slice outcome | `7fda18f` |
 | Record correction: the two baseline failures reproduced on `49768fb` | `a2d1ffd` |
 | Review corrections 1 to 4 (code and tests) | `1fc13fa` |
-| Review corrections, documentation | the commit that adds this text |
+| Review corrections, documentation | `a9a084f` |
+| Final pass: the thinking-block validator needs a supported type before it looks up a content field (code, tests, documentation) | the commit that adds this text |
 
 ## Results
 
 | Check | Result |
 |---|---|
-| New tests (4 files, `llm_service/tests/gateway/`) | 489 at `7fda18f`: profiles 21, continuation shapes 36, OpenAI-compatible routes 279 (each test once per route), Anthropic 153. The review corrections add 88 collected tests: Anthropic +35 (153 to 188), OpenAI-compatible routes +21 (279 to 300), and `test_openai_reply.py` +32 (124 to 156, net of the replaced test); continuation shapes stay at 36 |
-| All gateway tests | 1,393 passed, 20 skipped after the review corrections (1,311 and 14 at `7fda18f`; 835 and 1 before slice 3; 13 of the skips are route-specific cases in the new parametrized tests, one is the POSIX file-mode test on Windows) |
-| Full `llm_service` suite (local, Windows) | After the review corrections: 1,625 passed, 21 skipped, 0 failed. At `7fda18f` the same suite gave 1,541 passed, 15 skipped, 2 failed. Those two, `tests/api/test_models_endpoint.py::test_models_endpoint_universal_without_remote_env` and `tests/core/test_llm_client_litellm.py::test_no_params_uses_local_ollama_default`, are **baseline failures, not caused by slice 3**: run alone they fail identically on the pre-slice-3 commit `49768fb` (the slice 2 merge, in a clean throwaway worktree with the same interpreter, with and without copies of the local `.env` and `llm_service/models.local.yaml`), at `7fda18f` and at `1fc13fa`. The assertions are that no `remote` alias is listed and that the default model is `ollama/phi4-mini:latest` (got `ollama/Qwen3:4b`). In the one full run after the corrections both passed, so the outcome depends on which tests run before them or on the machine's state; the cause was not investigated (owner instruction) and nothing in the owner's model configuration was changed. Both pass in CI |
+| New tests (4 files, `llm_service/tests/gateway/`) | 489 at `7fda18f`: profiles 21, continuation shapes 36, OpenAI-compatible routes 279 (each test once per route), Anthropic 153. The review corrections add 88 collected tests: Anthropic +35 (153 to 188), OpenAI-compatible routes +21 (279 to 300), and `test_openai_reply.py` +32 (124 to 156, net of the replaced test); continuation shapes stay at 36. The final pass adds 19 more (Anthropic 188 to 207), 596 in all |
+| All gateway tests | **1,412 passed, 20 skipped after the final pass** (1,393 and 20 after the four review corrections; 1,311 and 14 at `7fda18f`; 835 and 1 before slice 3; 13 of the skips are route-specific cases in the new parametrized tests, one is the POSIX file-mode test on Windows) |
+| Full `llm_service` suite (local, Windows) | **After the final pass: 1,642 passed, 21 skipped, 2 failed** (the two baseline failures below; the final-pass run before the last three tests gave 1,639 and 2 as well). After the four review corrections: 1,625 passed, 21 skipped, 0 failed. At `7fda18f` the same suite gave 1,541 passed, 15 skipped, 2 failed. Those two, `tests/api/test_models_endpoint.py::test_models_endpoint_universal_without_remote_env` and `tests/core/test_llm_client_litellm.py::test_no_params_uses_local_ollama_default`, are **baseline failures, not caused by slice 3**: run alone they fail identically on the pre-slice-3 commit `49768fb` (the slice 2 merge, in a clean throwaway worktree with the same interpreter, with and without copies of the local `.env` and `llm_service/models.local.yaml`), at `7fda18f` and at `1fc13fa`. The assertions are that no `remote` alias is listed and that the default model is `ollama/phi4-mini:latest` (got `ollama/Qwen3:4b`). In the one full run after the four corrections both passed, and in both full runs of the final pass they failed, so the outcome depends on which tests run before them or on the machine's state; the cause was not investigated (owner instruction) and nothing in the owner's model configuration was changed. Both pass in CI |
 | Ruff, `llm_service` | clean, and the changed files are formatted. Scoped Pyright on `src/gateway` and `tests/gateway`: 0 errors |
 | Pyright, whole project | 637 errors, the same as the recorded baseline, before and after the review corrections. Run with the project interpreter (`--pythonpath .venv/Scripts/python.exe`) and `LITELLM_MODE=PRODUCTION`. A clean checkout of the slice 2 merge (`49768fb`) run the same way gives 612: the 25 extra are in untracked local files (raw captures and scripts) that a clean checkout does not have; no gateway file's count differs |
-| Deliberate breaks of the review corrections | 20 tried, 20 caught (listed in the section on the review corrections) |
+| Deliberate breaks of the review corrections | 20 tried, 20 caught (listed in the section on the review corrections); the final pass adds 5 more, 3 caught at once, 1 equivalent, 1 caught after a test was added (see the final pass) |
 | Deliberate breaks of the original code | 20 tried, 20 caught (one was first missed because the break did not apply to a CRLF file, a fault of the check not of the code; it was repaired and caught) |
-| CI (Linux), all five required checks | passed on `d718978` and `7fda18f`, and on `1fc13fa`, the review-corrections code commit (bounded-memory, frontend-contract, integration-tests, lint, unit-tests). The result for the head with the documentation commit is on pull request #526 |
+| CI (Linux), all five required checks | passed on `d718978`, `7fda18f`, `1fc13fa` and on `a9a084f`, the head after the four corrections (bounded-memory, frontend-contract, integration-tests, lint, unit-tests). The final pass's head is on pull request #526 |
 
 The local `pyright` hook was skipped for the commits only, under the owner's scoped
 exception for #516 (`SKIP=pyright`). Pyright was run first: the new and modified
@@ -132,6 +133,62 @@ and Anthropic); a null error refused (both). The source was restored byte for by
 - Whether a live provider ever sends a `cache_creation` breakdown without its total, or an `error` beside a
   successful reply, is unknown; none of this has run against a live provider.
 - The two baseline test failures remain, as above.
+
+## Final pass: the thinking-block validator (owner, 2026-12-11)
+
+**Finding.** `completion_request.is_thinking_block` looked up the content field with
+`block.get(THINKING_FIELDS.get(kind, ""))`. For a type that is not a thinking type
+the lookup fell back to the property name `""`, so an unsupported block carrying an
+empty-named string property passed, for example
+`{"type": "tool_use", "": "unexpected", "id": "call_1", "name": "example", "input": {}}`.
+The same function decides what a reply may carry out as continuation, so on the
+reply side such a `tool_use` block was taken for thinking and its call was lost.
+
+**Correction.** The type must be a member of `THINKING_FIELDS` before any content
+field is looked up (`completion_request.is_thinking_block`). Valid thinking and
+redacted blocks, their opaque fields (including a property named `""` on a valid
+block) and their order are unchanged. No other file's production code changed.
+
+**Failing tests first.** 12 of the 19 new tests failed on the unfixed source:
+4 on the inbound continuation path
+(`test_an_inbound_continuation_may_hold_only_thinking_blocks`, a `tool_use`, a
+`text`, an unknown type and the empty type, each with an empty-named property),
+4 on the shared validator
+(`test_the_shared_validator_needs_a_supported_type_not_an_empty_name`) and 4 on the
+reply path (`test_a_reply_tool_use_with_an_empty_property_name_is_a_tool_call`,
+which loses the call, and
+`test_a_reply_block_of_an_unsupported_type_is_never_carried_as_thinking`, three
+types). After the fix all pass. The other 7 are guards that already passed and
+must keep passing: 4 valid blocks still accepted by the validator
+(`test_the_shared_validator_still_accepts_valid_thinking_blocks`, including opaque
+and empty-named properties on valid blocks), and 3 differently-cased types
+(`Thinking`, `REDACTED_THINKING`, and the inbound `type-in-another-case`), added
+after the break below showed no test covered them. One assertion in my first
+version of the reply test was wrong (it expected the `continuation` key to be
+absent; the reply carries `continuation: null`); the assertion was corrected, not
+the code, and the corrected test was shown to fail on the unfixed source.
+
+**Source and function.** `llm_service/src/gateway/completion_request.py`,
+`is_thinking_block` (three lines changed). Used by `_check_thinking_blocks`
+(inbound) and `anthropic_route._blocks` (reply).
+
+**Deliberate breaks (5 tried, source restored byte for byte after each).**
+
+| Break | Result |
+|---|---|
+| Membership check removed | 51 failed |
+| Content-field lookup written as the old `.get(kind, "")` after the membership check | Not caught: an equivalent change, since the membership check precedes it |
+| The content text no longer required | 7 failed |
+| `redacted_thinking` dropped from the set | 8 failed |
+| Type matched case-insensitively | First not caught (no test used another case); after the case tests were added, 3 failed |
+
+The unfixed original expression itself is caught by the 12 tests above.
+
+**Checks after the final pass.** Focused tests 33 passed; Anthropic file 207
+passed; gateway 1,412 passed, 20 skipped; full suite 1,642 passed, 21 skipped, 2
+failed (the baseline failures); ruff clean and the gateway files formatted; scoped
+Pyright on `src/gateway` and `tests/gateway` 0 errors; whole-project Pyright 637,
+the recorded baseline.
 
 ## Did the tests notice breakage
 

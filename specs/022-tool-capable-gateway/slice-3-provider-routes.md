@@ -224,7 +224,7 @@ leaves the gateway.
 Carried without being interpreted, size-bounded, returned unchanged in
 `foundry.continuation`, accepted back only on assistant messages for the route's
 own key. A wrong shape is `invalid_request`. Anthropic's list may hold only blocks
-of those two types, each with its text field (`thinking`, or `data`) as text, the
+of those two types (matched exactly), each with its text field (`thinking`, or `data`) as text, the
 same minimum a reply must meet; every other field is opaque. A `tool_use`,
 `tool_result`, `text` or any other block there is refused before anything is sent,
 so the continuation is not a way around message validation. On a text route a

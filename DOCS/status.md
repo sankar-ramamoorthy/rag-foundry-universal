@@ -1220,8 +1220,9 @@ against a live provider, nothing is deployed, and Ask is unchanged. The owner's
 independent source review found four narrow defects, now corrected with tests (an
 Anthropic continuation could carry non-thinking blocks, cache usage could be
 undercounted, a malformed text continuation was dropped, and an error beside valid
-choices was accepted). Evidence: 1,393 gateway tests (577 new), 40 of 40 deliberate
-breaks caught, ruff clean, Pyright unchanged at 637, CI green on the last code
+choices was accepted), and a final pass made the thinking-block validator require a
+supported type before it looks up a content field. Evidence: 1,412 gateway tests
+(596 new), every deliberate break caught (one equivalent), ruff clean, Pyright unchanged at 637, CI green on the last code
 commit; see the
 [slice 3 verification](/DOCS/test_results/2026-12-10-516-slice-3-verification.md)
 and [slice 3](/specs/022-tool-capable-gateway/slice-3-provider-routes.md). The

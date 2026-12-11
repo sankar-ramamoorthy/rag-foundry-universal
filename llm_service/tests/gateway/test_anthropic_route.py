@@ -1416,6 +1416,18 @@ INJECTED = {
         "type": "redacted_thinking",
         "thinking": "x",
     },
+    # Final pass: an unsupported type must not pass on a property named "".
+    "tool-use-with-an-empty-property-name": {
+        "type": "tool_use",
+        "": "unexpected",
+        "id": "call_1",
+        "name": "example",
+        "input": {},
+    },
+    "text-with-an-empty-property-name": {"type": "text", "": "x", "text": "t"},
+    "unknown-type-with-an-empty-property-name": {"type": "mystery", "": "x"},
+    "type-the-empty-string-with-an-empty-property-name": {"type": "", "": "x"},
+    "type-in-another-case": {"type": "Thinking", "thinking": "x"},
 }
 
 
@@ -1429,6 +1441,67 @@ def test_an_inbound_continuation_may_hold_only_thinking_blocks(a, block):
 
     assert body["error"]["field"].startswith("messages[1].foundry.continuation")
     assert "thinking_blocks" in body["error"]["field"]
+
+
+UNSUPPORTED_WITH_EMPTY_NAME = [
+    {"type": "tool_use", "": "unexpected", "id": "call_1", "name": "n", "input": {}},
+    {"type": "text", "": "x", "text": "t"},
+    {"type": "mystery", "": "x"},
+    {"type": "", "": "x"},
+    {"type": "Thinking", "thinking": "x"},  # a type is matched exactly
+    {"type": "REDACTED_THINKING", "data": "d"},
+]
+
+
+@pytest.mark.parametrize("block", UNSUPPORTED_WITH_EMPTY_NAME)
+def test_the_shared_validator_needs_a_supported_type_not_an_empty_name(block):
+    """Final pass: the type must be a member of the supported set before its
+    content field is looked up, so a property named "" cannot stand in for one."""
+    assert completion_request.is_thinking_block(block) is False
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        {"type": "thinking", "thinking": "t"},
+        {"type": "thinking", "thinking": "", "signature": "s", "": "kept"},
+        {"type": "redacted_thinking", "data": "d"},
+        {"type": "redacted_thinking", "data": "d", "": "kept", "x": {"y": [1]}},
+    ],
+)
+def test_the_shared_validator_still_accepts_valid_thinking_blocks(block):
+    assert completion_request.is_thinking_block(block) is True
+
+
+def test_a_reply_tool_use_with_an_empty_property_name_is_a_tool_call(a):
+    """The reply side uses the same validator: such a block must not be taken for
+    thinking (which would carry it as continuation and lose the call)."""
+    block = {**tool_use(), "": "unexpected"}
+    a.provider.reply_with({"json": message([block], stop="tool_use")})
+
+    body = a.go(body={"tools": [WEATHER]}).json()
+
+    message_out = body["choices"][0]["message"]
+    assert [c["id"] for c in message_out["tool_calls"]] == ["toolu_1"]
+    assert body["foundry"]["continuation"] is None
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        {"type": "mystery", "": "x"},
+        {"type": "server_tool_use", "": "x", "id": "s", "name": "n"},
+        {"type": "image", "": "x"},
+    ],
+)
+def test_a_reply_block_of_an_unsupported_type_is_never_carried_as_thinking(a, block):
+    a.provider.reply_with({"json": message([block, text("hi")])})
+
+    response = a.go()
+
+    body = fails(response, 502, "provider_error")
+    assert body["foundry"]["provider_attempt"] == "response_received"
+    assert len(a.provider.requests) == 1
 
 
 def test_a_bad_block_is_named_by_its_position(a):
