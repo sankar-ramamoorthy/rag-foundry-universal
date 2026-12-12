@@ -13,14 +13,22 @@ repeated or comma-joined value) captures nothing and is not an error. The decisi
 reads the environment and the request headers only: no filesystem access.
 
 **Isolation (requirement C2).** The request path only builds a small immutable
-``Observation`` and hands it to a private two-thread pool; serialization, scrubbing,
+``Observation`` and hands it to two private writer threads; serialization, scrubbing,
 directory creation, pruning, quota checks and the write all happen on those threads.
-There are no tasks, no queue and no waiting: ``submit`` returns at once. At most
-``MAX_OUTSTANDING`` observations, and ``MAX_PENDING_BYTES`` of request and reply
-bytes, are outstanding at a time; beyond that the observation is dropped and counted.
-A stalled disk therefore holds at most ``WORKERS`` threads and a bounded amount of
-memory, and costs the caller nothing. A dropped, failed or never-written record looks
-like capture being off.
+There are no tasks and no waiting: ``submit`` returns at once. At most
+``MAX_OUTSTANDING`` observations are outstanding, waiting ones included, holding at
+most ``MAX_PENDING_BYTES`` of request and reply bytes; beyond that the observation is
+dropped and counted. A stalled disk therefore holds at most ``WORKERS`` threads and a
+bounded number of observations, and costs the caller nothing. The byte bound is on
+those bodies only: it is not a bound on process memory, and the copies made while
+serializing and scrubbing are not counted in it. A dropped, failed or never-written
+record looks like capture being off.
+
+**Shutdown.** The writer threads are daemons, so a write that never returns cannot
+keep the process from exiting. At exit, records still outstanding get
+``EXIT_GRACE_SECONDS`` to finish; what is left is discarded, and a write cut off part
+way can leave an incomplete, unparseable file. (``ThreadPoolExecutor`` is not used
+because the interpreter joins its workers at exit, whatever ``shutdown`` was asked.)
 
 **Contents (requirement C3).** A record is built field by field from the observation:
 the model, the provider, the connection and pin *identifier*, the request and reply
@@ -35,17 +43,18 @@ and continuation data are in the bodies by design; they are not claimed secret-f
 
 from __future__ import annotations
 
+import atexit
 import hashlib
 import logging
 import os
+import queue
 import threading
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, NamedTuple, Optional
+from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 from src.core import provider_capture
 
@@ -55,6 +64,7 @@ HEADER = "x-llm-capture"
 WORKERS = 2
 MAX_OUTSTANDING = 4
 MAX_PENDING_BYTES = 64_000_000
+EXIT_GRACE_SECONDS = 1.0
 
 _NOT_OBSERVABLE = (
     "Only what the gateway itself exchanged with the provider is recorded: no request "
@@ -112,9 +122,9 @@ _lock = threading.Lock()
 _outstanding = 0
 _pending_bytes = 0
 _dropped = 0
-_executor = ThreadPoolExecutor(
-    max_workers=WORKERS, thread_name_prefix="gateway-capture"
-)
+# Holds only admitted observations, so ``MAX_OUTSTANDING`` bounds it.
+_work: "queue.SimpleQueue[Tuple[Path, Observation]]" = queue.SimpleQueue()
+_writers: List[threading.Thread] = []
 
 
 def stats() -> Stats:
@@ -123,7 +133,7 @@ def stats() -> Stats:
 
 
 def drain(timeout: float) -> bool:
-    """Wait for outstanding writes (tests, orderly shutdown). A call never uses it."""
+    """Wait for outstanding writes (tests, process exit). A call never uses it."""
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         if stats().outstanding == 0:
@@ -209,6 +219,33 @@ def _run(directory: Path, obs: Observation) -> None:
             _pending_bytes -= obs.size
 
 
+def _serve() -> None:
+    while True:
+        directory, obs = _work.get()
+        _run(directory, obs)
+        del directory, obs  # an idle writer keeps no bodies alive
+
+
+def _start_writers() -> None:
+    """Start the writer threads on first use. Raises only if none could start."""
+    with _lock:
+        while len(_writers) < WORKERS:
+            writer = threading.Thread(
+                target=_serve, name=f"gateway-capture-{len(_writers)}", daemon=True
+            )
+            try:
+                writer.start()
+            except RuntimeError:
+                if _writers:
+                    return
+                raise
+            _writers.append(writer)
+
+
+# Healthy storage finishes its records; a stalled one delays exit by the grace only.
+atexit.register(drain, EXIT_GRACE_SECONDS)
+
+
 def submit(directory: Path, obs: Observation) -> bool:
     """Hand the observation to the writer threads. Never blocks, never raises.
 
@@ -222,8 +259,9 @@ def submit(directory: Path, obs: Observation) -> bool:
         _outstanding += 1
         _pending_bytes += size
     try:
-        _executor.submit(_run, directory, obs)
-    except Exception:  # noqa: BLE001 - for example a pool shut down
+        _start_writers()
+        _work.put((directory, obs))
+    except Exception:  # noqa: BLE001 - for example no thread can be started
         with _lock:
             _outstanding -= 1
             _pending_bytes -= size
