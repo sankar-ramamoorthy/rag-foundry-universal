@@ -27,29 +27,6 @@ def finalizations(caplog):
     return [r for r in caplog.records if r.getMessage().startswith("gateway call ")]
 
 
-@pytest.fixture()
-def run(served, caplog):
-    """Run an async scenario on a fresh loop and check the invariants after it."""
-    caplog.set_level(logging.INFO, logger=LOG)
-
-    def go(scenario):
-        async def main():
-            before = set(asyncio.all_tasks())
-            result = await scenario(served)
-            await asyncio.sleep(0.05)  # let finished tasks be collected
-            leaked = [
-                t
-                for t in asyncio.all_tasks() - before
-                if t is not asyncio.current_task() and not t.done()
-            ]
-            assert leaked == [], f"tasks survived the call: {leaked}"
-            return result
-
-        return asyncio.run(main())
-
-    return go
-
-
 def received(served, count=1):
     return lambda: len(served.provider.requests) >= count
 

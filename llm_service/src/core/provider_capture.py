@@ -648,6 +648,8 @@ def _bounded_payload(record: Dict[str, Any], limit: int) -> str:
         for k in ("context_bytes", "context_sha256", "query_sha256")
     }
     minimal["result_status"] = (slim.get("result") or {}).get("status")
+    if slim.get("gateway") is not None:
+        minimal["gateway"] = slim["gateway"]
     minimal["omitted"] = {
         "reason": f"record exceeded {limit} bytes even without bodies",
         "full_record_sha256": sha256(_serialize(record)),
@@ -683,8 +685,13 @@ def _private_dir(path: Path) -> None:
         os.chmod(path, 0o700)
 
 
-def _write_record(record: Dict[str, Any]) -> Optional[Path]:
-    directory = capture_dir()
+def _write_record(
+    record: Dict[str, Any], directory: Optional[Path] = None
+) -> Optional[Path]:
+    """Write one record. ``directory`` is given by the gateway, which decides per
+    call; the model service leaves it to ``capture_dir()``."""
+    if directory is None:
+        directory = capture_dir()
     if directory is None:
         return None
     _private_dir(directory)
@@ -709,6 +716,21 @@ def _write_record(record: Dict[str, Any]) -> Optional[Path]:
     return path
 
 
+def _omit_gateway_bodies(slim: Dict[str, Any], omitted: Dict[str, Any]) -> None:
+    """The gateway's records (``source: gateway``) keep the exchange as text."""
+    for key in ("provider_request", "provider_response"):
+        part = slim.get(key) or {}
+        if part.get("body_text") is not None:
+            omitted[f"{key}.body_sha256"] = part.get("body_sha256")
+            part["body_text"] = None
+    result = slim.get("result") or {}
+    if result.get("tool_calls"):
+        omitted["result.tool_calls_sha256"] = sha256(
+            json.dumps(result["tool_calls"], ensure_ascii=False)
+        )
+        result["tool_calls"] = None
+
+
 def _omit_bodies(record: Dict[str, Any], limit: int) -> Dict[str, Any]:
     """Over the size limit: drop bulky text explicitly (never silently),
     keeping hashes and sizes so the omission is visible and checkable."""
@@ -721,6 +743,7 @@ def _omit_bodies(record: Dict[str, Any], limit: int) -> Dict[str, Any]:
         )
         inputs["messages"] = None
     request = slim.get("provider_request") or {}
+    _omit_gateway_bodies(slim, omitted)
     if request.get("body") is not None:
         omitted["provider_request.body_sha256"] = sha256(
             json.dumps(request["body"], ensure_ascii=False)
