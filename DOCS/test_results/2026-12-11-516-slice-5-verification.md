@@ -54,6 +54,12 @@ matching the recorded workspace baseline. A separate comparison against an
 archive of ad371e6 found identical diagnostics in tracked sources. The
 workspace includes 25 additional diagnostics in local scripts and raw evidence.
 
+PR #531 merged at d3d8600 after all five checks passed on 0fe2559.
+The standalone gateway suite passed 1,818 tests with 20 skipped. The complete
+Linux llm_service CI suite passed 2,052 with 19 skipped. An additional Windows
+run encountered a loopback timeout in the log-privacy fixture, also reproduced
+on ad371e6. [Final PR checks](https://github.com/sankar-ramamoorthy/rag-foundry-universal/actions/runs/48901877555).
+
 The table below records the original verification before independent review.
 
 | Check | Result |

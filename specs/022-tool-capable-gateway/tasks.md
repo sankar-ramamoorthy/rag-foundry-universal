@@ -202,3 +202,9 @@ Not in this slice: any money arithmetic or enforcement in the gateway, PeriAgent
 PA-05 reservation and reconciliation, currency conversion, capture, cancellation,
 streaming, live inference, provider spending, and investigating the two known local
 baseline failures or the recorded offline-guard CI flake.
+
+## Slice 6 review
+
+The [Slice 6 specification and task table](slice-6-cancellation-capture-privacy.md)
+define S6-1 through S6-4, their offline acceptance criteria and the PA-05b
+integration boundary. Implementation awaits owner approval under #516.
