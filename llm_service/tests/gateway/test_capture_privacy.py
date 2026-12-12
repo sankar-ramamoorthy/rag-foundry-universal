@@ -220,6 +220,10 @@ async def test_generate_is_identical_before_and_after_a_captured_gateway_call(
 
     monkeypatch.setattr(llm_client.litellm, "acompletion", fake_acompletion)
     monkeypatch.delenv(CAPTURE_DIR, raising=False)
+    context_before = (
+        provider_capture.capture_requested(),
+        provider_capture.request_capture_ids(),
+    )
     before = await llm_client.generate_completion(context="c", query="q", model="local")
 
     monkeypatch.setenv(CAPTURE_DIR, str(tmp_path / "capture"))
@@ -231,9 +235,11 @@ async def test_generate_is_identical_before_and_after_a_captured_gateway_call(
     assert len(calls) == 2 and calls[0] == calls[1]
     assert before["response"] == after["response"]
     # the gateway left no per-request state behind for Ask
-    assert provider_capture.capture_requested() is False
+    assert (
+        provider_capture.capture_requested(),
+        provider_capture.request_capture_ids(),
+    ) == context_before  # whatever it was (other tests share the thread), unchanged
     assert provider_capture.is_enabled() is False
-    assert provider_capture.request_capture_ids() == []
     assert capture.drain(5)
 
 
