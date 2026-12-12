@@ -34,6 +34,10 @@ call once. There is no cancel endpoint.
 - **A disconnect is not proof of zero cost.** The provider may finish and bill after the
   gateway hangs up. The gateway has no provider job id and no kill request.
 - A call that finishes at the same moment is finalized once, one way or the other.
+- A dispatched call cancelled by something else (a service shutdown, say), alone or
+  together with a disconnect, is logged once with `outcome=cancelled` and the same attempt
+  classification, and then stays cancelled. Nothing is logged if the process is killed
+  (`SIGKILL`) or fails.
 - A departed caller gets no reply; the gateway's log line is the only record.
 - The final dispatch authorization (expiry, revocation, approval) is unchanged and still
   runs immediately before the send. The disconnect watcher is a separate task that cannot
@@ -99,16 +103,30 @@ on a clock; zero days turns pruning off.
 ### Diagnostics never hold up a call
 
 Serialization, scrubbing, directory creation, quota checks, pruning and the write run on
-two private threads. The call hands over a small record of what it saw and does not wait,
+one private thread. The call hands over a small record of what it saw and does not wait,
 so a slow or stuck disk cannot delay a reply, a deadline or a cancellation.
 
-- At most 4 records and 64,000,000 bytes of request and reply data are outstanding. A
-  record offered beyond that is dropped and counted; it is not queued and not retried.
-- A stuck write holds at most its thread. With both threads stuck, further records drop
-  until a write returns. Nothing accumulates: there are no background tasks, no queue and
-  no persistent state.
-- A full store (`LLM_PROVIDER_CAPTURE_MAX_TOTAL_BYTES`) skips the record and the call goes
-  on. A record over `LLM_PROVIDER_CAPTURE_MAX_BYTES` drops its bodies first and says so in
+- At most 4 records, waiting ones included, are outstanding, holding at most 64,000,000
+  bytes of request and reply data. A record offered beyond that is dropped and counted; it
+  is not retried. The byte figure bounds those bodies only. It is **not** a bound on process
+  memory: serializing and scrubbing a record makes further copies that are not counted.
+- A stuck write holds the one writer. Up to three more records wait in memory and the rest
+  drop until the write returns, so **gateway capture stops while storage is stuck**. There
+  are no background tasks and no persistent queue.
+- **Shutdown.** A stuck write does not keep the service from exiting. At a normal exit,
+  outstanding records get one second; the rest are discarded, and a write cut off part way
+  can leave an incomplete, unparseable JSON file that still counts toward the total size.
+  An exit by signal or a kill can discard records without that second. A filesystem call
+  stuck in uninterruptible kernel I/O can still delay the operating system's reaping of the
+  process; no service setting changes that.
+- **The total size is a threshold, not a hard bound.** `LLM_PROVIDER_CAPTURE_MAX_TOTAL_BYTES`
+  is checked before each write. The gateway's single writer cannot race itself, but
+  `/generate` captures (which can write concurrently) and any other process sharing the
+  directory check independently, so the store can exceed the limit by about one record
+  (at most `LLM_PROVIDER_CAPTURE_MAX_BYTES`) for each other write in flight. An exact
+  installation-wide quota would need coordination across all writers, which this slice does
+  not add.
+- A full store skips the record and the call goes on. A record over `LLM_PROVIDER_CAPTURE_MAX_BYTES` drops its bodies first and says so in
   an `omitted` member, keeping hashes and sizes.
 
 ## What this does not do

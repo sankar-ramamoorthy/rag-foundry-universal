@@ -3,7 +3,7 @@ title: "Gateway slice 6 (cancellation, capture, privacy): verification"
 date: 2026-12-11
 type: test-result
 status: current
-summary: "Offline: 114 new tests (1,952 gateway tests collected; full llm_service 2,161 passed, 22 skipped by design, only the two known baseline failures); ruff clean; scoped Pyright 0, whole-project llm_service Pyright unchanged; 8 deliberate breaks all caught (two only after tests were strengthened); the same disconnect tests fail on main. Production diff: 5 files, +475/-11. Caller disconnect cancels the exchange; capture is bounded, diagnostic and never a dependency. No live inference, no provider spending, no deployment; the implementation is unmerged until the owner accepts it."
+summary: "After the owner's source review, three corrections (stalled-writer exit, external-cancellation finalization, quota race): see the corrections section, whose figures supersede these. At the reviewed head 4d3232d, offline: 114 new tests (1,952 gateway tests collected; full llm_service 2,161 passed, 22 skipped by design, only the two known baseline failures); ruff clean; scoped Pyright 0, whole-project llm_service Pyright unchanged; 8 deliberate breaks all caught (two only after tests were strengthened); the same disconnect tests fail on main. Production diff: 5 files, +475/-11. Caller disconnect cancels the exchange; capture is bounded, diagnostic and never a dependency. No live inference, no provider spending, no deployment; the implementation is unmerged until the owner accepts it."
 tags: [llm-service, gateway, cancellation, capture, privacy, phase-6]
 related:
   - "[Slice 6 specification](/specs/022-tool-capable-gateway/slice-6-cancellation-capture-privacy.md)"
@@ -19,6 +19,10 @@ This implementation is draft PR #533 and **is not merged without the owner's
 acceptance**. Offline only: the loopback mock provider, a per-test network guard that
 fails any other connection, and one real `uvicorn` socket on the loopback interface.
 No deployment, container recreation, live inference or provider spending.
+
+The sections from here to the corrections describe the reviewed head `4d3232d`. Where they
+differ from [Corrections after the owner's source review](#corrections-after-the-owners-source-review),
+the corrections are current.
 
 ## Commits
 
@@ -96,7 +100,7 @@ Five files, +475 / -11: `gateway/disconnect.py` (new, 86), `gateway/capture.py` 
 
 ## Unresolved limitations
 
-- A stuck capture write cannot be cancelled: a pool thread stays held until the filesystem returns, and Python joins it at interpreter exit, which could delay process shutdown. Only two threads can be held; further records drop.
+- A stuck capture write cannot be cancelled. (At `4d3232d` it could also block interpreter exit; corrected, see F1 below.)
 - A dropped, failed or unwritten record is indistinguishable from capture being off (by design; no receipt or readback).
 - Capture records hold message content, tool arguments and results, reasoning and continuation as exchanged. Scrubbing is the #511 mechanism and does not claim arbitrary content is secret-free. POSIX modes are asserted by a test that is skipped on native Windows.
 - Native Ollama usage stays `unknown`; the Slice 4 live-validation items are still outstanding. No live provider, no billing behavior and no provider-side stop were exercised or claimed.
@@ -110,3 +114,53 @@ and expect the gateway call to run until the provider answers or the call's dead
 After it merges the gateway releases its connection promptly, but accounting is the same.
 Ordinary requests omit `X-LLM-Capture`; capture never decides accounting; the default
 packaged deployment must not enable operator-wide capture (PA-06/PA-07, requirement C4).
+
+## Corrections after the owner's source review
+
+The owner reviewed the source at `4d3232d`, accepted the architecture, cancellation
+ownership, dispatch authorization, bounded admission, structural credential exclusion and
+wire contract, and raised three findings. Each was reproduced by a failing test before the
+production change. Same limits as above: offline, no deployment, live inference or spending.
+
+| Finding | Reproduced at `4d3232d` as | Correction | Commit |
+| --- | --- | --- | --- |
+| F1: a stalled write holds the process open | a child process with a permanently stalled writer had not exited after 15 s | daemon writer in place of `ThreadPoolExecutor`; one second of grace at exit for healthy writes | face906 |
+| F2: external cancellation is not finalized | no log or record for a dispatched call cancelled by something else, alone or with a disconnect; also none for a successful call cancelled while the handler was finishing | finalize once, then re-raise; success is finalized before the watcher is awaited | 1c81e0f |
+| F3: concurrent writes pass one quota check | two records written into room for one | one writer thread | 57c4cae |
+
+**Total storage limit (F3).** It is a best-effort threshold, not a hard bound, for the
+store as a whole. Gateway writes in one process can no longer race each other. `/generate`
+captures, which write from concurrent threads, and other processes check independently and
+can overshoot by about one record per other write in flight. An exact installation-wide
+quota would need coordination across every writer, including Ask, and is not introduced. No
+lock is shared with Ask; a test stalls the gateway's check and shows an Ask write completes.
+
+**Byte bound.** The 64,000,000 bytes bound the request and reply bodies of pending
+records only, not process memory and not serialization copies.
+
+**Trade-offs introduced.**
+
+- One writer: while a write is stuck, gateway capture stops (before, a second thread could
+  still write). Three more records wait; the rest drop.
+- A process exit can discard outstanding records and can leave an incomplete, unparseable
+  JSON file, which still counts toward the total. An exit by signal or kill may skip the
+  one-second grace.
+- A filesystem call in uninterruptible kernel I/O can still delay reaping of the process.
+  The test uses a synthetic stalled writer, not a stalled filesystem.
+- Nothing is finalized after `SIGKILL` or process failure, and a second external
+  cancellation can interrupt the transport's cleanup sooner; neither is claimed otherwise.
+- `/generate`'s own background capture still writes through the event loop's default
+  executor, which is joined at loop shutdown. That is unchanged Ask behavior.
+
+**Results at the corrected head.**
+
+| Check | Result |
+| --- | --- |
+| New tests | 17 (2 shutdown in real subprocesses, 13 cancellation finalization, 2 quota); 131 for the slice |
+| Gateway suite | 1,969 collected |
+| Full `llm_service` (native Windows, root venv) | 2,178 passed, 22 skipped, 2 failed: the same two baseline failures |
+| Ruff | clean over the repository |
+| Pyright | scoped, every Python file changed against `main`: 0. Whole project against a clean `main` export, same interpreter: `llm_service` 35 and 35 with no differing error; checkout total 637, the recorded baseline |
+| Deliberate breaks, isolated copies | 7 of 7 caught: non-daemon writer, no exit grace, two writers, a lock shared with Ask's writes, no finalization on external cancellation, external cancellation swallowed, watcher awaited before the success log |
+| Production diff against `4d3232d` | 3 files, +82 / -27 (`capture.py`, `completions.py`, a docstring in `provider_capture.py`) |
+| Production diff against `main` | 5 files, +534 / -15 |
