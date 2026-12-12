@@ -282,7 +282,7 @@ def test_withdrawing_approval_stops_an_issued_pin(client):
         (
             pin_request(price_currency="USD"),
             422,
-            "unsupported_setting",
+            "price_not_declared",
             "price_currency",
         ),
     ],

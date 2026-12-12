@@ -172,7 +172,7 @@ never `--no-verify`. Production changes stay within pricing, settings, pins and 
       normative requirements (FR-034 to FR-039, new FR-056 and FR-057, acceptance 10,
       the names section), recording C1 to C6 and the final decisions; documentation
       only. Merged with PR #530.
-- [ ] S5-1 Declarations (`prices.py`, `settings.py`): the currency allowlist with its
+- [x] S5-1 Declarations (`prices.py`, `settings.py`): the currency allowlist with its
       recorded source and date (P2, 155 codes), exact rate strings and bounds (P3),
       validity format, 400-day maximum and the gateway-set declaration time (P4), zero
       eligibility by resolved provider (C1) and OpenRouter refused (P9), one validator
@@ -183,16 +183,16 @@ never `--no-verify`. Production changes stay within pricing, settings, pins and 
       duplicate withdrawals refused, the stored fingerprint (P1), whole-update rollback
       (C3), and the view with its computed `status` in the documented precedence
       (criteria 1 to 3, 8, 11, 13 to 15, 18 to 21).
-- [ ] S5-2 The priced pin (`pins.py`, `routes.py`): `price_currency` checks in order
+- [x] S5-2 The priced pin (`pins.py`, `routes.py`): `price_currency` checks in order
       against the current fingerprint, the `pr` claim, exact timestamp round trip, strict
       verification with its semantic invariants (C5), `PinClaims.price`, the pin reply's
       `price`, the unchanged no-currency path, a price fixed in the pin; restoration of
       routing never revives a pin or an approval (C4); the one `unsupported_setting` test
       rewritten and justified (criteria 4 to 8, 12 to 14, 16, 17).
-- [ ] S5-3 Size and the call path (criteria 9, 10, 12): the worst-case pin with a
+- [x] S5-3 Size and the call path (criteria 9, 10, 12): the worst-case pin with a
       price (the maximum is recorded), no cost and no lookup in a call, the structural
       test against the model library's cost functions.
-- [ ] S5-4 Operator guidance page (including the billing-account limitation, C2),
+- [x] S5-4 Operator guidance page (including the billing-account limitation, C2),
       final verification (ruff, scoped and whole-project Pyright, gateway and full
       suites, deliberate breaks, verification record with the exact commits, deviations
       and unresolved limitations, status, slice outcome, CI on the final head); report to

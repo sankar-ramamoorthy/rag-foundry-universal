@@ -155,7 +155,7 @@ async def create_pin(request: Request) -> JSONResponse:
             "max_output_tokens": claims.max_output_tokens,
             "max_request_bytes": claims.max_request_bytes,
             "timeout_seconds": claims.timeout_seconds,
-            "price": None,
+            "price": claims.price.reply() if claims.price else None,
         }
     )
 
@@ -181,7 +181,7 @@ async def put_settings(request: Request) -> JSONResponse:
     try:
         _admin(request)
         body = await _json_body(request)
-        return _reply(settings.view(settings.apply_update(body)))
+        return _reply(settings.apply_update(body, admin_view=True))
     except GatewayError as err:
         return _error(err)
 

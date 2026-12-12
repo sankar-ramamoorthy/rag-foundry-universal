@@ -345,10 +345,12 @@ def test_a_context_window_is_for_ollama_only_and_within_its_ceiling():
     assert (err.code, err.field) == ("unsupported_setting", "settings.context_window")
 
 
-def test_money_enforcement_is_refused_until_prices_exist():
+def test_a_currency_with_no_declaration_is_price_not_declared():
+    # Slice 5 replaced the earlier refusal (unsupported_setting: "money enforcement
+    # is not available yet"). The priced paths are in test_priced_pins.py.
     err = refused(lambda: issue("local", 100, price_currency="USD"))
 
-    assert (err.code, err.field) == ("unsupported_setting", "price_currency")
+    assert (err.code, err.field) == ("price_not_declared", "price_currency")
 
 
 # --- size --------------------------------------------------------------------
