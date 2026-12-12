@@ -105,7 +105,7 @@ def test_records_hold_content_but_no_authentication_material(
         assert secret not in stored, f"{secret[:10]}... was captured"
     for word in ("Authorization", "Bearer", "X-Foundry-Pin", "x-api-key"):
         assert word.lower() not in stored.lower(), f"{word} was captured"
-    assert served.provider.url.replace("http://", "") not in stored  # no address
+    assert "127.0.0.1" not in stored and "api_base" not in stored  # no address
 
     # the permitted content is there (this is the disclosure the operator opted into)
     assert MESSAGE in stored and REPLY in stored

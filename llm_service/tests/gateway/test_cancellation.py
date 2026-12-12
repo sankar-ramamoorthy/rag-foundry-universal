@@ -269,3 +269,35 @@ def test_a_real_server_sees_the_caller_hang_up(served, caplog, network):
         server.should_exit = True
         thread.join(timeout=10)
         listener.close()
+
+
+def test_a_cancellation_beside_the_watchers_is_not_swallowed():
+    """If the watcher cancelled the task and something else did too, the watcher must
+    not claim the cancellation: it is given back to whoever else asked."""
+    from src.gateway.disconnect import Watch
+
+    async def absorb():  # the task was cancelled while running: take the exception
+        try:
+            await asyncio.sleep(0)
+        except asyncio.CancelledError:
+            pass
+
+    async def main():
+        task = asyncio.current_task()
+        assert task is not None
+        watch = Watch(None)  # type: ignore[arg-type]
+        assert watch.ours() is False  # it never fired
+        watch.fired = True
+        task.cancel()  # the watcher's request
+        assert watch.ours() is True  # only its own: taken back
+        await absorb()
+        watch.fired = True
+        task.cancel()  # the watcher's request...
+        task.cancel()  # ...and another party's
+        assert watch.ours() is False  # someone else still wants it cancelled
+        assert task.cancelling() == 1
+        await absorb()
+        while task.cancelling():
+            task.uncancel()
+
+    asyncio.run(main())
