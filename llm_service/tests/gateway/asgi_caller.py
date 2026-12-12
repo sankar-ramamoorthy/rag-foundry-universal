@@ -73,6 +73,11 @@ class Caller:
     def disconnect(self) -> None:
         self.inbox.put_nowait({"type": "http.disconnect"})
 
+    def cancel(self) -> None:
+        """Cancel the handler's task, as something other than the caller would."""
+        assert self.task is not None
+        self.task.cancel()
+
     async def finished(self, within: float = 5.0) -> None:
         assert self.task is not None
         await asyncio.wait_for(asyncio.shield(self.task), within)

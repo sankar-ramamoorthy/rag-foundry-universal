@@ -335,7 +335,7 @@ def test_an_external_cancellation_is_finalized_once_and_propagates(
         caller.start()
         await until(received(s))
         await asyncio.sleep(0.2)
-        caller.task.cancel()  # not the caller's disconnect: a shutdown, say
+        caller.cancel()  # not the caller's disconnect: a shutdown, say
         await cancelled_call(s, caller)
         await until(s.provider.client_gone.is_set)
         return caller
@@ -364,7 +364,7 @@ def test_an_external_cancellation_is_captured_without_invented_usage(
         caller = Caller(app, s.pin())
         caller.start()
         await until(received(s))
-        caller.task.cancel()
+        caller.cancel()
         await cancelled_call(s, caller)
 
     run(scenario)
@@ -401,7 +401,7 @@ def test_the_watcher_and_another_party_cancelling_together(
         caller.disconnect()
         if watcher_first:
             await asyncio.sleep(0)  # the watcher runs and cancels; then another does
-        caller.task.cancel()
+        caller.cancel()
         await cancelled_call(s, caller)
         await until(s.provider.client_gone.is_set)
 
@@ -426,7 +426,9 @@ def test_a_cancellation_arriving_as_the_exchange_completes(
         try:
             return await real_exchange(*args, **kwargs)
         finally:
-            asyncio.current_task().cancel()
+            handler = asyncio.current_task()
+            assert handler is not None
+            handler.cancel()
 
     monkeypatch.setattr(transport, "exchange", exchange)
 
@@ -450,7 +452,8 @@ def test_completion_racing_an_external_cancellation_finalizes_once(
         caller.start()
         await until(received(s))
         await asyncio.sleep(delay)
-        caller.task.cancel()  # does nothing if the call has already ended
+        caller.cancel()  # does nothing if the call has already ended
+        assert caller.task is not None
         try:
             await asyncio.wait_for(caller.task, 3)
         except asyncio.CancelledError:
