@@ -13,18 +13,24 @@ repeated or comma-joined value) captures nothing and is not an error. The decisi
 reads the environment and the request headers only: no filesystem access.
 
 **Isolation (requirement C2).** The request path only builds a small immutable
-``Observation`` and hands it to two private writer threads; serialization, scrubbing,
-directory creation, pruning, quota checks and the write all happen on those threads.
+``Observation`` and hands it to one private writer thread; serialization, scrubbing,
+directory creation, pruning, quota checks and the write all happen on that thread.
 There are no tasks and no waiting: ``submit`` returns at once. At most
 ``MAX_OUTSTANDING`` observations are outstanding, waiting ones included, holding at
 most ``MAX_PENDING_BYTES`` of request and reply bytes; beyond that the observation is
-dropped and counted. A stalled disk therefore holds at most ``WORKERS`` threads and a
-bounded number of observations, and costs the caller nothing. The byte bound is on
+dropped and counted. A stalled disk therefore holds that one thread and a bounded
+number of observations, and costs the caller nothing; gateway capture stops until the
+write returns. The byte bound is on
 those bodies only: it is not a bound on process memory, and the copies made while
 serializing and scrubbing are not counted in it. A dropped, failed or never-written
 record looks like capture being off.
 
-**Shutdown.** The writer threads are daemons, so a write that never returns cannot
+**Total size.** One writer means gateway writes cannot both pass the same check of
+``LLM_PROVIDER_CAPTURE_MAX_TOTAL_BYTES``. It is still a threshold, not a hard bound,
+for the store as a whole: the model service's own writes and other processes check it
+independently. No lock is shared with them.
+
+**Shutdown.** The writer thread is a daemon, so a write that never returns cannot
 keep the process from exiting. At exit, records still outstanding get
 ``EXIT_GRACE_SECONDS`` to finish; what is left is discarded, and a write cut off part
 way can leave an incomplete, unparseable file. (``ThreadPoolExecutor`` is not used
@@ -61,7 +67,7 @@ from src.core import provider_capture
 logger = logging.getLogger(__name__)
 
 HEADER = "x-llm-capture"
-WORKERS = 2
+WORKERS = 1  # one, so that the store's size check and write never interleave
 MAX_OUTSTANDING = 4
 MAX_PENDING_BYTES = 64_000_000
 EXIT_GRACE_SECONDS = 1.0
@@ -227,7 +233,7 @@ def _serve() -> None:
 
 
 def _start_writers() -> None:
-    """Start the writer threads on first use. Raises only if none could start."""
+    """Start the writer thread on first use. Raises only if none could start."""
     with _lock:
         while len(_writers) < WORKERS:
             writer = threading.Thread(
@@ -247,7 +253,7 @@ atexit.register(drain, EXIT_GRACE_SECONDS)
 
 
 def submit(directory: Path, obs: Observation) -> bool:
-    """Hand the observation to the writer threads. Never blocks, never raises.
+    """Hand the observation to the writer thread. Never blocks, never raises.
 
     False means it was dropped because diagnostic work was at its bound."""
     global _outstanding, _pending_bytes, _dropped

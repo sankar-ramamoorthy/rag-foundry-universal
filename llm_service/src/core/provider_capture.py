@@ -36,8 +36,9 @@ Safety contract (PR #346 review):
   ids (caller headers are data, never paths), capped per record
   (LLM_PROVIDER_CAPTURE_MAX_BYTES, a hard bound) and in total
   (LLM_PROVIDER_CAPTURE_MAX_TOTAL_BYTES: capture stops, generation does
-  not), and day directories older than LLM_PROVIDER_CAPTURE_RETENTION_DAYS
-  are pruned.
+  not; a threshold checked before each write, so writers that check at the
+  same moment can overshoot it), and day directories older than
+  LLM_PROVIDER_CAPTURE_RETENTION_DAYS are pruned.
 - Credentials: sensitive headers and URL query parameters are redacted,
   and the values of credential-like environment variables are scrubbed
   from the whole record (covers providers echoing a key in an error).
