@@ -247,7 +247,14 @@ async def create_completion(request: Request) -> JSONResponse:
         response = _render(claims, result)
     except transport.AttemptCancelled as cancelled:
         if not watch.ours():
-            raise  # not the caller's disconnect: let the cancellation propagate
+            # Not the caller's disconnect alone (a shutdown, say): finalize the
+            # dispatched call once, then let the cancellation propagate.
+            _log(claims, "cancelled", cancelled.attempt, cancelled.status, sizes)
+            _capture(
+                directory, claims, outbound, None, None, started,
+                "cancelled", cancelled.attempt, cancelled.status,
+            )  # fmt: skip
+            raise
         gone = GatewayError.of(
             "provider_unreachable",
             "the caller disconnected during the call",
@@ -282,11 +289,14 @@ async def create_completion(request: Request) -> JSONResponse:
                 fault.code, fault.provider_attempt, None,
             )  # fmt: skip
         return _error(fault)
+    else:
+        # Every path finalizes before the watcher is awaited below: a cancellation
+        # arriving at that suspension must not lose a dispatched call's record.
+        _log(claims, "ok", "response_received", result.status, sizes)
+        _capture(
+            directory, claims, outbound, reply, result, started,
+            "ok", "response_received", result.status,
+        )  # fmt: skip
+        return response
     finally:
         await watch.stop()
-    _log(claims, "ok", "response_received", result.status, sizes)
-    _capture(
-        directory, claims, outbound, reply, result, started,
-        "ok", "response_received", result.status,
-    )  # fmt: skip
-    return response
