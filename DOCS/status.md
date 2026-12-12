@@ -1246,15 +1246,16 @@ over three successive requests (10 further breaks caught); see the
 the PA-05 live-validation requirements (usage semantics, authoritative usage, the
 budget effect of unknown-usage charging, tool choice, native behavior) are recorded in
 [slice 4](/specs/022-tool-capable-gateway/slice-4-native-ollama.md).
-**Slice 5, declared prices and money limits, is specified and approved
-(2026-12-11, decisions P1 to P9 with clarifications C1 to C6) and implemented test
-first on a draft PR, unmerged until the owner accepts it** (worst-case priced pin
+**Slice 5 closed with PR #531 at d3d8600** (worst-case priced pin
 1,706 of 4,096 bytes; [verification](/DOCS/test_results/2026-12-11-516-slice-5-verification.md),
 [operator guidance](/DOCS/deployment/gateway-price-declarations.md))
 ([slice 5](/specs/022-tool-capable-gateway/slice-5-declared-prices.md)). The gateway only
 declares and states an administrator's pricing assumption; it computes no cost and
 enforces nothing, the runtime owns every budget.
-Capture and cancellation (6) are not authorized. #516 stays open for them.
+The [Slice 6 specification](/specs/022-tool-capable-gateway/slice-6-cancellation-capture-privacy.md)
+(caller-disconnect cancellation, bounded diagnostic capture, privacy) under #516 was approved
+by the owner on 2026-12-11 with requirements C1 to C4; its implementation is authorized but
+unbuilt and unmerged until the owner accepts it. Nothing in it is on main yet.
 
 ## Known issues
 
