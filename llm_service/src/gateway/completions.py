@@ -18,8 +18,8 @@ The order is fixed, and each step sends nothing if it refuses:
 
 The pinned provider selects the adapter (`ADAPTERS`). Slice 2 served the OpenAI-
 compatible route with a custom address; slice 3 adds the NVIDIA NIM, Groq,
-OpenRouter and Anthropic routes; slice 4 adds native Ollama. Cancellation and
-capture belong to later slices.
+OpenRouter and Anthropic routes; slice 4 adds native Ollama. Slice 6 adds caller-
+disconnect cancellation (`disconnect.py`) and bounded capture.
 """
 
 from __future__ import annotations
@@ -35,6 +35,7 @@ from src.core import provider_capture
 from src.core.logging_config import describe_error
 from src.gateway import body as bodies
 from src.gateway import (
+    disconnect,
     anthropic_route,
     completion_request,
     ollama_route,
@@ -159,6 +160,7 @@ async def create_completion(request: Request) -> JSONResponse:
     claims: Optional[pins.PinClaims] = None
     sent = False
     sizes = ""
+    watch = disconnect.Watch(request)
     try:
         _caller(request)
         pin_token = request.headers.get(PIN_HEADER)
@@ -169,16 +171,40 @@ async def create_completion(request: Request) -> JSONResponse:
         adapter = adapter_for(claims.provider)
         outbound = adapter.build(verified, asked)
         sizes = f"request_bytes={len(outbound.body)}"
+        if await watch.gone_before_send():  # a suspension, but before the last check
+            raise GatewayError.of(
+                "provider_unreachable",
+                "the caller disconnected before the call was sent",
+                provider_attempt="not_sent",
+            )
+        # From here to the first step of the exchange there is no suspension: the
+        # watcher is a task, which only starts when this one next yields.
+        watch.start()
         pins.authorize_dispatch(pin_token, verified)  # synchronous: nothing between
         sent = True  # from here on a request may have left the gateway
-        reply = await transport.exchange(
-            outbound,
-            timeout=asked.timeout_seconds,
-            limit=openai_route.response_limit(asked.max_tokens),
-        )
+        watch.arm()
+        try:
+            reply = await transport.exchange(
+                outbound,
+                timeout=asked.timeout_seconds,
+                limit=openai_route.response_limit(asked.max_tokens),
+            )
+        finally:
+            watch.disarm()
         sizes += f" response_bytes={len(reply.body)}"
         result = adapter.interpret(reply)
         response = _render(claims, result)
+    except transport.AttemptCancelled as cancelled:
+        if not watch.ours():
+            raise  # not the caller's disconnect: let the cancellation propagate
+        gone = GatewayError.of(
+            "provider_unreachable",
+            "the caller disconnected during the call",
+            provider_attempt=cancelled.attempt,
+            provider_status=cancelled.status,
+        )
+        _log(claims, gone.code, gone.provider_attempt, gone.provider_status, sizes)
+        return _error(gone)  # nobody is left to read it; the evidence is the log
     except GatewayError as err:
         _log(claims, err.code, err.provider_attempt, err.provider_status, sizes)
         return _error(err)
@@ -191,5 +217,7 @@ async def create_completion(request: Request) -> JSONResponse:
         )
         _log(claims, fault.code, fault.provider_attempt, None, sizes)
         return _error(fault)
+    finally:
+        await watch.stop()
     _log(claims, "ok", "response_received", result.status, sizes)
     return response
