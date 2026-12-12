@@ -200,9 +200,16 @@ See [names and errors](#names-and-errors).
 - **FR-046**: A reply the model library cannot parse is still
   `response_received`, never unreachable or not sent. It is a `provider_error`,
   carrying whatever usage the raw reply states.
-- **FR-010**: If the caller disconnects, the gateway closes the provider
-  connection. The provider may still finish and bill. A killed call gets no
-  usage record; the runtime's reservation for it stands.
+- **FR-010**: Caller disconnection is the cancellation signal. If the caller
+  closes its request while the provider call runs, the gateway cancels the
+  exchange, awaits cleanup and releases its transport. A disconnect observed
+  before transmission prevents the send (`not_sent`); one after possible
+  transmission does not establish zero cost. Exactly one path finalizes the
+  attempt. There is no cancellation endpoint and no provider-side kill
+  guarantee; the provider may still finish and bill. A killed call gets no
+  usage record; the runtime's reservation for it stands. The final dispatch
+  authorization and the verified connection snapshot are unchanged, and the
+  disconnect watcher adds no suspension before the send.
 - **FR-050**: `foundry.provider_status` is the provider's HTTP status as an
   integer, or null when no response was received. A provider 400 is not
   taken to mean a context overflow. Where a route's documented error code or
@@ -380,9 +387,34 @@ by the cost of one call.
   admin secret or pin.
 - **FR-022**: Error replies have configured credentials removed, within the
   limits recorded in #511.
-- **FR-023**: Capture is off unless requested, uses the existing storage,
-  bounds and redaction, and additionally records tool definitions, tool calls,
-  the raw finish reason and the usage source. It never stores the token or pin.
+- **FR-023**: Capture is off unless operator-wide capture is configured or an
+  authenticated caller requests it with a canonical `X-LLM-Capture: true` that
+  the operator permits. It uses the existing storage, bounds and redaction, and
+  additionally records tool definitions, tool calls, the raw finish reason and
+  the usage source when observable. It never stores the token or pin.
+- **FR-058**: Capture precedence is the existing one. A configured
+  `LLM_PROVIDER_CAPTURE_DIR` captures every call, and an omitted or false
+  header cannot override it. Otherwise only one canonical `true` header, with
+  per-request capture permitted, captures that call. A malformed, ambiguous or
+  repeated value does not enable capture and is not an error. The header is read
+  after authentication, on gateway completions only, and never forwarded. There
+  is no caller veto or discovery API, and no new request or response member.
+- **FR-059**: Capture is diagnostic and never a dependency. Serialization,
+  filesystem access, quota checks, pruning and writes cannot block the
+  inference path, cancellation or a deadline; outstanding diagnostic work is
+  bounded and dropped when the bound is reached, using existing mechanisms with
+  no persistent queue, service or unbounded task set. A failed, dropped or
+  partial record changes no caller-visible result, and a record is never a
+  billing ledger.
+- **FR-060**: Authentication material (caller token, admin secret, signed pin,
+  signing and fingerprint keys, provider authentication headers, unneeded
+  credential-bearing addresses) is excluded structurally before serialization,
+  with the credential scrubber as a second layer. If a record cannot be built
+  safely it is dropped. Arbitrary content (continuation data, tool arguments
+  and results) is not claimed secret-free (#511).
+- **FR-061**: Operator-wide capture must not be enabled in the default packaged
+  deployment. A workload that needs capture off requires operator assurance for
+  its deployment; ordinary runtime requests omit the header.
 
 ### Ask protection
 

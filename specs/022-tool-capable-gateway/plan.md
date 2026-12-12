@@ -2,7 +2,7 @@
 
 Implements [spec.md](spec.md) under #516, one slice at a time. Each slice is
 test-first, mergeable on its own and needs the owner's authorization before it
-starts. Slices 1 through 5 have merged. Slice 6 is in specification review under #516.
+starts. Slices 1 through 5 have merged. Slice 6 is specified and approved (2026-12-11) under #516; its implementation is authorized and unmerged until the owner accepts it.
 
 ## Slices
 
@@ -13,7 +13,7 @@ starts. Slices 1 through 5 have merged. Slice 6 is in specification review under
 | 3 | `nvidia_nim`, `groq`, `openrouter`, `anthropic` routes ([slice-3-provider-routes.md](slice-3-provider-routes.md)) | Delivered, merged with PR #526 (a730673, 2026-12-11) ([verification](/DOCS/test_results/2026-12-10-516-slice-3-verification.md)) |
 | 4 | Native Ollama adapter ([slice-4-native-ollama.md](slice-4-native-ollama.md)) | Delivered, merged with PR #529 (c1f6b8a, 2026-12-11) ([verification](/DOCS/test_results/2026-12-11-516-slice-4-verification.md)) |
 | 5 | Declared prices and money limits (money accounting must not assume one outbound gateway request is one billed inference: OpenRouter can route inside its own infrastructure) ([slice-5-declared-prices.md](slice-5-declared-prices.md)) | Delivered with PR #531 at d3d8600 |
-| 6 | [Cancellation, capture and privacy](slice-6-cancellation-capture-privacy.md) | Draft for specification review |
+| 6 | [Cancellation, capture and privacy](slice-6-cancellation-capture-privacy.md) | Specification approved 2026-12-11 (decisions D1 to D10, requirements C1 to C4); implementation authorized, unmerged until accepted |
 
 ## Slice 1 design
 

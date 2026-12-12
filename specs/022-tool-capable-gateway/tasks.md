@@ -203,8 +203,32 @@ PA-05 reservation and reconciliation, currency conversion, capture, cancellation
 streaming, live inference, provider spending, and investigating the two known local
 baseline failures or the recorded offline-guard CI flake.
 
-## Slice 6 review
+# Tasks: slice 6, cancellation, capture and privacy
 
-The [Slice 6 specification and task table](slice-6-cancellation-capture-privacy.md)
-define S6-1 through S6-4, their offline acceptance criteria and the PA-05b
-integration boundary. Implementation awaits owner approval under #516.
+Issue #516; [slice-6-cancellation-capture-privacy.md](slice-6-cancellation-capture-privacy.md).
+**Specification approved by the owner on 2026-12-11 (decisions D1 to D10 and requirements C1
+dispatch authorization, C2 diagnostic isolation, C3 authentication material exclusion, C4
+operational capture policy). Implementation authorized for S6-1 to S6-4, test first, after
+the documentation-only PR #532 is merged on five green required checks. One separate
+implementation branch and draft PR; no merge without owner acceptance; no deployment,
+container recreation, live inference or provider spending.** Failing test first for every
+task. The scoped Pyright exception (`SKIP=pyright`, #516 only) is renewed only after scoped
+and whole-project Pyright are run by hand; never `--no-verify`. The native Windows loopback
+privacy-fixture timeout is not investigated.
+
+- [x] S6-0 Specification, plan, tasks, acceptance criteria, FR-010 and FR-023 aligned,
+      FR-058 to FR-061 added, ADR-060 provider-library description reconciled (documentation
+      only, no new decision); this document set.
+- [ ] S6-1 Disconnect handling wired to the existing transport; one finalization, at most
+      one attempt, complete cleanup, dispatch authorization unchanged (C1).
+- [ ] S6-2 Bounded capture on the same exchange for all six routes, header and global
+      precedence, stalled-writer isolation and bounded diagnostic work (C2).
+- [ ] S6-3 Disclosure boundaries: structural exclusion of authentication material, scrubbing
+      as a second layer, drop on failed construction, Ask isolation (C3).
+- [ ] S6-4 PA-05b handoff: caller decision table and traces, operator documentation for C2
+      and C4, Slice 4 validation items kept explicit, verification record, status, CI on the
+      final head; report to the owner.
+
+Not in this slice: a cancellation endpoint, a provider kill guarantee, a caller veto or
+capture discovery API, any new mandatory request or response member, PeriAgent's own
+behavior, streaming, live inference, deployment.

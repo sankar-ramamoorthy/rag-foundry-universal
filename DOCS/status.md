@@ -1252,8 +1252,10 @@ budget effect of unknown-usage charging, tool choice, native behavior) are recor
 ([slice 5](/specs/022-tool-capable-gateway/slice-5-declared-prices.md)). The gateway only
 declares and states an administrator's pricing assumption; it computes no cost and
 enforces nothing, the runtime owns every budget.
-The [Slice 6 review draft](/specs/022-tool-capable-gateway/slice-6-cancellation-capture-privacy.md)
-under #516 awaits specification approval.
+The [Slice 6 specification](/specs/022-tool-capable-gateway/slice-6-cancellation-capture-privacy.md)
+(caller-disconnect cancellation, bounded diagnostic capture, privacy) under #516 was approved
+by the owner on 2026-12-11 with requirements C1 to C4; its implementation is authorized but
+unbuilt and unmerged until the owner accepts it. Nothing in it is on main yet.
 
 ## Known issues
 

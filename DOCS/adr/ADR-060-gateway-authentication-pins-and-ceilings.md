@@ -90,10 +90,15 @@ per-call enforcement and must not keep either.
 
 ### One interface, provider translation behind it
 
-- Ollama has a Foundry-owned native adapter. The other five routes use the
-  model library through the gateway's transport.
-- The library is a dependency of a route, not the provider architecture: a
-  route can move off it without changing the interface or adding a registry.
+- Every route is a Foundry-owned direct HTTP adapter on the gateway's own
+  transport: the OpenAI-compatible dialect (`openai`, `nvidia_nim`, `groq`,
+  `openrouter`), Anthropic Messages and native Ollama. The model library is not
+  used on the gateway's completion path. (Reconciled 2026-12-11 with the
+  architecture accepted in slice 2 and recorded in the specification; this
+  corrects the earlier wording that routed five providers through the library
+  and is not a new decision.)
+- A route can change dialect without changing the interface or adding a
+  registry.
 - Ask's provider implementation is not modified.
 
 ### One owned transport per call, and no other traffic
@@ -104,11 +109,10 @@ per-call enforcement and must not keep either.
 - Usage and finish reason come from that raw reply. Usage is `provider` only
   when both totals are known. Finish reasons are normalised to a closed set,
   with truncation taking precedence over tool calls and the original kept.
-- Owning the transport does not stop requests the model library makes beside it,
-  so those are removed at their source:
-  - Ollama is called directly, not through the library, which otherwise requests
-    model details from a different address and can attach `OLLAMA_API_KEY`.
-  - Message content is text only, because the library fetches some URLs itself.
+- The gateway builds every provider request itself, so no library makes
+  requests beside the one attempt: no model-detail lookup, no price fetch, no
+  ambient `OLLAMA_API_KEY`, no URL fetch for content parts.
+  - Message content is text only.
 - No process-wide library setting is changed, because that would change Ask
   (#523).
 - A call's timeout is a deadline for the whole attempt. A call may lower it and
@@ -151,9 +155,9 @@ per-call enforcement and must not keep either.
   `credential_headers`, or rotating it ends running pins.
 - An owned transport does not apply proxy environment variables. This is
   expected HTTP library behaviour and has not been tested.
-- The design depends on library internals that the feasibility tests pin. CI
-  runs them, so an upgrade that changes one shows there.
-- The Ollama request and reply mapping is Foundry code to maintain.
+- The HTTP client library's own behavior (redirects, retries, tracing hooks) is
+  pinned by tests; CI runs them, so an upgrade that changes one shows there.
+- Every provider request and reply mapping is Foundry code to maintain.
 - The checks run inside the process. They cannot see networking by native code,
   and Foundry provides no network egress rules.
 - Support starts with the six routes tested offline. That is not live
@@ -164,8 +168,8 @@ per-call enforcement and must not keep either.
 - **Stored pins or sessions**: gives the gateway run state.
 - **Reusing the admin secret for callers**: lets a runtime widen its own access.
 - **Approving individual models**: a capability database by another name.
-- **Calling Ollama through the model library**: side requests the gateway cannot
-  control.
+- **Calling any provider through the model library**: side requests the gateway
+  cannot control (shown first for Ollama).
 - **Ollama's OpenAI-compatible API**: cannot set the context window.
 - **Treating unlisted header values as credentials**: a routing change would
   pass unnoticed.
