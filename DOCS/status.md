@@ -1254,8 +1254,11 @@ declares and states an administrator's pricing assumption; it computes no cost a
 enforces nothing, the runtime owns every budget.
 The [Slice 6 specification](/specs/022-tool-capable-gateway/slice-6-cancellation-capture-privacy.md)
 (caller-disconnect cancellation, bounded diagnostic capture, privacy) under #516 was approved
-by the owner on 2026-12-11 with requirements C1 to C4; its implementation is authorized but
-unbuilt and unmerged until the owner accepts it. Nothing in it is on main yet.
+by the owner on 2026-12-11 with requirements C1 to C4 and merged as a specification (PR #532).
+It is implemented on a draft PR awaiting owner acceptance, with the three corrections from the
+owner's source review (writer shutdown, external-cancellation finalization, quota race) applied ([verification](/DOCS/test_results/2026-12-11-516-slice-6-verification.md),
+[operator guidance](/DOCS/deployment/gateway-cancellation-and-capture.md)); until that merges,
+a caller disconnect does not stop a gateway call and gateway completions are not captured.
 
 ## Known issues
 

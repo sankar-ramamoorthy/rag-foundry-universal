@@ -22,6 +22,7 @@ import json
 import select
 import socket
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional
 
@@ -178,6 +179,25 @@ class _Handler(BaseHTTPRequestHandler):
                     break
         self.close_connection = True
 
+    def _pause(self, seconds):
+        """Wait, but stop early when the server is released or the client has gone
+        (which is recorded in ``client_gone``). True means stop sending."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if self.server.release.is_set():
+                return True
+            readable, _, _ = select.select([self.connection], [], [], 0.05)
+            if readable:
+                try:
+                    gone = not self.connection.recv(1, socket.MSG_PEEK)
+                except OSError:
+                    gone = True
+                if gone:
+                    self.server.client_gone.set()
+                    self.close_connection = True
+                    return True
+        return False
+
     def _answer(self, step):
         if step.get("redirect"):
             return self._send(307, b"", {"Location": step["redirect"]})
@@ -213,7 +233,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.write(payload)
             self.wfile.flush()
             for chunk, wait in trickle or []:
-                if self.server.release.wait(wait):
+                if self._pause(wait):
                     return
                 self.wfile.write(chunk)
                 self.wfile.flush()
