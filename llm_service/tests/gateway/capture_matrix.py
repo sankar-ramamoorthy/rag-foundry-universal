@@ -126,7 +126,7 @@ async def run(
     reply = ROUTES[route][2]
     served.provider.reply_with(step_for(scenario, reply))
     alias = f"x-{route}" if scenario == "refused" else aliases.aliases[route]
-    body = dict(payload or HELLO)
+    body: Dict[str, Any] = dict(payload or HELLO)
     if scenario == "timeout":
         body["timeout_seconds"] = 1
     caller = Caller(app, served.pin(alias), body, extra=headers)
