@@ -2,7 +2,7 @@
 
 Implements [spec.md](spec.md) under #516, one slice at a time. Each slice is
 test-first, mergeable on its own and needs the owner's authorization before it
-starts. Slices 1 through 5 have merged. Slice 6 is specified and approved (2026-12-11) under #516; its implementation is authorized and unmerged until the owner accepts it.
+starts. All six slices have merged (the last on 2026-12-12).
 
 ## Slices
 
@@ -13,7 +13,43 @@ starts. Slices 1 through 5 have merged. Slice 6 is specified and approved (2026-
 | 3 | `nvidia_nim`, `groq`, `openrouter`, `anthropic` routes ([slice-3-provider-routes.md](slice-3-provider-routes.md)) | Delivered, merged with PR #526 (a730673, 2026-12-11) ([verification](/DOCS/test_results/2026-12-10-516-slice-3-verification.md)) |
 | 4 | Native Ollama adapter ([slice-4-native-ollama.md](slice-4-native-ollama.md)) | Delivered, merged with PR #529 (c1f6b8a, 2026-12-11) ([verification](/DOCS/test_results/2026-12-11-516-slice-4-verification.md)) |
 | 5 | Declared prices and money limits (money accounting must not assume one outbound gateway request is one billed inference: OpenRouter can route inside its own infrastructure) ([slice-5-declared-prices.md](slice-5-declared-prices.md)) | Delivered with PR #531 at d3d8600 |
-| 6 | [Cancellation, capture and privacy](slice-6-cancellation-capture-privacy.md) | Specification merged with PR #532 (a7f1c6a, 2026-12-11); implemented on a draft PR, unmerged until the owner accepts it ([verification](/DOCS/test_results/2026-12-11-516-slice-6-verification.md), [operator guidance](/DOCS/deployment/gateway-cancellation-and-capture.md)) |
+| 6 | [Cancellation, capture and privacy](slice-6-cancellation-capture-privacy.md) | Delivered, merged with PR #533 (accepted by the owner at 43c7c6a, merge commit 98bf6eb, 2026-12-12); specification merged with PR #532 ([verification](/DOCS/test_results/2026-12-11-516-slice-6-verification.md), [operator guidance](/DOCS/deployment/gateway-cancellation-and-capture.md)) |
+
+## After the six slices: not verified
+
+The six slices are the gateway implementation, verified **offline** against a mock
+provider. That is a completed offline implementation, **not production readiness**. None
+of the following is done or claimed; each needs its own authorization. The repository's
+open items are tracked in #535.
+
+| Item | What is outstanding |
+| --- | --- |
+| Live compatibility | No route has run against a live provider: request acceptance, reply and error shapes, usage, finish reasons, billing behavior |
+| Native Ollama usage validation | The five [PA-05 live-validation requirements](slice-4-native-ollama.md#pa-05-integration-requirements-owner-2026-12-11); usage stays `source: "unknown"` until then |
+| Live integration | The external runtime has not been run against this gateway |
+| Packaging (PA-06, PA-07) | Compose declares no volume for the generated caller-token directory, so a runtime cannot yet mount it read-only (FR-002, mode 0644); caller-token provisioning; operator-wide capture left off (requirement C4, FR-061); multi-worker start-up on a shared volume |
+| Deployment | Nothing was deployed under these slices |
+| Carried limitations | Proxy and private CA support (#525); DNS and certificate failure classification; admission-to-worker latency against pin lifetime |
+
+### External runtime work packages (PA-05)
+
+Status of the Linux workstream as **reported by the owner on 2026-12-12**. The work is
+in the external runtime's repository and is not verified from this one.
+
+| Work package | Status |
+| --- | --- |
+| PA-05a, durable accounting | Implemented, verified and closed |
+| PA-05b, gateway client | Implemented, verified and closed on Linux local `main` at `2a2d7957d36bbf755e07945c3d40a9f4080a1b39`, against contract 0.10.0-draft: core 2,091 passed, 52 skipped; service image 2,574 passed, 3 skipped; characterization 23 passed; deterministic cancellation stress 120 of 120. **No live Foundry integration** |
+| PA-05c, monetary accounting | Specification under owner review (LAB-033 / M11); implementation **not authorized** |
+
+PA-05c's scope: runtime-owned cumulative USD budgets; immutable pricing obtained through
+Foundry priced pins; exact decimal arithmetic, rounded up once per call to one
+micro-dollar; durable monetary reservation, reconciliation and recovery on the PA-05a
+journal and acknowledgement; budgets that work without a token ceiling; conservative
+accounting for missing, unknown or interrupted usage; provider-reported tokens, estimated
+reservations, charged amounts and unknown invoices kept distinct. It gives no hard invoice
+guarantee and does not claim that estimated reservations prevent all overshoot. It asks
+for no further Foundry pricing or accounting implementation.
 
 ## Slice 1 design
 

@@ -169,3 +169,13 @@ This document does not attest to behavior in the separate PeriAgent repository.
 References: [parent specification](spec.md), [Slice 4 PA-05 requirements](slice-4-native-ollama.md),
 [Slice 5 pricing boundary](slice-5-declared-prices.md),
 [#516](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/516).
+
+## Outcome
+
+Delivered, merged with PR #533 (accepted by the owner at 43c7c6a, merge commit 98bf6eb, 2026-12-12). The statements above that the implementation is unmerged describe the
+state when the specification was approved. Accepted with it: one capture writer in place
+of two, a best-effort installation-wide storage quota, capture pausing while storage is
+stalled, pending or incomplete records lost at shutdown, no finalization after `SIGKILL`
+or process failure, and unchanged shutdown behavior for Ask's own capture
+([verification](/DOCS/test_results/2026-12-11-516-slice-6-verification.md)). Offline only;
+[what remains](plan.md#after-the-six-slices-not-verified).

@@ -124,8 +124,8 @@ Ollama, is merged
 prices, is merged (PR #531; [slice 5](/specs/022-tool-capable-gateway/slice-5-declared-prices.md),
 [verification](/DOCS/test_results/2026-12-11-516-slice-5-verification.md),
 [operator guidance](/DOCS/deployment/gateway-price-declarations.md)); slice 6,
-caller-disconnect cancellation and bounded diagnostic capture, is specified and approved and
-implemented on a draft PR awaiting acceptance
+caller-disconnect cancellation and bounded diagnostic capture, is merged (PR #533). All six
+slices are complete offline; live, packaging and integration verification are outstanding
 ([slice 6](/specs/022-tool-capable-gateway/slice-6-cancellation-capture-privacy.md),
 [verification](/DOCS/test_results/2026-12-11-516-slice-6-verification.md),
 [operator guidance](/DOCS/deployment/gateway-cancellation-and-capture.md)). Status is in

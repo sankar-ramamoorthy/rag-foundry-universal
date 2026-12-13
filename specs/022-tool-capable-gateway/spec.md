@@ -8,9 +8,11 @@
 agreed with the runtime side. **Slice 1 (the control plane) is delivered**
 and merged with PR #517. **Slice 2 (completion route and OpenAI-compatible
 transport) is delivered** and merged with PR #524 (accepted by the owner at
-e3675f7, 2026-12-09). **Slice 3 (the NVIDIA NIM, Groq, OpenRouter and Anthropic
-routes) is implemented and verified offline (2026-12-10, draft PR #526, awaiting
-owner review).** Later slices are not authorized ([plan](plan.md), [tasks](tasks.md)).
+e3675f7, 2026-12-09). **Slices 3 to 6 are delivered**: PR #526, PR #529, PR #531 and
+PR #533 (accepted by the owner at 43c7c6a, merge commit 98bf6eb, 2026-12-12). **All six implementation slices
+are complete and verified offline against mocks.** Live compatibility, packaging and
+integration with the external runtime are **not** verified; see
+[what remains](plan.md#after-the-six-slices-not-verified) ([tasks](tasks.md)).
 
 **Tracking Issue**: #516
 
@@ -539,10 +541,8 @@ Agreed with the runtime side on 2026-12-08.
 - Done: this specification and
   [ADR-060](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md) are
   accepted (revision 550a2da).
-- Done for slices 1, 2, 3 and 4 (slice 3 merged with PR #526 and slice 4 with PR #529, 2026-12-11); slice 5
-  is specified and approved ([slice-5-declared-prices.md](slice-5-declared-prices.md), 2026-12-11), its
-  implementation authorized and unmerged until accepted: the
-  owner authorizes #516 slice by slice. Each later slice needs its own authorization.
+- Done: all six slices, each authorized separately by the owner under #516 and merged
+  (the last with PR #533, 2026-12-12).
 
 ## Out of scope
 
