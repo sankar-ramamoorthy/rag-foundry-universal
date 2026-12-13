@@ -173,8 +173,9 @@ records only, not process memory and not serialization copies.
 | Before merge | head unchanged, five required checks green, clean tree, `main` still at `a7f1c6a` |
 | Merge | PR #533, merge commit `98bf6eb8f448e8baa10c7dc5c89f82c0cb835406`, 2026-12-12 |
 | Checks on merged `main` | lint, unit-tests, integration-tests, bounded-memory and frontend-contract all passed on `98bf6eb` ([run](https://github.com/sankar-ramamoorthy/rag-foundry-universal/actions/runs/49061169278)) |
-| Issue | #516 stays open |
+| Issue | #516 closed as completed offline; outstanding verification tracked in #535 |
 
 This closes slice 6, the last of the six gateway implementation slices. It is an offline
-result. Live compatibility, packaging, deployment and runtime integration are listed as
+result, not production readiness. Live compatibility, packaging, deployment and runtime
+integration are listed as
 [not verified](/specs/022-tool-capable-gateway/plan.md#after-the-six-slices-not-verified).

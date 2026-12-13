@@ -18,16 +18,38 @@ starts. All six slices have merged (the last on 2026-12-12).
 ## After the six slices: not verified
 
 The six slices are the gateway implementation, verified **offline** against a mock
-provider. None of the following is done or claimed. Each needs its own authorization.
+provider. That is a completed offline implementation, **not production readiness**. None
+of the following is done or claimed; each needs its own authorization. The repository's
+open items are tracked in #535.
 
 | Item | What is outstanding |
 | --- | --- |
 | Live compatibility | No route has run against a live provider: request acceptance, reply and error shapes, usage, finish reasons, billing behavior |
 | Native Ollama usage validation | The five [PA-05 live-validation requirements](slice-4-native-ollama.md#pa-05-integration-requirements-owner-2026-12-11); usage stays `source: "unknown"` until then |
-| PA-05b (runtime) | Its own contract and accounting: cancel by closing the request, keep the reservation when no reply arrives, schedule no further turn or tool from a late reply, omit `X-LLM-Capture` ([slice 6 contract](slice-6-cancellation-capture-privacy.md#caller-and-gateway-contract)). The test's decision model is a reference, not the runtime's code |
-| PA-05c | Named by the owner as an outstanding integration requirement (2026-12-12); its scope is not defined in this repository |
-| Packaging and deployment (PA-06, PA-07) | Not packaged for the runtime and not deployed: the read-only token volume (mode 0644), caller-token provisioning, operator-wide capture left off (requirement C4), multi-worker start-up on a shared volume |
+| Live integration | The external runtime has not been run against this gateway |
+| Packaging (PA-06, PA-07) | Compose declares no volume for the generated caller-token directory, so a runtime cannot yet mount it read-only (FR-002, mode 0644); caller-token provisioning; operator-wide capture left off (requirement C4, FR-061); multi-worker start-up on a shared volume |
+| Deployment | Nothing was deployed under these slices |
 | Carried limitations | Proxy and private CA support (#525); DNS and certificate failure classification; admission-to-worker latency against pin lifetime |
+
+### External runtime work packages (PA-05)
+
+Status of the Linux workstream as **reported by the owner on 2026-12-12**. The work is
+in the external runtime's repository and is not verified from this one.
+
+| Work package | Status |
+| --- | --- |
+| PA-05a, durable accounting | Implemented, verified and closed |
+| PA-05b, gateway client | Implemented, verified and closed on Linux local `main` at `2a2d7957d36bbf755e07945c3d40a9f4080a1b39`, against contract 0.10.0-draft: core 2,091 passed, 52 skipped; service image 2,574 passed, 3 skipped; characterization 23 passed; deterministic cancellation stress 120 of 120. **No live Foundry integration** |
+| PA-05c, monetary accounting | Specification under owner review (LAB-033 / M11); implementation **not authorized** |
+
+PA-05c's scope: runtime-owned cumulative USD budgets; immutable pricing obtained through
+Foundry priced pins; exact decimal arithmetic, rounded up once per call to one
+micro-dollar; durable monetary reservation, reconciliation and recovery on the PA-05a
+journal and acknowledgement; budgets that work without a token ceiling; conservative
+accounting for missing, unknown or interrupted usage; provider-reported tokens, estimated
+reservations, charged amounts and unknown invoices kept distinct. It gives no hard invoice
+guarantee and does not claim that estimated reservations prevent all overshoot. It asks
+for no further Foundry pricing or accounting implementation.
 
 ## Slice 1 design
 

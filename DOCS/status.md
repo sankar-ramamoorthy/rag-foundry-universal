@@ -1263,10 +1263,13 @@ provider exchange, and gateway completions can be captured
 ([verification](/DOCS/test_results/2026-12-11-516-slice-6-verification.md),
 [operator guidance](/DOCS/deployment/gateway-cancellation-and-capture.md)).
 
-**All six gateway slices are complete, offline only.** #516 stays open. Not verified:
-live compatibility of any route, native Ollama usage semantics, the PA-05b and PA-05c
-integration requirements, packaging, and deployment (PA-06, PA-07). Nothing was deployed
-under these slices ([what remains](/specs/022-tool-capable-gateway/plan.md#after-the-six-slices-not-verified)).
+**All six gateway slices are complete, offline only, and #516 is closed on that basis.**
+This is not production readiness. Not verified, tracked in #535: live compatibility of any
+route, native Ollama usage semantics, live integration with the external runtime,
+packaging and deployment (PA-06, PA-07). Nothing was deployed under these slices. Reported
+by the owner for the external runtime (2026-12-12): PA-05a and PA-05b closed, with no live
+Foundry integration; PA-05c (monetary accounting) is in specification review and not
+authorized ([what remains](/specs/022-tool-capable-gateway/plan.md#after-the-six-slices-not-verified)).
 
 ## Known issues
 
