@@ -2,7 +2,7 @@
 
 Implements [spec.md](spec.md) under #516, one slice at a time. Each slice is
 test-first, mergeable on its own and needs the owner's authorization before it
-starts. Slices 1 through 5 have merged. Slice 6 is specified and approved (2026-12-11) under #516; its implementation is authorized and unmerged until the owner accepts it.
+starts. All six slices have merged (the last on 2026-12-12).
 
 ## Slices
 
@@ -13,7 +13,21 @@ starts. Slices 1 through 5 have merged. Slice 6 is specified and approved (2026-
 | 3 | `nvidia_nim`, `groq`, `openrouter`, `anthropic` routes ([slice-3-provider-routes.md](slice-3-provider-routes.md)) | Delivered, merged with PR #526 (a730673, 2026-12-11) ([verification](/DOCS/test_results/2026-12-10-516-slice-3-verification.md)) |
 | 4 | Native Ollama adapter ([slice-4-native-ollama.md](slice-4-native-ollama.md)) | Delivered, merged with PR #529 (c1f6b8a, 2026-12-11) ([verification](/DOCS/test_results/2026-12-11-516-slice-4-verification.md)) |
 | 5 | Declared prices and money limits (money accounting must not assume one outbound gateway request is one billed inference: OpenRouter can route inside its own infrastructure) ([slice-5-declared-prices.md](slice-5-declared-prices.md)) | Delivered with PR #531 at d3d8600 |
-| 6 | [Cancellation, capture and privacy](slice-6-cancellation-capture-privacy.md) | Specification merged with PR #532 (a7f1c6a, 2026-12-11); implemented on a draft PR, unmerged until the owner accepts it ([verification](/DOCS/test_results/2026-12-11-516-slice-6-verification.md), [operator guidance](/DOCS/deployment/gateway-cancellation-and-capture.md)) |
+| 6 | [Cancellation, capture and privacy](slice-6-cancellation-capture-privacy.md) | Delivered, merged with PR #533 (accepted by the owner at 43c7c6a, merge commit 98bf6eb, 2026-12-12); specification merged with PR #532 ([verification](/DOCS/test_results/2026-12-11-516-slice-6-verification.md), [operator guidance](/DOCS/deployment/gateway-cancellation-and-capture.md)) |
+
+## After the six slices: not verified
+
+The six slices are the gateway implementation, verified **offline** against a mock
+provider. None of the following is done or claimed. Each needs its own authorization.
+
+| Item | What is outstanding |
+| --- | --- |
+| Live compatibility | No route has run against a live provider: request acceptance, reply and error shapes, usage, finish reasons, billing behavior |
+| Native Ollama usage validation | The five [PA-05 live-validation requirements](slice-4-native-ollama.md#pa-05-integration-requirements-owner-2026-12-11); usage stays `source: "unknown"` until then |
+| PA-05b (runtime) | Its own contract and accounting: cancel by closing the request, keep the reservation when no reply arrives, schedule no further turn or tool from a late reply, omit `X-LLM-Capture` ([slice 6 contract](slice-6-cancellation-capture-privacy.md#caller-and-gateway-contract)). The test's decision model is a reference, not the runtime's code |
+| PA-05c | Named by the owner as an outstanding integration requirement (2026-12-12); its scope is not defined in this repository |
+| Packaging and deployment (PA-06, PA-07) | Not packaged for the runtime and not deployed: the read-only token volume (mode 0644), caller-token provisioning, operator-wide capture left off (requirement C4), multi-worker start-up on a shared volume |
+| Carried limitations | Proxy and private CA support (#525); DNS and certificate failure classification; admission-to-worker latency against pin lifetime |
 
 ## Slice 1 design
 

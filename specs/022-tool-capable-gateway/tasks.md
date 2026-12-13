@@ -232,3 +232,10 @@ privacy-fixture timeout is not investigated.
 Not in this slice: a cancellation endpoint, a provider kill guarantee, a caller veto or
 capture discovery API, any new mandatory request or response member, PeriAgent's own
 behavior, streaming, live inference, deployment.
+- [x] S6-5 Source-review corrections, test first: stalled-writer exit (face906),
+      finalization under external cancellation (1c81e0f), quota race (57c4cae); owner
+      acceptance at 43c7c6a; merged with PR #533 (98bf6eb, 2026-12-12); closure records
+      (spec, plan, tasks, slice, status, verification).
+
+All six slices are complete offline. What is not verified is listed in
+[the plan](plan.md#after-the-six-slices-not-verified).

@@ -3,7 +3,7 @@ title: "Gateway slice 6 (cancellation, capture, privacy): verification"
 date: 2026-12-11
 type: test-result
 status: current
-summary: "After the owner's source review, three corrections (stalled-writer exit, external-cancellation finalization, quota race): see the corrections section, whose figures supersede these. At the reviewed head 4d3232d, offline: 114 new tests (1,952 gateway tests collected; full llm_service 2,161 passed, 22 skipped by design, only the two known baseline failures); ruff clean; scoped Pyright 0, whole-project llm_service Pyright unchanged; 8 deliberate breaks all caught (two only after tests were strengthened); the same disconnect tests fail on main. Production diff: 5 files, +475/-11. Caller disconnect cancels the exchange; capture is bounded, diagnostic and never a dependency. No live inference, no provider spending, no deployment; the implementation is unmerged until the owner accepts it."
+summary: "After the owner's source review, three corrections (stalled-writer exit, external-cancellation finalization, quota race): see the corrections section, whose figures supersede these. At the reviewed head 4d3232d, offline: 114 new tests (1,952 gateway tests collected; full llm_service 2,161 passed, 22 skipped by design, only the two known baseline failures); ruff clean; scoped Pyright 0, whole-project llm_service Pyright unchanged; 8 deliberate breaks all caught (two only after tests were strengthened); the same disconnect tests fail on main. Production diff: 5 files, +475/-11. Caller disconnect cancels the exchange; capture is bounded, diagnostic and never a dependency. No live inference, no provider spending, no deployment. Accepted at 43c7c6a and merged with PR #533 (98bf6eb)."
 tags: [llm-service, gateway, cancellation, capture, privacy, phase-6]
 related:
   - "[Slice 6 specification](/specs/022-tool-capable-gateway/slice-6-cancellation-capture-privacy.md)"
@@ -15,8 +15,8 @@ related:
 
 Part of #516, Phase 6 workstream A. The owner approved the specification on 2026-12-11
 (decisions D1 to D10, requirements C1 to C4) and it merged with PR #532 (`a7f1c6a`).
-This implementation is draft PR #533 and **is not merged without the owner's
-acceptance**. Offline only: the loopback mock provider, a per-test network guard that
+The implementation is PR #533, accepted by the owner at `43c7c6a` and
+merged on 2026-12-12 ([closure](#closure)). Offline only: the loopback mock provider, a per-test network guard that
 fails any other connection, and one real `uvicorn` socket on the loopback interface.
 No deployment, container recreation, live inference or provider spending.
 
@@ -108,10 +108,10 @@ Five files, +475 / -11: `gateway/disconnect.py` (new, 86), `gateway/capture.py` 
 
 ## PA-05b implications
 
-None of the wire changed. Until this merges, a caller disconnect does nothing on `main`:
-the runtime must treat a call it abandoned as `possibly_sent` and keep its reservation,
-and expect the gateway call to run until the provider answers or the call's deadline.
-After it merges the gateway releases its connection promptly, but accounting is the same.
+None of the wire changed. A caller disconnect now releases the gateway's provider
+connection promptly; before PR #533 the call ran until the provider answered or its
+deadline. Accounting is the same either way: the runtime treats a call it abandoned as
+`possibly_sent` and keeps its reservation.
 Ordinary requests omit `X-LLM-Capture`; capture never decides accounting; the default
 packaged deployment must not enable operator-wide capture (PA-06/PA-07, requirement C4).
 
@@ -164,3 +164,17 @@ records only, not process memory and not serialization copies.
 | Deliberate breaks, isolated copies | 7 of 7 caught: non-daemon writer, no exit grace, two writers, a lock shared with Ask's writes, no finalization on external cancellation, external cancellation swallowed, watcher awaited before the success log |
 | Production diff against `4d3232d` | 3 files, +82 / -27 (`capture.py`, `completions.py`, a docstring in `provider_capture.py`) |
 | Production diff against `main` | 5 files, +534 / -15 |
+
+## Closure
+
+| Item | Value |
+| --- | --- |
+| Accepted head | `43c7c6a`, by the owner, including findings F1 to F3, the single-writer design and the limitations above |
+| Before merge | head unchanged, five required checks green, clean tree, `main` still at `a7f1c6a` |
+| Merge | PR #533, merge commit `98bf6eb8f448e8baa10c7dc5c89f82c0cb835406`, 2026-12-12 |
+| Checks on merged `main` | lint, unit-tests, integration-tests, bounded-memory and frontend-contract all passed on `98bf6eb` ([run](https://github.com/sankar-ramamoorthy/rag-foundry-universal/actions/runs/49061169278)) |
+| Issue | #516 stays open |
+
+This closes slice 6, the last of the six gateway implementation slices. It is an offline
+result. Live compatibility, packaging, deployment and runtime integration are listed as
+[not verified](/specs/022-tool-capable-gateway/plan.md#after-the-six-slices-not-verified).

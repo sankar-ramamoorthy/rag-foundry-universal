@@ -1205,7 +1205,8 @@ integrity), made and verified; proxy and private CA support is tracked in #525. 
 records, [spec 022](/specs/022-tool-capable-gateway/spec.md) and
 [ADR-060](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md).
 Carried forward, not blockers: live-provider compatibility, DNS and certificate
-failure classification, multi-worker start-up, cancellation and capture (slice 6).
+failure classification, multi-worker start-up, cancellation and capture (since delivered by
+slice 6, below).
 **Slice 3, the NVIDIA NIM, Groq, OpenRouter and Anthropic routes, is implemented,
 verified offline and merged (PR #526, merge commit a730673, 2026-12-11, after the
 owner's source reviews).** The three OpenAI-compatible routes share one adapter with a per-provider
@@ -1255,10 +1256,17 @@ enforces nothing, the runtime owns every budget.
 The [Slice 6 specification](/specs/022-tool-capable-gateway/slice-6-cancellation-capture-privacy.md)
 (caller-disconnect cancellation, bounded diagnostic capture, privacy) under #516 was approved
 by the owner on 2026-12-11 with requirements C1 to C4 and merged as a specification (PR #532).
-It is implemented on a draft PR awaiting owner acceptance, with the three corrections from the
-owner's source review (writer shutdown, external-cancellation finalization, quota race) applied ([verification](/DOCS/test_results/2026-12-11-516-slice-6-verification.md),
-[operator guidance](/DOCS/deployment/gateway-cancellation-and-capture.md)); until that merges,
-a caller disconnect does not stop a gateway call and gateway completions are not captured.
+**Slice 6 is delivered: merged with PR #533 (98bf6eb, accepted at 43c7c6a, 2026-12-12)**,
+after three corrections from the owner's source review (writer shutdown,
+external-cancellation finalization, quota race). A caller disconnect now cancels the
+provider exchange, and gateway completions can be captured
+([verification](/DOCS/test_results/2026-12-11-516-slice-6-verification.md),
+[operator guidance](/DOCS/deployment/gateway-cancellation-and-capture.md)).
+
+**All six gateway slices are complete, offline only.** #516 stays open. Not verified:
+live compatibility of any route, native Ollama usage semantics, the PA-05b and PA-05c
+integration requirements, packaging, and deployment (PA-06, PA-07). Nothing was deployed
+under these slices ([what remains](/specs/022-tool-capable-gateway/plan.md#after-the-six-slices-not-verified)).
 
 ## Known issues
 
