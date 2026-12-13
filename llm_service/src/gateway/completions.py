@@ -18,14 +18,16 @@ The order is fixed, and each step sends nothing if it refuses:
 
 The pinned provider selects the adapter (`ADAPTERS`). Slice 2 served the OpenAI-
 compatible route with a custom address; slice 3 adds the NVIDIA NIM, Groq,
-OpenRouter and Anthropic routes; slice 4 adds native Ollama. Cancellation and
-capture belong to later slices.
+OpenRouter and Anthropic routes; slice 4 adds native Ollama. Slice 6 adds caller-
+disconnect cancellation (`disconnect.py`) and bounded capture.
 """
 
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
 from fastapi import APIRouter, Request
@@ -36,7 +38,9 @@ from src.core.logging_config import describe_error
 from src.gateway import body as bodies
 from src.gateway import (
     anthropic_route,
+    capture,
     completion_request,
+    disconnect,
     ollama_route,
     openai_route,
     pins,
@@ -154,13 +158,61 @@ def _log(
     )
 
 
+def _capture(
+    directory: Optional[Path],
+    claims: Optional[pins.PinClaims],
+    outbound: Optional[Outbound],
+    reply: Optional[Reply],
+    result: Optional[openai_route.Completion],
+    started: float,
+    outcome: str,
+    attempt: str,
+    status: Optional[int],
+) -> None:
+    """One diagnostic record for a call that reached dispatch, handed off without
+    waiting. Never raises, never changes what the caller gets (FR-059)."""
+    if directory is None or claims is None or outbound is None:
+        return
+    try:
+        usage = result.usage if result else None
+        capture.submit(
+            directory,
+            capture.Observation(
+                model=claims.route,
+                provider=claims.provider,
+                connection=claims.name,
+                pin_id=claims.pin_id,
+                outcome=outcome,
+                attempt=attempt,
+                status=status,
+                latency_ms=(time.monotonic() - started) * 1000,
+                request_body=outbound.body,
+                reply_body=reply.body if reply else None,
+                reply_status=reply.status if reply else None,
+                finish_reason=result.provider_finish_reason if result else None,
+                usage_source=(usage or {}).get("source") if result else None,
+                usage=usage,
+                tool_calls=(result.message.get("tool_calls") if result else None),
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("gateway capture not recorded: %s", type(exc).__name__)
+
+
 @router.post("/v1/chat/completions")
 async def create_completion(request: Request) -> JSONResponse:
     claims: Optional[pins.PinClaims] = None
     sent = False
     sizes = ""
+    watch = disconnect.Watch(request)
+    directory: Optional[Path] = None
+    outbound: Optional[Outbound] = None
+    reply: Optional[Reply] = None
+    result: Optional[openai_route.Completion] = None
+    started = time.monotonic()
     try:
         _caller(request)
+        directory = capture.directory_for(request.headers)  # after authentication
         pin_token = request.headers.get(PIN_HEADER)
         verified = pins.verify_connection(pin_token)
         claims = verified.claims
@@ -169,18 +221,59 @@ async def create_completion(request: Request) -> JSONResponse:
         adapter = adapter_for(claims.provider)
         outbound = adapter.build(verified, asked)
         sizes = f"request_bytes={len(outbound.body)}"
+        if await watch.gone_before_send():  # a suspension, but before the last check
+            raise GatewayError.of(
+                "provider_unreachable",
+                "the caller disconnected before the call was sent",
+                provider_attempt="not_sent",
+            )
+        # From here to the first step of the exchange there is no suspension: the
+        # watcher is a task, which only starts when this one next yields.
+        watch.start()
         pins.authorize_dispatch(pin_token, verified)  # synchronous: nothing between
         sent = True  # from here on a request may have left the gateway
-        reply = await transport.exchange(
-            outbound,
-            timeout=asked.timeout_seconds,
-            limit=openai_route.response_limit(asked.max_tokens),
-        )
+        started = time.monotonic()
+        watch.arm()
+        try:
+            reply = await transport.exchange(
+                outbound,
+                timeout=asked.timeout_seconds,
+                limit=openai_route.response_limit(asked.max_tokens),
+            )
+        finally:
+            watch.disarm()
         sizes += f" response_bytes={len(reply.body)}"
         result = adapter.interpret(reply)
         response = _render(claims, result)
+    except transport.AttemptCancelled as cancelled:
+        if not watch.ours():
+            # Not the caller's disconnect alone (a shutdown, say): finalize the
+            # dispatched call once, then let the cancellation propagate.
+            _log(claims, "cancelled", cancelled.attempt, cancelled.status, sizes)
+            _capture(
+                directory, claims, outbound, None, None, started,
+                "cancelled", cancelled.attempt, cancelled.status,
+            )  # fmt: skip
+            raise
+        gone = GatewayError.of(
+            "provider_unreachable",
+            "the caller disconnected during the call",
+            provider_attempt=cancelled.attempt,
+            provider_status=cancelled.status,
+        )
+        _log(claims, gone.code, gone.provider_attempt, gone.provider_status, sizes)
+        _capture(
+            directory, claims, outbound, None, None, started,
+            "cancelled", cancelled.attempt, cancelled.status,
+        )  # fmt: skip
+        return _error(gone)  # nobody is left to read it; the evidence is the log
     except GatewayError as err:
         _log(claims, err.code, err.provider_attempt, err.provider_status, sizes)
+        if sent:
+            _capture(
+                directory, claims, outbound, reply, None, started,
+                err.code, err.provider_attempt, err.provider_status,
+            )  # fmt: skip
         return _error(err)
     except Exception as exc:  # a fault in the gateway itself: say so, say nothing more
         logger.warning("gateway call failed: %s", describe_error(exc))
@@ -190,6 +283,20 @@ async def create_completion(request: Request) -> JSONResponse:
             provider_attempt="possibly_sent" if sent else "not_sent",
         )
         _log(claims, fault.code, fault.provider_attempt, None, sizes)
+        if sent:
+            _capture(
+                directory, claims, outbound, reply, None, started,
+                fault.code, fault.provider_attempt, None,
+            )  # fmt: skip
         return _error(fault)
-    _log(claims, "ok", "response_received", result.status, sizes)
-    return response
+    else:
+        # Every path finalizes before the watcher is awaited below: a cancellation
+        # arriving at that suspension must not lose a dispatched call's record.
+        _log(claims, "ok", "response_received", result.status, sizes)
+        _capture(
+            directory, claims, outbound, reply, result, started,
+            "ok", "response_received", result.status,
+        )  # fmt: skip
+        return response
+    finally:
+        await watch.stop()

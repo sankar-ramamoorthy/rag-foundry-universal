@@ -6,6 +6,10 @@ Routine content edits are tracked by `git log`, not here; this file is
 for changes that affect how the knowledge base itself is organized or
 governed.
 
+## 2026-12-11
+
+Added the [gateway cancellation and capture operator guidance](/DOCS/deployment/gateway-cancellation-and-capture.md) (spec 022 slice 6, #516) and reconciled [ADR-060](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md)'s provider-transport description with the accepted direct HTTP adapter architecture. Documentation only.
+
 ## 2026-11-29
 
 Proposed [ADR-058](/DOCS/adr/ADR-058-route-registration-identity.md) after the [OpenWorker ingestion investigation](/DOCS/notes/2026-11-29-openworker-route-collision.md) traced duplicate database keys to route extraction.

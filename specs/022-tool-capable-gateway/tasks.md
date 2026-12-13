@@ -219,13 +219,13 @@ privacy-fixture timeout is not investigated.
 - [x] S6-0 Specification, plan, tasks, acceptance criteria, FR-010 and FR-023 aligned,
       FR-058 to FR-061 added, ADR-060 provider-library description reconciled (documentation
       only, no new decision); this document set.
-- [ ] S6-1 Disconnect handling wired to the existing transport; one finalization, at most
+- [x] S6-1 Disconnect handling wired to the existing transport; one finalization, at most
       one attempt, complete cleanup, dispatch authorization unchanged (C1).
-- [ ] S6-2 Bounded capture on the same exchange for all six routes, header and global
+- [x] S6-2 Bounded capture on the same exchange for all six routes, header and global
       precedence, stalled-writer isolation and bounded diagnostic work (C2).
-- [ ] S6-3 Disclosure boundaries: structural exclusion of authentication material, scrubbing
+- [x] S6-3 Disclosure boundaries: structural exclusion of authentication material, scrubbing
       as a second layer, drop on failed construction, Ask isolation (C3).
-- [ ] S6-4 PA-05b handoff: caller decision table and traces, operator documentation for C2
+- [x] S6-4 PA-05b handoff: caller decision table and traces, operator documentation for C2
       and C4, Slice 4 validation items kept explicit, verification record, status, CI on the
       final head; report to the owner.
 

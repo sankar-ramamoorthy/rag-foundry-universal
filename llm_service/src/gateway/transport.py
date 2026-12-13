@@ -228,6 +228,30 @@ def _deadline(phase: _Phase) -> GatewayError:
     return _error("provider_timeout", message, "possibly_sent")
 
 
+class AttemptCancelled(asyncio.CancelledError):
+    """The attempt was cancelled (the caller went away, or the task was cancelled).
+
+    Still a ``CancelledError``, so it propagates as one. It carries what the gateway
+    knows of the attempt, by the same rule as a deadline: a status means
+    ``response_received``; the connection never having started to send means
+    ``not_sent``; anything else is ``possibly_sent``. The connection is already closed
+    when this is raised.
+    """
+
+    def __init__(self, attempt: str, status: Optional[int]) -> None:
+        super().__init__()
+        self.attempt = attempt
+        self.status = status
+
+
+def _cancelled(phase: _Phase) -> AttemptCancelled:
+    if phase.status is not None:
+        return AttemptCancelled("response_received", phase.status)
+    if phase.connecting and not phase.sending:
+        return AttemptCancelled("not_sent", None)
+    return AttemptCancelled("possibly_sent", None)
+
+
 def _failure(exc: BaseException, phase: _Phase) -> GatewayError:
     if phase.status is not None:  # a status came back; the reply failed after it
         if isinstance(exc, httpx.TimeoutException):
@@ -265,8 +289,8 @@ async def exchange(outbound: Outbound, *, timeout: float, limit: int) -> Reply:
     """Send the request once and return the provider's status and bounded body.
 
     ``timeout`` is the deadline, in seconds, for the whole attempt. Raises
-    ``GatewayError`` for every way the exchange can fail; cancellation propagates
-    after the connection has been closed.
+    ``GatewayError`` for every way the exchange can fail; cancellation propagates as
+    ``AttemptCancelled`` after the connection has been closed.
     """
     phase = _Phase()
     try:
@@ -275,6 +299,8 @@ async def exchange(outbound: Outbound, *, timeout: float, limit: int) -> Reply:
         )
     except asyncio.TimeoutError:
         raise _deadline(phase) from None
+    except asyncio.CancelledError:
+        raise _cancelled(phase) from None
     except GatewayError:
         raise
     except httpx.HTTPError as exc:
