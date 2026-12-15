@@ -1096,8 +1096,10 @@ phase 1, #439: ended runs, refusal messages, repository checks, limitations and
 rejected citations): the mode is off by default and
 [how to enable it](/DOCS/notes/20261124-enabling-investigate.md) is documented.
 The adapter is verified against mock transports and contract tests, not against
-the real service or a model. Gateway runs, settings, accounting and cancellation
-are not built ([spec 023](/specs/023-periagent-investigate-v1/spec.md)).
+the real service or a model. Every submission selects the Foundry gateway (spec 023
+phase 2, tested offline only). The deployment setup for it, run settings,
+accounting and cancellation are not built
+([spec 023](/specs/023-periagent-investigate-v1/spec.md)).
 The [access enforcement review](/DOCS/notes/20261124-product-api-access-enforcement-review.md)
 (#438, proposed, owner decides) records that no authentication, caller identity or
 rate limit exists in the orchestrator or ingestion service and that all service

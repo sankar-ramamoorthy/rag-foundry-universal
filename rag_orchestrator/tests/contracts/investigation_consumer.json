@@ -55,12 +55,19 @@
     "SubmitRequest": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["repo_id", "question", "model_alias", "expected_generation_id"],
+      "required": [
+        "repo_id",
+        "question",
+        "model_alias",
+        "expected_generation_id",
+        "llm_endpoint"
+      ],
       "properties": {
         "repo_id": { "type": "string" },
         "question": { "type": "string" },
         "model_alias": { "type": "string" },
-        "expected_generation_id": { "type": "string" }
+        "expected_generation_id": { "type": "string" },
+        "llm_endpoint": { "const": "foundry" }
       }
     },
     "SubmitResponse": {

@@ -1,9 +1,9 @@
 # Tasks: Investigate V1
 
-Spec: [spec.md](spec.md). Plan: [plan.md](plan.md). **Only Phase 1 is
-authorized**, and it is done. Later phases are not authorized, including the
-parts whose architecture is accepted in principle. Tests are written before or
-with each change.
+Spec: [spec.md](spec.md). Plan: [plan.md](plan.md). **Phases 1 and 2 are
+authorized and done.** Later phases are not authorized, including the parts whose
+architecture is accepted in principle. Tests are written before or with each
+change.
 
 ## Phase 1: contract and adapter compatibility (#439)
 
@@ -22,11 +22,11 @@ with each change.
 
 ## Phase 2: minimum gateway investigation (#439)
 
-- [ ] T201 Send `llm_endpoint: "foundry"` with the configured connection
+- [x] T201 Send `llm_endpoint: "foundry"` with the configured connection
   (FR-005, AC-05)
-- [ ] T202 Commented `INVESTIGATE_*` and `INVESTIGATION_*` entries in
+- [x] T202 Commented `INVESTIGATE_*` and `INVESTIGATION_*` entries in
   `.env.example`; update the enabling note with connection approval
-- [ ] T203 Offline test of a full gateway-shaped run through the product routes
+- [x] T203 Offline test of a full gateway-shaped run through the product routes
 
 ## Phase 3: secure deployment configuration (#519, #535)
 
@@ -50,6 +50,9 @@ authorized.
   timeout behavior unchanged (AC-13)
 - [ ] T306 Deployment note: SSH forwarding, operator steps, runtime network and
   read-only mount, `/generate` residual for local callers
+- [ ] T310 **Operator, mandatory before deployment**: rotate the investigation
+  service token and `INVESTIGATE_RUN_SECRET`; move from a direct model alias to
+  an approved gateway connection (enabling note)
 - [ ] T307 **Operator**: deploy and record AC-10 and AC-11 (membership,
   connections to known container addresses and to published ports from the
   runtime, gate routes), capture off and distinct tokens (FR-043, FR-044)

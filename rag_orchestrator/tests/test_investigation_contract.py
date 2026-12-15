@@ -154,6 +154,15 @@ def _new_stop_reason(spec):
     spec["components"]["schemas"]["StopReason"]["enum"].append("brand_new")
 
 
+def _drop_gateway_selection(spec):
+    del spec["components"]["schemas"]["SubmitRequest"]["properties"]["llm_endpoint"]
+
+
+def _drop_gateway_value(spec):
+    properties = spec["components"]["schemas"]["SubmitRequest"]["properties"]
+    properties["llm_endpoint"] = {"enum": ["direct"]}
+
+
 @pytest.mark.parametrize(
     "drift",
     [
@@ -163,6 +172,8 @@ def _new_stop_reason(spec):
         _loosen_required,
         _require_more,
         _new_stop_reason,
+        _drop_gateway_selection,
+        _drop_gateway_value,
     ],
 )
 def test_the_check_fails_on_contract_drift(tmp_path, drift):

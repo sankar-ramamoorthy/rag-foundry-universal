@@ -53,3 +53,46 @@ so the unresolved imports hide none.
 - CI: the branch is not pushed.
 - The contract file does not fail or skip anything in CI. Drift in the service's
   contract is found only when someone runs the private check.
+
+## Phase 2 (T201 to T203), 2026-12-14
+
+Offline only. No service, gateway, model or deployment was contacted and nothing
+was spent.
+
+| Check | Result |
+| --- | --- |
+| `rag_orchestrator` pytest (root environment) | 821 passed, 1 skipped (the same live harness) |
+| Gateway run through the product routes, backend built from settings | submit, running, finished and a citation; one submission; no other host contacted |
+| Refusals and unreachability (7 cases), and a gateway failure after admission | one attempt each, `llm_endpoint: "foundry"`, no retry or direct run |
+| Frontend Vitest, `tsc --noEmit` | 85 passed, clean (no frontend change) |
+| Private contract check, 0.11.0-draft | compatible, with the same one erratum |
+
+Run once by hand and not kept in the repository: completed runs carrying
+`gateway`, `effective`, `token_usage` and `cost` built from the private file's
+own schemas (required members, then all members) validate against it and are
+read by the adapter. The committed tests use empty placeholders for them.
+
+### Pyright
+
+Compared as for phase 1, the phase 1 record commit against the staged tree:
+610 errors before and after, none new and none removed. No suppression comment
+was added. The hook still fails on the existing errors (#520).
+
+The phase 2 commit was made with `SKIP=pyright`, approved by the owner **for
+this commit only**, on that comparison. No other hook was skipped.
+
+### Before any deployment
+
+- **Mandatory: rotate the investigation service token and
+  `INVESTIGATE_RUN_SECRET`.** Treat the current local values as potentially
+  exposed (T310).
+- Move from a direct model alias to an approved gateway connection, as described
+  in the [enabling note](/DOCS/notes/20261124-enabling-investigate.md).
+
+### Not verified
+
+- The real investigation service, gateway, any model or network path.
+- That the service honours `llm_endpoint`. Foundry does not read the routing a
+  run reports.
+- That a connection name is approved, or that the gateway accepts a pin for it.
+- CI: the branch is not pushed.

@@ -5,10 +5,10 @@
 **Created**: 2026-12-14
 
 **Status**: Architecture, six phases and issue governance accepted by the owner
-(2026-12-14); revision 3 applies review corrections C1 to C8. **Phase 1 (T101 to
-T105) is authorized**, on a local branch, and is done
-([verification.md](verification.md)). The investigation network with its path
-allowlist gate, and signed submission tickets, are **accepted in principle**
+(2026-12-14); revision 3 applies review corrections C1 to C8. **Phases 1 and 2
+(T101 to T105, T201 to T203) are authorized**, on a local branch, and are done
+offline ([verification.md](verification.md)). The investigation network with its
+path allowlist gate, and signed submission tickets, are **accepted in principle**
 (2026-12-14). That approves the architecture, not Phase 3 or 5 implementation.
 No later phase, deployment, live request or provider spending is authorized.
 

@@ -28,11 +28,57 @@ address, token, secret or model, and none is sent to the browser.
 | `INVESTIGATE_RUN_SECRET` | A long random string. It signs run IDs so a run can only be read back through the repository and generation it was started for. Required for any backend. Changing it makes open run IDs unreadable. |
 | `INVESTIGATION_SERVICE_URL` | Address of the investigation service, reachable from the orchestrator only. `http` backend. |
 | `INVESTIGATION_SERVICE_TOKEN` | Bearer token the service expects. `http` backend. |
-| `INVESTIGATION_MODEL_ALIAS` | The model alias the service should use. The service requires one on every run, and choosing it is the operator's decision. `http` backend. |
+| `INVESTIGATION_MODEL_ALIAS` | The name of an **approved gateway connection**. Every run uses it, and choosing it is the operator's decision. `http` backend. |
 | `INVESTIGATE_DEADLINE_SECONDS` | Per-call deadline to the service, default 120. |
 
 With `http`, if any of the URL, token or alias is missing the mode stays off
-and the orchestrator logs why.
+and the orchestrator logs why. Commented entries for all of these are in
+`.env.example`.
+
+## The model connection
+
+Every submission goes through the Foundry gateway (`llm_endpoint: "foundry"`).
+There is no option to use the service's own direct model aliases, and a refused
+run is not retried another way.
+
+- **The connection must be approved.** The gateway denies by default. Aliases
+  that point to the standard local Ollama have a built-in approval. Anything
+  else needs the administrator to approve it, with `X-Admin-Secret`, through
+  `PUT /v1/gateway/admin/settings`:
+
+  ```json
+  {"approve": [{"kind": "alias", "name": "<connection name>"}]}
+  ```
+
+  Use a model alias, so that the name stands for exactly one model. The
+  [price declaration guide](/DOCS/deployment/gateway-price-declarations.md)
+  describes the same administrator route.
+- **Check the name.** `GET /v1/gateway/limits`, with the gateway caller token,
+  lists the approved connections. `INVESTIGATION_MODEL_ALIAS` must be one of
+  those names.
+- **The service needs the gateway too.** It must be configured with the
+  gateway's address and caller token. Provisioning that for a deployment,
+  including network access, is not built yet
+  ([spec 023](/specs/023-periagent-investigate-v1/spec.md), phase 3, #535).
+
+### Moving from a direct model alias
+
+A deployment that set `INVESTIGATION_MODEL_ALIAS` to one of the service's own
+model aliases has every new run refused once it runs this version. Ask is not
+affected. In this order:
+
+1. Configure the service with the gateway's address and caller token. It needs a
+   network path to the gateway.
+2. Approve the connection (above), unless it is a standard local Ollama alias.
+3. Confirm its name in `GET /v1/gateway/limits`.
+4. Set `INVESTIGATION_MODEL_ALIAS` to that name.
+5. Deploy this version and restart the orchestrator.
+
+## Before any deployment: rotate two secrets
+
+**Mandatory.** Replace `INVESTIGATION_SERVICE_TOKEN` (and the matching value in
+the service) and `INVESTIGATE_RUN_SECRET`; treat the current values as
+potentially exposed. A new run secret makes earlier run IDs unreadable.
 
 ## Trying the screens without the service
 
@@ -49,7 +95,10 @@ These come from the service's contract (0.11.0-draft), not from a run:
 - **A deployment may allow only a limited number of runs.** That is shown as
   "This deployment has no further investigation runs available."
 - **A refusal names its cause** where the service does: the model connection,
-  the repository, a setting and its limit, or an unavailable model gateway.
+  the repository, a setting and its limit, or an unavailable model gateway. No
+  run is started and no direct model is used instead. A service with no gateway
+  configured may be reported as not configured for the repository, because
+  contract 0.11.0 does not say which it is.
 - **`partial` and `none` are normal.** The UI shows the stop reason, the
   limitations the service reported and any rejected citations. A run that ends
   without an answer is shown as `failed` (with its short failure code) or
@@ -76,6 +125,7 @@ The adapter is tested against mock transports. Contract tests check what it
 sends and reads against Foundry's own definitions and always run. The
 comparison with the service's private contract file is run locally with
 `scripts/check_investigation_contract.py`, which fails if the file is absent or
-not the pinned one. It has not been run against the real service or any model.
-Gateway runs, run settings, accounting and cancellation are not built
+not the pinned one. A gateway run is tested offline through the product routes.
+Nothing has been run against the real service, the gateway or any model. Run
+settings, accounting and cancellation are not built
 ([spec 023](/specs/023-periagent-investigate-v1/spec.md), later phases).

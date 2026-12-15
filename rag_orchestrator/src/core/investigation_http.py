@@ -50,6 +50,11 @@ REQUEST_TIMEOUT = httpx.Timeout(30.0)
 
 EvidenceMode = Literal["live", "fixture"]
 
+# Every submission selects the Foundry gateway (spec 023, FR-005). The service
+# treats an absent value as its own direct model aliases, so it is always sent,
+# and a refusal is never retried without it.
+LLM_ENDPOINT = "foundry"
+
 # Setting names Foundry knows. A `field` outside this set is never shown.
 _SETTINGS = frozenset(
     {
@@ -320,7 +325,9 @@ class HttpInvestigationBackend:
             json={
                 "repo_id": repo_id,
                 "question": question,
+                # The name of an approved gateway connection.
                 "model_alias": self._alias,
+                "llm_endpoint": LLM_ENDPOINT,
                 # The generation the user was shown: the service ends the run
                 # `stale_generation` before any model call if it differs.
                 "expected_generation_id": generation_id,

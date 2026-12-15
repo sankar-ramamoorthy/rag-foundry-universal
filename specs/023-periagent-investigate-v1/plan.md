@@ -1,7 +1,7 @@
 # Plan: Investigate V1
 
-Spec: [spec.md](spec.md). Accepted in architecture and phasing; only Phase 1 is
-authorized. The gate and the signed submission ticket are accepted in principle
+Spec: [spec.md](spec.md). Accepted in architecture and phasing; only Phases 1
+and 2 are authorized. The gate and the signed submission ticket are accepted in principle
 (2026-12-14); that does not authorize implementing them.
 
 ## Contract reconciliation (0.3.0 adapter against 0.11.0)
@@ -60,7 +60,7 @@ on `run_in_progress`, a lookup by idempotency key.
 | Phase | Result | Issue | Needs |
 | --- | --- | --- | --- |
 | 1. Contract and adapter compatibility | 0.11.0 states and errors handled; reproducible conformance | #439 | **authorized** |
-| 2. Minimum gateway investigation | submissions go through the gateway; offline proof | #439 | phase 1 |
+| 2. Minimum gateway investigation | submissions go through the gateway; offline proof | #439 | **authorized**, phase 1 |
 | 3. Secure deployment configuration | loopback ports, dedicated network with gate, token volume | #519, #535 | phase 1; operator verification |
 | 4. First unpriced end-to-end run | first integrated checkpoint | #535, #440 | phases 2 and 3, **separate authorization** |
 | 5. Product controls | 5a cancel, 5b recovery and retention, 5c settings and eligibility, 5d accounting, 5e partial findings | #439 | phase 4; 5c needs A1 to A4 and 0.12.0 |

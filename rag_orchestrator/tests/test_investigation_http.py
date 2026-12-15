@@ -107,6 +107,7 @@ def test_submit_sends_the_documented_request():
         "question": "Where is reset?",
         "model_alias": ALIAS,
         "expected_generation_id": GEN,
+        "llm_endpoint": "foundry",
     }
     assert request.url.path == "/v1/investigations"
 
