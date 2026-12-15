@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import type { Schemas } from "./api/client";
-import { stopReasonLabel } from "./components/InvestigatePanel";
+import { InvestigatePanel, MAX_WAIT_MS, stopReasonLabel } from "./components/InvestigatePanel";
 import {
   GEN_A,
   GEN_B,
@@ -221,13 +221,22 @@ describe("supported outcome, recorded excerpts and stop reasons", () => {
     expect(screen.getByText(/The investigation finished\./)).toBeInTheDocument();
   });
 
-  it("labels the documented budget stop reasons and leaves ambiguous ones to the default", async () => {
+  it("labels the documented stop reasons and leaves new ones to the default", async () => {
     const api = enabledApi();
     api.getInvestigation.mockResolvedValue(ok(finished({ stop_reason: "time_budget" })));
     await openAndInvestigate(api);
     expect(await screen.findByText(/It ran out of time\./)).toBeInTheDocument();
-    expect(stopReasonLabel("cost_cap")).toBe("Stopped: cost_cap");
-    expect(stopReasonLabel("scope_mismatch")).toBe("Stopped: scope_mismatch");
+    for (const reason of [
+      "token_budget",
+      "cost_budget",
+      "cost_cap",
+      "cost_unknown",
+      "model_exhausted",
+      "scope_mismatch",
+      "invalid_source",
+    ]) {
+      expect(stopReasonLabel(reason)).not.toBe(`Stopped: ${reason}`);
+    }
   });
 
   it("shows the recorded excerpt, labeled as recorded and not the current source", async () => {
@@ -301,5 +310,85 @@ describe("supported outcome, recorded excerpts and stop reasons", () => {
     await openAndInvestigate(api);
     await screen.findByText("No id");
     expect(screen.queryByRole("button", { name: "Show recorded excerpt" })).toBeNull();
+  });
+});
+
+const ended = (status: "failed" | "cancelled", failure_code: string | null = null): Rec => ({
+  ...runningRecord,
+  status,
+  failure_code,
+});
+
+describe("runs that end without an answer", () => {
+  it.each([
+    ["failed", "worker_timeout", /did not complete \(worker_timeout\)/],
+    ["failed", "llm_unavailable", /model gateway was unavailable/],
+    ["cancelled", null, /was cancelled/],
+  ] as const)("shows a %s run (%s) as its own result and stops polling", async (status, code, says) => {
+    const api = enabledApi();
+    api.getInvestigation.mockResolvedValue(ok(ended(status, code)));
+    await openAndInvestigate(api);
+    expect(await screen.findByText(says)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("No findings were recorded.")).toBeNull();
+    const calls = api.getInvestigation.mock.calls.length;
+    await new Promise((r) => setTimeout(r, 30));
+    expect(api.getInvestigation.mock.calls.length).toBe(calls);
+  });
+});
+
+describe("limitations and rejected citations", () => {
+  it("shows both, with each rejection's reason", async () => {
+    const api = enabledApi();
+    api.getInvestigation.mockResolvedValue(
+      ok(
+        finished({
+          limitations: ["Only one file was read."],
+          rejected_citations: [{ statement: "Mail is sent here.", reason: "the lines were not read" }],
+        }),
+      ),
+    );
+    await openAndInvestigate(api);
+    expect(await screen.findByRole("heading", { name: "Limitations" })).toBeInTheDocument();
+    expect(screen.getByText("Only one file was read.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Rejected citations" })).toBeInTheDocument();
+    expect(screen.getByText(/Mail is sent here\./)).toHaveTextContent("the lines were not read");
+  });
+
+  it("adds no empty sections when there are none", async () => {
+    await openAndInvestigate(enabledApi());
+    await screen.findByText(/Partial: some statements/);
+    expect(screen.queryByRole("heading", { name: "Limitations" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Rejected citations" })).toBeNull();
+  });
+});
+
+describe("long runs", () => {
+  it("waits longer than the longest run plus its worker allowance", () => {
+    expect(MAX_WAIT_MS).toBeGreaterThanOrEqual(330_000);
+  });
+
+  it("offers to check again instead of giving up, and shows a later result", async () => {
+    const api = enabledApi();
+    api.getInvestigation.mockResolvedValue(ok(runningRecord));
+    const user = userEvent.setup();
+    render(
+      <InvestigatePanel
+        api={api}
+        repoId={REPO_A}
+        generationId={GEN_A}
+        pollMs={5}
+        maxWaitMs={10}
+        onOpenSource={vi.fn()}
+        onStale={vi.fn()}
+      />,
+    );
+    await user.type(screen.getByRole("textbox"), "q");
+    await user.click(screen.getByRole("button", { name: "Investigate" }));
+    const again = await screen.findByRole("button", { name: "Check again" });
+    api.getInvestigation.mockResolvedValue(ok(finished()));
+    await user.click(again);
+    expect(await screen.findByText(/Partial: some statements/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
   });
 });

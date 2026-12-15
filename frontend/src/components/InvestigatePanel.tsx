@@ -40,7 +40,20 @@ const STOP_REASONS: Readonly<Record<string, string>> = {
   foundry_unavailable:
     "The investigation could not reach the repository service.",
   context_exceeded: "The model's context limit was reached.",
+  token_budget: "It reached the run's token budget.",
+  cost_budget: "It reached the run's money budget.",
+  cost_cap: "The investigation service's spending limit stopped it.",
+  cost_unknown:
+    "The investigation service could not establish the cost, so it stopped.",
+  model_exhausted: "The model could not continue.",
+  scope_mismatch:
+    "It received evidence outside the requested repository or generation.",
+  invalid_source: "It received source it could not verify.",
 };
+
+/** Longer than the longest run the service allows (300 s of wall time) plus
+ * its worker allowance. After this the user can ask again; the run goes on. */
+export const MAX_WAIT_MS = 330_000;
 
 export function stopReasonLabel(reason: string | null | undefined): string {
   if (!reason) return "";
@@ -52,7 +65,7 @@ export function InvestigatePanel({
   repoId,
   generationId,
   pollMs = 2000,
-  maxWaitMs = 300_000,
+  maxWaitMs = MAX_WAIT_MS,
   onOpenSource,
   onStale,
 }: {
@@ -96,12 +109,17 @@ export function InvestigatePanel({
         return;
       }
       patch(key, { record: result.data, error: null });
-      if (result.data.status === "finished") return;
+      if (result.data.status !== "running") return;
       if (Date.now() > deadline) {
         patch(key, { timedOut: true });
         return;
       }
     }
+  }
+
+  function checkAgain(key: number, runId: string) {
+    patch(key, { timedOut: false });
+    void track(key, runId);
   }
 
   async function submit(event: FormEvent) {
@@ -162,6 +180,7 @@ export function InvestigatePanel({
           run={run}
           sessionGenerationId={generationId}
           onOpenSource={onOpenSource}
+          onCheckAgain={checkAgain}
         />
       ))}
     </section>
@@ -235,12 +254,14 @@ function RunView({
   run,
   sessionGenerationId,
   onOpenSource,
+  onCheckAgain,
 }: {
   api: ProductApi;
   repoId: string;
   run: Run;
   sessionGenerationId: string;
   onOpenSource: (target: ViewerTarget) => void;
+  onCheckAgain: (key: number, runId: string) => void;
 }) {
   const { record } = run;
   return (
@@ -248,7 +269,26 @@ function RunView({
       <h3>{run.question}</h3>
       {run.error ? <ErrorNotice error={run.error} /> : null}
       {record && record.status === "running" && !run.error ? (
-        <p role="status">{run.timedOut ? "Still running after a long wait. It may not finish; you can start a new run." : "Running…"}</p>
+        run.timedOut ? (
+          <p role="status">
+            Still running after a long wait.{" "}
+            <button type="button" onClick={() => onCheckAgain(run.key, record.run_id)}>
+              Check again
+            </button>
+          </p>
+        ) : (
+          <p role="status">Running…</p>
+        )
+      ) : null}
+      {record && record.status === "failed" ? (
+        <p role="status">
+          {record.failure_code === "llm_unavailable"
+            ? "The investigation did not complete: the model gateway was unavailable."
+            : `The investigation did not complete (${record.failure_code ?? "unknown"}).`}
+        </p>
+      ) : null}
+      {record && record.status === "cancelled" ? (
+        <p role="status">The investigation was cancelled. It has no answer.</p>
       ) : null}
       {record && record.status === "finished" ? (
         <>
@@ -329,6 +369,31 @@ function RunView({
           ) : (
             <p>None reported.</p>
           )}
+          {record.limitations && record.limitations.length > 0 ? (
+            <>
+              <h4>Limitations</h4>
+              <ul>
+                {record.limitations.map((limitation, i) => (
+                  <li key={i}>{limitation}</li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+          {record.rejected_citations && record.rejected_citations.length > 0 ? (
+            <>
+              <h4>Rejected citations</h4>
+              <p className="meta">
+                Verification refused these, so the statements are not supported.
+              </p>
+              <ul>
+                {record.rejected_citations.map((item, i) => (
+                  <li key={i}>
+                    {item.statement} <span className="meta">({item.reason})</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
         </>
       ) : null}
     </article>

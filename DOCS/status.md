@@ -1091,11 +1091,13 @@ steps and the steps that mutate or stop the stack were not run there, because th
 frontend port is bound to localhost. The run exposed a duplicate-line defect in the
 Orient limits (#453, fix in #454, not yet deployed).
 Investigate (#439) is built on Foundry's side and merged, and its HTTP adapter to
-the investigation service was added from the service's published OpenAPI artifact
-(0.3.0-draft, released by the owner): the mode is off by default and
+the investigation service follows its contract version 0.11.0-draft (spec 023
+phase 1, #439: ended runs, refusal messages, repository checks, limitations and
+rejected citations): the mode is off by default and
 [how to enable it](/DOCS/notes/20261124-enabling-investigate.md) is documented.
-The adapter is verified against mock transports and a schema conformance test,
-not against the real service or a model.
+The adapter is verified against mock transports and contract tests, not against
+the real service or a model. Gateway runs, settings, accounting and cancellation
+are not built ([spec 023](/specs/023-periagent-investigate-v1/spec.md)).
 The [access enforcement review](/DOCS/notes/20261124-product-api-access-enforcement-review.md)
 (#438, proposed, owner decides) records that no authentication, caller identity or
 rate limit exists in the orchestrator or ingestion service and that all service

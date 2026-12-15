@@ -1,0 +1,207 @@
+{
+  "about": "Foundry's own statement of what it sends to and reads from the investigation service (spec 023, FR-050). Not a copy of the service's contract. tests run it always; scripts/check_investigation_contract.py compares it with the service's private file.",
+  "pinned": {
+    "version": "0.11.0-draft",
+    "sha256": "28a9ab902bddd3669d0f8fffaa45a372f482533a8816aecfa0bc59874b25c9f1",
+    "errata": [
+      {
+        "method": "post",
+        "declared": "/v1/investigations/{run_id}",
+        "served": "/v1/investigations/{run_id}/cancel"
+      }
+    ]
+  },
+  "routes": [
+    ["post", "/v1/investigations"],
+    ["get", "/v1/investigations/{run_id}"],
+    ["get", "/v1/investigations/{run_id}/citations/{citation_id}"],
+    ["post", "/v1/investigations/{run_id}/cancel"]
+  ],
+  "statuses": ["queued", "running", "completed", "failed", "cancelled"],
+  "stop_reasons": [
+    "finished",
+    "tool_call_budget",
+    "model_call_budget",
+    "byte_budget",
+    "time_budget",
+    "repeated_action",
+    "invalid_model_output",
+    "model_exhausted",
+    "stale_generation",
+    "scope_mismatch",
+    "invalid_source",
+    "foundry_unavailable",
+    "model_unavailable",
+    "context_exceeded",
+    "cost_cap",
+    "cost_unknown",
+    "token_budget",
+    "cost_budget"
+  ],
+  "error_codes": [
+    "unauthorized",
+    "unavailable_selection",
+    "run_in_progress",
+    "run_authorization_used",
+    "idempotency_conflict",
+    "citation_not_found",
+    "invalid_setting",
+    "over_ceiling",
+    "unsupported_setting",
+    "llm_unavailable",
+    "ceilings_unavailable"
+  ],
+  "definitions": {
+    "SubmitRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repo_id", "question", "model_alias", "expected_generation_id"],
+      "properties": {
+        "repo_id": { "type": "string" },
+        "question": { "type": "string" },
+        "model_alias": { "type": "string" },
+        "expected_generation_id": { "type": "string" }
+      }
+    },
+    "SubmitResponse": {
+      "type": "object",
+      "required": ["run_id"],
+      "properties": {
+        "run_id": { "type": "string" },
+        "status": { "type": "string" }
+      }
+    },
+    "ActiveInvestigation": {
+      "type": "object",
+      "required": ["status", "evidence_mode", "repo_id"],
+      "properties": {
+        "status": { "enum": ["queued", "running"] },
+        "evidence_mode": { "enum": ["live", "fixture"] },
+        "repo_id": { "type": "string" }
+      }
+    },
+    "CompletedInvestigation": {
+      "type": "object",
+      "required": ["status", "evidence_mode", "repo_id", "provenance", "answer"],
+      "properties": {
+        "status": { "enum": ["completed"] },
+        "evidence_mode": { "enum": ["live", "fixture"] },
+        "repo_id": { "type": "string" },
+        "provenance": {
+          "type": "object",
+          "required": ["repo_id", "generation_id"],
+          "properties": {
+            "repo_id": { "type": "string" },
+            "generation_id": { "type": "string" }
+          }
+        },
+        "answer": {
+          "type": "object",
+          "required": ["completion", "stop_reason"],
+          "properties": {
+            "completion": { "type": "string" },
+            "stop_reason": { "type": "string" },
+            "findings": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["statement"],
+                "properties": {
+                  "statement": { "type": "string" },
+                  "citations": {
+                    "type": "array",
+                    "items": { "$ref": "#/components/schemas/Citation" }
+                  }
+                }
+              }
+            },
+            "unresolved": { "type": "array", "items": { "type": "string" } },
+            "limitations": { "type": "array", "items": { "type": "string" } },
+            "unsupported": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["statement"],
+                "properties": {
+                  "statement": { "type": "string" },
+                  "reasons": { "type": "array", "items": { "type": "string" } }
+                }
+              }
+            },
+            "rejected_citations": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["finding_statement", "reason"],
+                "properties": {
+                  "finding_statement": { "type": "string" },
+                  "reason": { "type": "string" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "FailedInvestigation": {
+      "type": "object",
+      "required": ["status", "evidence_mode", "repo_id", "failure"],
+      "properties": {
+        "status": { "enum": ["failed"] },
+        "evidence_mode": { "enum": ["live", "fixture"] },
+        "repo_id": { "type": "string" },
+        "failure": {
+          "type": "object",
+          "required": ["code"],
+          "properties": { "code": { "type": "string" } }
+        }
+      }
+    },
+    "CancelledInvestigation": {
+      "type": "object",
+      "required": ["status", "evidence_mode", "repo_id"],
+      "properties": {
+        "status": { "enum": ["cancelled"] },
+        "evidence_mode": { "enum": ["live", "fixture"] },
+        "repo_id": { "type": "string" }
+      }
+    },
+    "Citation": {
+      "type": "object",
+      "required": ["id", "repo_id", "generation_id", "path", "start_line", "end_line"],
+      "properties": {
+        "id": { "type": "string" },
+        "repo_id": { "type": "string" },
+        "generation_id": { "type": "string" },
+        "path": { "type": "string" },
+        "start_line": { "type": "integer" },
+        "end_line": { "type": "integer" }
+      }
+    },
+    "CitationResponse": {
+      "type": "object",
+      "required": ["citation", "text", "evidence_mode"],
+      "properties": {
+        "citation": { "$ref": "#/components/schemas/Citation" },
+        "text": { "type": "string" },
+        "evidence_mode": { "enum": ["live", "fixture"] }
+      }
+    },
+    "Error": {
+      "type": "object",
+      "required": ["detail"],
+      "properties": {
+        "detail": {
+          "type": "object",
+          "required": ["code"],
+          "properties": {
+            "code": { "type": "string" },
+            "message": { "type": "string" },
+            "field": { "type": "string" },
+            "limit": { "type": ["number", "string", "array"] }
+          }
+        }
+      }
+    }
+  }
+}

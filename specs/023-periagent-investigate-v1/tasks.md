@@ -5,17 +5,17 @@ authorized.** Tests are written before or with each change.
 
 ## Phase 1: contract and adapter compatibility (#439)
 
-- [ ] T101 Conformance: consumer definitions and fixtures, never skipped; checker
+- [x] T101 Conformance: consumer definitions and fixtures, never skipped; checker
   script with pinned SHA-256 and listed errata; remove the skip-if-absent test
   (FR-050, FR-051, AC-12)
-- [ ] T102 Adapter: `cancelled` and new error codes; `unavailable_selection` by
+- [x] T102 Adapter: `cancelled` and new error codes; `unavailable_selection` by
   `field` (FR-001, FR-003, FR-006, AC-01, AC-03)
-- [ ] T103 Adapter and route: validate `repo_id` and `provenance.repo_id`
+- [x] T103 Adapter and route: validate `repo_id` and `provenance.repo_id`
   (FR-002, AC-02)
-- [ ] T104 Product record: `limitations`, `rejected_citations`, `failed` and
+- [x] T104 Product record: `limitations`, `rejected_citations`, `failed` and
   `cancelled` statuses, never reported stale; regenerate OpenAPI and types
   (FR-013)
-- [ ] T105 UI: show limitations and rejected citations; new stop reasons; wait
+- [x] T105 UI: show limitations and rejected citations; new stop reasons; wait
   330 s and offer "check again" (FR-031, AC-08)
 
 ## Phase 2: minimum gateway investigation (#439)

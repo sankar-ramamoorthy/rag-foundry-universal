@@ -2,7 +2,8 @@
 """
 Issue #439: the HTTP adapter to the investigation service. The service is
 replaced by an httpx mock transport that answers with bodies shaped as the
-service's published schema (0.3.0-draft) describes. No network, no model.
+service's contract (see tests/contracts/investigation_consumer.json)
+describes. No network, no model.
 """
 
 import asyncio
@@ -15,6 +16,18 @@ from uuid import uuid4
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from investigation_bodies import (
+    ALIAS,
+    GEN,
+    OTHER,
+    REPO,
+    RUN,
+    active,
+    citation,
+    completed,
+    error,
+    rejected,
+)
 
 from src.api.v1 import product_investigate, product_routes
 from src.api.v1.main import app
@@ -24,88 +37,14 @@ from src.core.investigation import (
     BackendRefused,
     BackendUnavailable,
     CitationNotFound,
-    RunFailed,
 )
 from src.core.investigation_http import MAX_RESPONSE_BYTES, HttpInvestigationBackend
 
 pytestmark = pytest.mark.unit
 
-REPO = "00000000-0000-4000-8000-000000000001"
-GEN = "00000000-0000-4000-8000-000000000002"
-OTHER = "00000000-0000-4000-8000-000000000003"
-RUN = "11111111-1111-4111-8111-111111111111"
 TOKEN = "tok-SECRET-9f3a"
 HOST = "investigation.internal.example"
-ALIAS = "alias-one"
 SECRET = "run-secret"
-
-
-def citation(cid="c1", **over):
-    base = {
-        "id": cid,
-        "read": 0,
-        "repo_id": REPO,
-        "generation_id": GEN,
-        "commit_sha": None,
-        "path": "app/auth.py",
-        "start_line": 10,
-        "end_line": 14,
-        "text_sha256": "a" * 64,
-    }
-    base.update(over)
-    return base
-
-
-def completed(**over):
-    body = {
-        "run_id": RUN,
-        "status": "completed",
-        "created_at": "2026-11-24T20:00:00Z",
-        "updated_at": "2026-11-24T20:01:00Z",
-        "repo_id": REPO,
-        "model_alias": ALIAS,
-        "evidence_mode": "live",
-        "record_id": "r" * 16,
-        "provenance": {
-            "repo_id": REPO,
-            "generation_id": GEN,
-            "commit_sha": None,
-            "client_kind": "http",
-            "base_url_sha256": "b" * 64,
-        },
-        "stop_reason": "finished",
-        "answer": {
-            "completion": "partial",
-            "findings": [
-                {"statement": "Reset is in auth.py.", "citations": [citation()]}
-            ],
-            "unresolved": ["email template not read"],
-            "limitations": ["one file read"],
-            "unsupported": [],
-            "rejected_citations": [],
-            "stop_reason": "repeated_action",
-        },
-    }
-    body.update(over)
-    return body
-
-
-def active(status="running", **over):
-    base = {
-        "run_id": RUN,
-        "status": status,
-        "created_at": "2026-11-24T20:00:00Z",
-        "updated_at": "2026-11-24T20:00:05Z",
-        "repo_id": REPO,
-        "model_alias": ALIAS,
-        "evidence_mode": "live",
-    }
-    base.update(over)
-    return base
-
-
-def error(code, message="m"):
-    return {"detail": {"code": code, "message": message}}
 
 
 class Service:
@@ -266,17 +205,101 @@ def test_unsupported_statements_and_rejected_citations_are_not_hidden():
     assert any("1 citation(s) were rejected" in n for n in got.limitations)
 
 
-def test_failed_run_raises_with_its_failure_code():
+@pytest.mark.parametrize(
+    "body, state, code",
+    [
+        (
+            active("failed", failure={"code": "worker_timeout"}),
+            "failed",
+            "worker_timeout",
+        ),
+        (
+            active("failed", failure={"code": "llm_unavailable"}),
+            "failed",
+            "llm_unavailable",
+        ),
+        (active("failed", failure={"code": "<b>not a code</b>"}), "failed", "unknown"),
+        (active("cancelled"), "cancelled", None),
+    ],
+)
+def test_failed_and_cancelled_runs_are_states_not_errors(body, state, code):
     svc = Service()
-    svc.on(
-        "GET",
-        f"/v1/investigations/{RUN}",
-        200,
-        active("failed", failure={"code": "worker_timeout"}),
-    )
-    with pytest.raises(RunFailed) as caught:
-        run(backend(svc).status(RUN))
-    assert caught.value.code == "worker_timeout"
+    svc.on("GET", f"/v1/investigations/{RUN}", 200, body)
+    got = run(backend(svc).status(RUN))
+    assert (got.state, got.failure_code, got.repo_id) == (state, code, REPO)
+
+
+def test_rejected_citations_keep_their_statement_and_reason():
+    body = completed()
+    body["answer"]["rejected_citations"] = [rejected()]
+    svc = Service()
+    svc.on("GET", f"/v1/investigations/{RUN}", 200, body)
+    (item,) = run(backend(svc).status(RUN)).rejected_citations
+    assert item.statement == "Mail is sent by auth.py."
+    assert item.reason == "the cited lines were not read"
+
+
+def test_the_repository_of_the_run_and_of_its_provenance_are_reported():
+    body = completed()
+    body["provenance"]["repo_id"] = OTHER
+    svc = Service()
+    svc.on("GET", f"/v1/investigations/{RUN}", 200, body)
+    got = run(backend(svc).status(RUN))
+    assert (got.repo_id, got.provenance_repo_id) == (REPO, OTHER)
+
+
+# --- refusals ---
+
+
+def _refusal(status, code, **detail):
+    svc = Service()
+    svc.on("POST", "/v1/investigations", status, error(code, "THEIR TEXT", **detail))
+    with pytest.raises(BackendRefused) as caught:
+        run(backend(svc).submit(REPO, GEN, "q"))
+    assert "THEIR TEXT" not in caught.value.message
+    return caught.value.message
+
+
+@pytest.mark.parametrize(
+    "detail, says",
+    [
+        ({"field": "model_alias"}, "cannot use the configured model connection"),
+        ({"field": "repo_id"}, "not configured to investigate this repository"),
+        ({}, "not configured to investigate this repository"),
+        ({"field": "llm_endpoint"}, "refused this selection"),
+        ({"field": "something_new"}, "refused this selection"),
+        ({"field": 7}, "refused this selection"),
+    ],
+)
+def test_unavailable_selection_is_reported_by_its_field(detail, says):
+    assert says in _refusal(422, "unavailable_selection", **detail)
+
+
+@pytest.mark.parametrize(
+    "code", ["invalid_setting", "over_ceiling", "unsupported_setting"]
+)
+def test_a_refused_setting_names_only_what_foundry_knows(code):
+    known = _refusal(422, code, field="wall_seconds", limit=300)
+    assert "wall_seconds" in known and "300" in known
+    assert "[10, 300]" not in known
+    assert "10 to 300" in _refusal(422, code, field="max_tokens", limit=[10, 300])
+    assert "1.5" in _refusal(422, code, field="max_cost_usd", limit="1.5")
+    unknown = _refusal(422, code, field="<script>", limit="<script>")
+    assert "<script>" not in unknown
+    assert "json" not in _refusal(422, code, field="action_mode", limit=["json"])
+
+
+@pytest.mark.parametrize(
+    "status, code, says",
+    [
+        (503, "llm_unavailable", "model gateway is unavailable"),
+        (503, "ceilings_unavailable", "could not apply its limits"),
+        (500, "ceilings_unavailable", "could not apply its limits"),
+        (409, "idempotency_conflict", "different submission"),
+    ],
+)
+def test_other_refusals_have_their_own_message(status, code, says):
+    assert says in _refusal(status, code)
 
 
 def test_unknown_values_are_tolerated():
@@ -563,18 +586,64 @@ def test_service_reported_stale_generation_is_stale_with_the_observed_generation
     assert r.json()["error"]["details"]["current_generation_id"] == OTHER
 
 
-def test_a_failed_run_is_an_unavailable_error_with_its_code(product):
+@pytest.mark.parametrize(
+    "body, status, code",
+    [
+        (
+            active("failed", failure={"code": "worker_failed"}),
+            "failed",
+            "worker_failed",
+        ),
+        (active("cancelled"), "cancelled", None),
+    ],
+)
+def test_failed_and_cancelled_are_records_even_after_a_reindex(
+    product, body, status, code
+):
     run_id = _start(product)
-    product.service.on(
-        "GET",
-        f"/v1/investigations/{RUN}",
-        200,
-        active("failed", failure={"code": "worker_failed"}),
-    )
+    product.current = OTHER
+    product.service.on("GET", f"/v1/investigations/{RUN}", 200, body)
     r = _poll(product, run_id)
-    assert r.status_code == 503
-    assert r.json()["error"]["code"] == "unavailable"
-    assert r.json()["error"]["details"]["failure_code"] == "worker_failed"
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert (got["status"], got["failure_code"]) == (status, code)
+    assert got["findings"] == [] and got["outcome"] is None
+
+
+def test_a_finished_record_carries_limitations_and_rejected_citations(product):
+    run_id = _start(product)
+    body = completed()
+    body["answer"]["rejected_citations"] = [rejected()]
+    product.service.on("GET", f"/v1/investigations/{RUN}", 200, body)
+    got = _poll(product, run_id).json()
+    assert "one file read" in got["limitations"]
+    assert got["rejected_citations"] == [
+        {
+            "statement": "Mail is sent by auth.py.",
+            "reason": "the cited lines were not read",
+        }
+    ]
+
+
+def _wrong_repository():
+    by_run = completed(repo_id=OTHER)
+    by_provenance = completed()
+    by_provenance["provenance"]["repo_id"] = OTHER
+    return [
+        by_run,
+        by_provenance,
+        active("running", repo_id=OTHER),
+        active("failed", repo_id=OTHER, failure={"code": "worker_failed"}),
+        active("cancelled", repo_id=OTHER),
+    ]
+
+
+@pytest.mark.parametrize("body", _wrong_repository())
+def test_a_run_reported_for_another_repository_is_withheld(product, body):
+    run_id = _start(product)
+    product.service.on("GET", f"/v1/investigations/{RUN}", 200, body)
+    r = _poll(product, run_id)
+    assert r.status_code == 503 and "auth.py" not in r.text
 
 
 def test_one_run_at_a_time_is_reported_plainly(product):

@@ -2,10 +2,10 @@
 """
 HTTP adapter from Foundry to the separate investigation service (issue #439).
 
-Built from the service's published OpenAPI artifact, version 0.3.0-draft, which
-the owner released for this work (SHA-256 as read
-2307417de0915653dfabefef5f9d8ece6be2d2b9ddd750dd629edbea79a0a95d). The artifact
-itself is not part of this repository.
+Written against the service's contract version 0.11.0-draft. The contract file
+is not part of this repository; tests/contracts/investigation_consumer.json is
+Foundry's own statement of what is sent and read, and pins the file's SHA-256
+for scripts/check_investigation_contract.py (spec 023).
 
 What the adapter guarantees:
 - the service address and bearer token are used only here. They never appear in
@@ -21,6 +21,7 @@ What the adapter guarantees:
 """
 
 import logging
+import re
 from typing import Literal, Optional
 from urllib.parse import quote
 from uuid import UUID, uuid4
@@ -33,10 +34,10 @@ from src.core.investigation import (
     BackendRefused,
     BackendUnavailable,
     CitationNotFound,
-    RunFailed,
     UpstreamCitation,
     UpstreamEvidence,
     UpstreamFinding,
+    UpstreamRejection,
     UpstreamRun,
 )
 
@@ -48,6 +49,30 @@ MAX_RESPONSE_BYTES = 524_288
 REQUEST_TIMEOUT = httpx.Timeout(30.0)
 
 EvidenceMode = Literal["live", "fixture"]
+
+# Setting names Foundry knows. A `field` outside this set is never shown.
+_SETTINGS = frozenset(
+    {
+        "model_calls",
+        "tool_calls",
+        "model_bytes",
+        "max_total_tokens",
+        "planning_context_tokens",
+        "max_refusals",
+        "wall_seconds",
+        "action_mode",
+        "max_cost_usd",
+        "max_tokens",
+        "timeout_seconds",
+        "temperature",
+        "top_p",
+        "seed",
+        "reasoning",
+        "provider_context_tokens",
+    }
+)
+_DECIMAL = re.compile(r"[0-9]{1,12}(\.[0-9]{1,6})?")
+_CODE = re.compile(r"[a-z0-9_]{1,64}")
 
 
 # --- response shapes (extra fields are ignored; the service may add some) -----
@@ -78,6 +103,13 @@ class _Unsupported(BaseModel):
     reasons: list[str] = Field(default_factory=list)
 
 
+class _Rejected(BaseModel):
+    model_config = {"extra": "ignore"}
+
+    finding_statement: str
+    reason: str
+
+
 class _Answer(BaseModel):
     model_config = {"extra": "ignore"}
 
@@ -87,12 +119,13 @@ class _Answer(BaseModel):
     unresolved: list[str] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
     unsupported: list[_Unsupported] = Field(default_factory=list)
-    rejected_citations: list[dict] = Field(default_factory=list)
+    rejected_citations: list[_Rejected] = Field(default_factory=list)
 
 
 class _Provenance(BaseModel):
     model_config = {"extra": "ignore"}
 
+    repo_id: str
     generation_id: str
 
 
@@ -106,6 +139,7 @@ class _Run(BaseModel):
     model_config = {"extra": "ignore"}
 
     status: str
+    repo_id: str
     evidence_mode: EvidenceMode
     provenance: Optional[_Provenance] = None
     answer: Optional[_Answer] = None
@@ -133,14 +167,51 @@ def _uuid_or_unavailable(value: str) -> str:
         raise BackendUnavailable("run id is not a UUID") from exc
 
 
-def _error_code(response: httpx.Response) -> str:
-    """The service's `detail.code`, or an empty string. Never raises."""
+def _error_detail(response: httpx.Response) -> dict:
+    """The service's `detail` object, or an empty one. Never raises."""
     try:
         detail = response.json().get("detail")
-        code = detail.get("code") if isinstance(detail, dict) else None
-        return code if isinstance(code, str) else ""
     except (ValueError, AttributeError):
-        return ""
+        return {}
+    return detail if isinstance(detail, dict) else {}
+
+
+def _number(value) -> Optional[str]:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, str) and _DECIMAL.fullmatch(value):
+        return value
+    return None
+
+
+def _setting_refused(detail: dict) -> str:
+    """Foundry's sentence for a refused setting. Only a known field name and a
+    numeric limit or range are taken from the service."""
+    field = detail.get("field")
+    if not isinstance(field, str) or field not in _SETTINGS:
+        return "The investigation service refused a setting."
+    limit = detail.get("limit")
+    shown = _number(limit)
+    if isinstance(limit, list) and len(limit) == 2:
+        low, high = _number(limit[0]), _number(limit[1])
+        shown = f"{low} to {high}" if low and high else None
+    suffix = f" (limit: {shown})" if shown else ""
+    return f"The investigation service refused the setting {field}{suffix}."
+
+
+def _selection_refused(detail: dict) -> str:
+    field = detail.get("field")
+    if field == "model_alias":
+        return "The investigation service cannot use the configured model connection."
+    # No field is how 0.11.0 refuses a repository; `repo_id` is the proposed form.
+    if field is None or field == "repo_id":
+        return (
+            "The investigation service is not configured to investigate this "
+            "repository."
+        )
+    return "The investigation service refused this selection."
 
 
 class HttpInvestigationBackend:
@@ -189,7 +260,8 @@ class HttpInvestigationBackend:
 
     def _fail(self, response: httpx.Response, *, citation: bool = False):
         """Translate a non-success response into one of Foundry's exceptions."""
-        status, code = response.status_code, _error_code(response)
+        status, detail = response.status_code, _error_detail(response)
+        code = detail.get("code") if isinstance(detail.get("code"), str) else ""
         logger.warning("investigation service answered %s %s", status, code or "-")
         if status == 401:
             # A rejected token is an operator problem; say nothing about it.
@@ -201,8 +273,26 @@ class HttpInvestigationBackend:
                 "This deployment has no further investigation runs available."
             )
         if status == 422 and code == "unavailable_selection":
+            raise BackendRefused(_selection_refused(detail))
+        if status == 422 and code in (
+            "invalid_setting",
+            "over_ceiling",
+            "unsupported_setting",
+        ):
+            raise BackendRefused(_setting_refused(detail))
+        if status == 503 and code == "llm_unavailable":
             raise BackendRefused(
-                "The investigation service cannot use the configured model."
+                "The model gateway is unavailable to the investigation service. "
+                "Try again later."
+            )
+        if status in (500, 503) and code == "ceilings_unavailable":
+            raise BackendRefused(
+                "The investigation service could not apply its limits. Try again."
+            )
+        if status == 409 and code == "idempotency_conflict":
+            raise BackendRefused(
+                "The investigation service already has a different submission "
+                "under this request."
             )
         if status == 404 and citation and code == "citation_not_found":
             raise CitationNotFound(code)
@@ -250,9 +340,25 @@ class HttpInvestigationBackend:
         run = self._parse(_Run, response)
 
         if run.status in ("queued", "running"):
-            return UpstreamRun(state="running", evidence_mode=run.evidence_mode)
+            return UpstreamRun(
+                state="running",
+                repo_id=run.repo_id,
+                evidence_mode=run.evidence_mode,
+            )
+        if run.status == "cancelled":
+            return UpstreamRun(
+                state="cancelled",
+                repo_id=run.repo_id,
+                evidence_mode=run.evidence_mode,
+            )
         if run.status == "failed":
-            raise RunFailed(run.failure.code if run.failure else "unknown")
+            code = run.failure.code if run.failure else ""
+            return UpstreamRun(
+                state="failed",
+                repo_id=run.repo_id,
+                failure_code=code if _CODE.fullmatch(code) else "unknown",
+                evidence_mode=run.evidence_mode,
+            )
         if run.status != "completed" or run.answer is None or run.provenance is None:
             raise BackendUnavailable("the investigation response was unexpected")
 
@@ -269,6 +375,12 @@ class HttpInvestigationBackend:
             )
         return UpstreamRun(
             state="finished",
+            repo_id=run.repo_id,
+            provenance_repo_id=run.provenance.repo_id,
+            rejected_citations=[
+                UpstreamRejection(statement=r.finding_statement, reason=r.reason)
+                for r in answer.rejected_citations
+            ],
             completion=answer.completion,
             stop_reason=answer.stop_reason,
             observed_generation_id=run.provenance.generation_id,

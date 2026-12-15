@@ -28,7 +28,6 @@ from src.core.investigation import (
     BackendRefused,
     BackendUnavailable,
     CitationNotFound,
-    RunFailed,
     UpstreamRun,
     get_backend,
     open_run,
@@ -92,12 +91,25 @@ class InvestigationFinding(BaseModel):
     evidence: list[InvestigationEvidence]
 
 
+class RejectedCitation(BaseModel):
+    """A statement whose citation the service's verification refused."""
+
+    statement: str
+    reason: str
+
+
 class ProductInvestigation(BaseModel):
     mode: Literal["investigate"] = "investigate"
     run_id: str
     repo_id: str
     generation_id: str
-    status: Literal["running", "finished"]
+    # `failed` and `cancelled` are ended runs without an answer.
+    status: Literal["running", "finished", "failed", "cancelled"]
+    # Set for `failed`: the service's short failure identifier.
+    failure_code: Optional[str] = None
+    # What the service reported about the limits of its own answer.
+    limitations: list[str] = Field(default_factory=list)
+    rejected_citations: list[RejectedCitation] = Field(default_factory=list)
     # `outcome` folds the service's completion into a closed set; the raw value
     # is kept in `completion_detail` so a new service value is not lost.
     outcome: Optional[Outcome] = None
@@ -159,13 +171,6 @@ async def _bounded(awaitable):
         ) from exc
     except BackendRefused as exc:
         raise _unavailable(exc.message) from exc
-    except RunFailed as exc:
-        raise ProductFailure(
-            "unavailable",
-            503,
-            f"The investigation did not complete ({exc.code}).",
-            {"failure_code": exc.code},
-        ) from exc
     except CitationNotFound as exc:
         raise ProductFailure("not_found", 404, "citation not found") from exc
     except (BackendUnavailable, asyncio.TimeoutError) as exc:
@@ -217,12 +222,20 @@ def _evidence(repo_id: str, generation_id: str, run: UpstreamRun):
 async def _record(
     run_id: str, repo_id: str, generation_id: str, run: UpstreamRun
 ) -> ProductInvestigation:
-    if run.state == "running":
+    # A run the service attributes to another repository is not this run.
+    if any(
+        other not in (None, repo_id) for other in (run.repo_id, run.provenance_repo_id)
+    ):
+        raise _unavailable("the run fell outside the requested repository")
+    if run.state != "finished":
+        # No evidence, so no generation check: a re-index must not hide what
+        # happened to a run.
         return ProductInvestigation(
             run_id=run_id,
             repo_id=repo_id,
             generation_id=generation_id,
-            status="running",
+            status=run.state,
+            failure_code=run.failure_code,
             evidence_mode=run.evidence_mode,
         )
     if run.stop_reason == "stale_generation" or (
@@ -254,6 +267,11 @@ async def _record(
         evidence_mode=run.evidence_mode,
         findings=findings,
         open_gaps=run.open_gaps,
+        limitations=run.limitations,
+        rejected_citations=[
+            RejectedCitation(statement=r.statement, reason=r.reason)
+            for r in run.rejected_citations
+        ],
         envelope=env,
     )
 

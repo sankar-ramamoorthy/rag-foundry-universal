@@ -1654,6 +1654,17 @@
             "title": "Evidence Mode",
             "type": "string"
           },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
           "findings": {
             "items": {
               "$ref": "#/components/schemas/InvestigationFinding"
@@ -1664,6 +1675,13 @@
           "generation_id": {
             "title": "Generation Id",
             "type": "string"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Limitations",
+            "type": "array"
           },
           "mode": {
             "const": "investigate",
@@ -1695,6 +1713,13 @@
             ],
             "title": "Outcome"
           },
+          "rejected_citations": {
+            "items": {
+              "$ref": "#/components/schemas/RejectedCitation"
+            },
+            "title": "Rejected Citations",
+            "type": "array"
+          },
           "repo_id": {
             "title": "Repo Id",
             "type": "string"
@@ -1706,7 +1731,9 @@
           "status": {
             "enum": [
               "running",
-              "finished"
+              "finished",
+              "failed",
+              "cancelled"
             ],
             "title": "Status",
             "type": "string"
@@ -2181,6 +2208,25 @@
           "generation_id"
         ],
         "title": "Readiness",
+        "type": "object"
+      },
+      "RejectedCitation": {
+        "description": "A statement whose citation the service's verification refused.",
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "statement": {
+            "title": "Statement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "statement",
+          "reason"
+        ],
+        "title": "RejectedCitation",
         "type": "object"
       },
       "ResolvedIdentifier": {
