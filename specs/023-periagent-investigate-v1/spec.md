@@ -1,0 +1,248 @@
+# Investigate V1 with PeriAgent and the Foundry gateway
+
+**Feature Branch**: `023-periagent-investigate-v1`
+
+**Created**: 2026-12-14
+
+**Status**: Architecture, six phases and issue governance accepted by the owner
+(2026-12-14); revision 3 applies review corrections C1 to C8. **Phase 1 (T101 to
+T105) is authorized**, on a local branch. No later phase, deployment, live
+request or provider spending is authorized.
+
+**Tracking issues** (Phase 6): #439 (adapter, product API and UI), #519 (exposure
+and isolation), #535 (credential provisioning and gateway integration), #440
+(acceptance).
+
+**Governing records**: ADR-057 (product frontend), ADR-060 and spec 022
+(gateway), spec 016 (first product release).
+
+## Input
+
+Owner decisions of 2026-12-14 for a single-user V1:
+
+- Investigate uses the Foundry LLM gateway.
+- PeriAgent will select the repository per request against an allowlist that its
+  operator manages.
+- Existing product routes and UI architecture are kept.
+- V1 includes cancellation, model selection, execution settings, budget controls,
+  token and money accounting, evidence limitations and rejected citations,
+  repository and generation validation, stable idempotent recovery, a correct
+  "unavailable selection" message, polling that matches run limits, browser
+  session retention and partial findings.
+- No new investigation engine, accounting implementation, server-side history or
+  user-management subsystem.
+
+## Baseline and target
+
+| | Value |
+| --- | --- |
+| Foundry at planning | `e34473154ea2cd9380a8a5a2354ec26006b5d176` |
+| Implemented contract | 0.11.0-draft, SHA-256 `28a9ab902bddd3669d0f8fffaa45a372f482533a8816aecfa0bc59874b25c9f1` |
+| Proposed target | 0.12.0-draft. **Not implemented and not final.** Nothing may depend on it unless marked |
+
+Errata to the 0.11.0 file, as stated by the owner:
+
+1. Cancel is `POST /v1/investigations/{run_id}/cancel`; the file omits `/cancel`.
+2. A cancelled run may carry token and money accounting.
+3. `complete: true` is not proof of consumption or invoice accuracy.
+
+## What a user can do
+
+1. **Run.** Ask a question about an eligible repository and get findings with
+   verified citations, through a gateway connection.
+2. **Stop.** Cancel a queued or running investigation.
+3. **Choose.** Pick the connection, set run limits and model settings, and set a
+   token or money budget, within what the deployment accepts.
+4. **Judge.** See limitations, rejected and partial findings, the settings used
+   and the accounting the runtime reports.
+5. **Come back.** Switch repository or reload and still reach the runs of this
+   browser session.
+
+## Requirements
+
+### Contract and adapter
+
+- **FR-001** The adapter MUST handle `queued`, `running`, `completed`, `failed`
+  and `cancelled`. None of these is reported as "service unavailable".
+- **FR-002** Evidence MUST be withheld when the run's `repo_id`,
+  `provenance.repo_id`, `provenance.generation_id` or any citation's repository
+  or generation differs from the run's pinned values.
+- **FR-003** `unavailable_selection` MUST be reported by its `field`:
+  `model_alias` as a connection problem; `repo_id` (proposed 0.12.0) or no field
+  (0.11.0) as a repository the deployment does not accept; any other value as a
+  general selection refusal.
+- **FR-004** The adapter MUST cancel at `.../{run_id}/cancel`.
+- **FR-005** Every submission MUST send `llm_endpoint: "foundry"`, an approved
+  connection name as `model_alias`, and `expected_generation_id`.
+- **FR-006** Unknown completion, stop-reason and failure values MUST still be
+  tolerated. Error messages shown to the user are written by Foundry; a `field`
+  is shown only if Foundry knows it, and `limit` only as a number, range or
+  decimal string.
+- **FR-007** A money-budget refusal (`unsupported_setting`, field
+  `max_cost_usd`) MUST be told apart as price not declared, wrong currency or
+  price expiring, by exact match of the three message prefixes the contract
+  names. The runtime's message itself is not shown.
+
+### Product API (additive)
+
+- **FR-010** Existing routes keep their paths. New: a cancel route for a run, a
+  submission ticket route, and `GET /v1/product/investigation-options`.
+- **FR-011** A submission accepts a connection, `limits` and `model_settings`.
+  Omitted values are not sent to the runtime. Foundry never clamps or defaults
+  them.
+- **FR-012** **Recovery.** Before submitting, the client obtains a ticket that
+  Foundry signs over the repository, generation, exact upstream request body,
+  idempotency key and an expiry. Foundry issues it only for the current
+  generation. Submitting a ticket again returns the same run ID for an admitted
+  run. No client flag marks a recovery.
+- **FR-013** The run record carries status, failure code, limitations, rejected
+  citations (statement and reason), effective configuration, routing and
+  accounting as the runtime reports them.
+- **FR-014** `investigation-options` reports what the runtime says it accepts. If
+  the runtime cannot be read, Investigate says so and Ask is unaffected.
+- **FR-015** Recovery MUST NOT cause model execution against a replaced
+  generation. A ticket whose generation is no longer current is still forwarded,
+  so that an admitted run can be observed and cancelled. A run newly admitted by
+  that forwarding is cancelled and reported stale. This relies on the contract:
+  a mismatched `expected_generation_id` ends a run before any model call.
+- **FR-016** A tampered or expired ticket, or one for another repository, is
+  refused without contacting the runtime.
+
+### Accounting
+
+- **FR-020** Foundry MUST NOT add, subtract, price or estimate. Figures are shown
+  as received; money stays a decimal string.
+- **FR-021** An absent or null figure is shown as not reported, never as zero.
+  With no budget, the UI says the runtime reports no accounting without one.
+- **FR-022** The UI MUST name separately: provider-reported tokens, the
+  conservative budget charge, and that the invoiced amount is not known. It MUST
+  NOT present a budget as a spending cap.
+- **FR-023** `complete: false` is shown as a warning. `complete: true` is shown as
+  no assurance.
+
+### UI and lifecycle
+
+- **FR-030** A cancel control is shown for queued and running runs, with the
+  statement that provider computation or billing may continue.
+- **FR-031** The UI waits at least as long as the run's effective wall time plus
+  worker allowance (330 s when unknown) and then offers "check again" instead of
+  abandoning the run.
+- **FR-032** Run IDs, repository, generation, question and any unanswered ticket
+  are kept in browser session storage. No server storage is added.
+- **FR-033** A connection, setting or budget the deployment does not offer is not
+  selectable. A money budget is offered only where the runtime offers it.
+- **FR-034** A run shows its connection, model, elapsed time (from the runtime's
+  `created_at` and `updated_at`), stop reason where there is one, and
+  completeness limits.
+
+### Repository eligibility (depends on 0.12.0; does not block Phase 1)
+
+- **FR-035** Foundry MUST consume `permitted_repo_ids` and MUST NOT offer a new
+  investigation for a repository that is not listed. It keeps no list of its own.
+- **FR-036** Eligibility (the runtime will accept it) and readiness (Foundry has
+  a current generation) MUST be shown as different things; a run needs both.
+- **FR-037** When the list is absent (an older runtime), eligibility is unknown,
+  not granted or denied; the runtime's refusal is relied on.
+- **FR-038** Runs of a repository that is no longer listed stay readable.
+
+### Partial findings (Phase 5e)
+
+- **FR-060** Partial findings of `running`, `failed` and `cancelled` runs are
+  shown, labelled unfinished.
+- **FR-061** Every partial citation's repository and generation MUST be checked
+  (these states carry no top-level generation). Any mismatch withholds all
+  partial findings of that response.
+- **FR-062** `partial_findings_complete: false` (some findings were lost) and
+  `partial_findings_truncated: true` (the response holds fewer than are stored)
+  are shown separately. An absent flag is not shown as complete.
+- **FR-063** Recorded excerpts are offered only for `failed`, `cancelled` and
+  `completed` runs; an active run's citations are not yet ready.
+- **FR-064** After the generation is replaced, findings and excerpts are
+  withheld with a reason; status, failure code, accounting and cancellation stay
+  available, for completed runs too.
+
+### Deployment
+
+- **FR-040** By default every published Foundry port MUST bind to loopback.
+  Remote access is by SSH forwarding, or an explicit operator choice with no
+  address in the repository.
+- **FR-041** The runtime MUST be on a dedicated network, `foundry-investigation`,
+  and not on Foundry's general network. From it, only the evidence reads and the
+  gateway's limits, pin and completion routes may succeed (FR-045).
+- **FR-042** A generated gateway token MUST be mountable read-only by the runtime
+  without editing `.env` (spec 022 FR-002, FR-047).
+- **FR-043** FR-040, FR-041, FR-044 and FR-045 MUST be verified **before any
+  integrated live investigation**, paid or not. Integrated runs require the
+  loopback default.
+- **FR-044** Operator-wide capture is off, and the runtime's API token, the
+  gateway caller token and the gateway admin secret differ.
+- **FR-045** The runtime MUST NOT be able to execute a model except through the
+  gateway's authenticated, pinned completion route: not through `/generate`,
+  summarization, or any orchestrator route that calls a model (#519).
+
+### Conformance
+
+- **FR-050** Contract tests MUST run in CI without any external file and MUST NOT
+  skip.
+- **FR-051** A check against the authoritative file MUST fail, not skip, when the
+  file is missing or its SHA-256 differs, and MUST allow only the listed errata.
+
+## Acceptance criteria
+
+AC-14 is the **first integrated checkpoint, not product acceptance**. V1 is
+accepted only when AC-01 to AC-32 hold or are recorded as not verified and
+accepted by the owner.
+
+| # | Observable result | Covers |
+| --- | --- | --- |
+| AC-01 | A mock `cancelled` run returns product status `cancelled`, HTTP 200 | FR-001 |
+| AC-02 | A mock result with another repository ID shows no evidence | FR-002 |
+| AC-03 | `model_alias`, `repo_id`, no field and an unknown field give the three messages of FR-003 | FR-003 |
+| AC-04 | The product cancel route reaches `/cancel`; `already terminal` returns the terminal record | FR-004, FR-010 |
+| AC-05 | The submitted body names `foundry`, the connection and the generation, and omits unset settings | FR-005, FR-011 |
+| AC-06 | **Admitted, response lost**: resubmitting the ticket sends a byte-identical body and key and yields one upstream run and the same run ID, before and after a generation change | FR-012, FR-015 |
+| AC-07 | Money strings and nulls arrive in the browser byte-for-byte; no figure appears when none was sent | FR-020, FR-021 |
+| AC-08 | Limitations and each rejected citation's reason are visible in the UI | FR-013 |
+| AC-09 | After switching repository and after a reload, an active run is listed and can be read and cancelled | FR-032 |
+| AC-10 | From another host, every Foundry port refuses connections in the default configuration | FR-040 |
+| AC-11 | Network isolation, shown four ways: (a) Docker reports that the dedicated network holds only the runtime and the gate, and the runtime container is not on the general network; (b) from the runtime, connections to the general-network addresses of the database, ingestion, vector, model and orchestrator containers fail; (c) from the runtime, connections to every published port through the host gateway address and every host address fail; (d) through the gate only the listed method and path pairs succeed | FR-041, FR-043, FR-045 |
+| AC-12 | CI reports zero skipped contract tests; the authoritative check exits non-zero with the file absent or altered | FR-050, FR-051 |
+| AC-13 | Ask and ingestion behaviour are unchanged (existing tests pass unchanged); from the runtime, `/generate`, summarize, `/v1/rag`, `/v1/rag/simple`, evidence, Ask and gateway admin routes are refused; a disconnect, size refusal and timeout behave through the gate as they do directly; any `llm_service` change is a separately reviewed access control only | FR-045 |
+| AC-14 | One unpriced investigation through the gateway ends `completed` with a citation that opens (separately authorized) | first checkpoint |
+| AC-15 | A finished run shows connection, model, elapsed time and stop reason | FR-034 |
+| AC-16 | The three price refusals give three different messages | FR-007 |
+| AC-17 | An unlisted repository is not offered and cannot be submitted; readiness and eligibility are shown separately | FR-035 to FR-037 |
+| AC-18 | Two permitted repositories run one after the other, each citing only its own files; an ineligible one is refused by the runtime | FR-002, FR-035 |
+| AC-19 | A live cancellation ends the run `cancelled` with its accounting | FR-004, FR-030 |
+| AC-20 | With the gateway unavailable or the connection unapproved, the refusal is clear, no run is admitted and Ask behaves as it does without Investigate | FR-003, FR-006 |
+| AC-21 | After restarting Foundry, a finished run is readable; after restarting the runtime, an active run shows `failed` (`interrupted`) and earlier runs stay readable | FR-032 |
+| AC-22 | **Never admitted, generation changed**: the ticket yields a stale refusal, the mock records no model call and the newly admitted run is cancelled | FR-015 |
+| AC-23 | A live replay of an admitted ticket yields the same run and no second model execution | FR-012 |
+| AC-24 | With a token budget and then a money budget, figures match the runtime's response; an incomplete flag is shown | FR-020 to FR-023 |
+| AC-25 | A run with limitations and a rejected citation shows both | FR-013 |
+| AC-26 | Every citation of the acceptance runs opens the cited lines of the pinned repository and generation, and matches its recorded excerpt | FR-002, FR-063 |
+| AC-27 | A priced run with a declared USD price reports money accounting (**separately authorized**) | FR-007, FR-020 |
+| AC-28 | Investigation quality is assessed on questions and ground truth fixed before any run, with thresholds the owner sets beforehand, following the evaluation methodology in `DOCS/audit/08-RAG-Quality-Evaluation-Methodology.md` (**separately authorized**) | product value |
+| AC-29 | Partial findings appear for running, failed and cancelled runs, labelled unfinished | FR-060 |
+| AC-30 | Incomplete and truncated give two different notices | FR-062 |
+| AC-31 | A partial citation from another repository or generation withholds all partial findings while status and cancel still work | FR-061, FR-064 |
+| AC-32 | Excerpts are offered only for ended runs | FR-063 |
+
+## Conflicts and limits to accept
+
+- **Spec 016 plan** says to bind run IDs to authorized callers. V1 has one user
+  and no caller identity (#438 decision), so this is **not met**. Signed run IDs
+  still bind repository and generation. External exposure stays gated (#208).
+- **Spec 016 plan** says resumable runs need a separate product decision. FR-032
+  is browser-session retention only; accepting this spec is that decision, for
+  that scope.
+- FR-045 restricts the runtime. `/generate` stays unauthenticated for processes
+  on the host and containers on Foundry's general network; that part of #519
+  remains open.
+- One active run per deployment (runtime). Foundry adds no queue or rate policy.
+
+## Out of scope
+
+User accounts, repository grants, run history on the server, administrative
+ceiling editing from Foundry, a second accounting ledger, streaming, the
+runtime's `direct` endpoint, changes to Ask, gateway redesign.
