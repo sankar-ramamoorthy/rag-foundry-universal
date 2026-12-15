@@ -1,7 +1,8 @@
 # Plan: Investigate V1
 
 Spec: [spec.md](spec.md). Accepted in architecture and phasing; only Phase 1 is
-authorized.
+authorized. The gate and the signed submission ticket are accepted in principle
+(2026-12-14); that does not authorize implementing them.
 
 ## Contract reconciliation (0.3.0 adapter against 0.11.0)
 
@@ -63,7 +64,7 @@ on `run_in_progress`, a lookup by idempotency key.
 | 3. Secure deployment configuration | loopback ports, dedicated network with gate, token volume | #519, #535 | phase 1; operator verification |
 | 4. First unpriced end-to-end run | first integrated checkpoint | #535, #440 | phases 2 and 3, **separate authorization** |
 | 5. Product controls | 5a cancel, 5b recovery and retention, 5c settings and eligibility, 5d accounting, 5e partial findings | #439 | phase 4; 5c needs A1 to A4 and 0.12.0 |
-| 6. Final acceptance | AC-01 to AC-32 recorded | #440 | phase 5; priced and quality runs **separately authorized** |
+| 6. Final acceptance | AC-01 to AC-37 recorded | #440 | phase 5; priced and quality runs **separately authorized** |
 
 Phases 1 to 3 do not depend on 0.12.0. On 0.11.0, phase 4 is limited to the
 deployment's one configured repository, and today's service may also need a
@@ -97,6 +98,12 @@ Run IDs are a signature over repository, generation and upstream ID, so a replay
 yields the same ID. The accepted residual: case 202 creates a runtime record that
 briefly holds the one active slot. Avoiding that would need a replay-only request
 in the runtime, which is not proposed. 5b therefore needs 5a's cancel method.
+
+Accepted in principle, with the one-hour expiry. In case 202 there must be no
+model call and no provider charge, and the run must end and release the slot.
+If Foundry's cancel fails, the contract's stale-generation ending still applies;
+Foundry reports the failure and returns the admitted run's ID so that it can be
+observed and cancelled. Both paths are tested in 5b.
 
 **Accounting.** Runtime objects are copied into typed product models without
 arithmetic. A token ceiling set in the runtime gives every run token figures.
@@ -150,7 +157,7 @@ call `/generate` for any caller that reaches them.
 | **A path allowlist gate on the dedicated network (recommended)** | every route not listed, on both services | one nginx service and config file; no application code, no credential |
 | Both | also protects `/generate` from other local callers | both |
 
-**Recommended: the gate.** One nginx container (the image and pattern the
+**The gate (accepted in principle).** One nginx container (the image and pattern the
 frontend already uses), the only Foundry member of `foundry-investigation`:
 
 - From the runtime: `GET /v1/repos/{id}/orient`, `source/files`, `source/read`,
@@ -163,16 +170,37 @@ frontend already uses), the only Foundry member of `foundry-investigation`:
   retries, no buffering of credentials to logs, request size and read timeouts
   no lower than the gateway's highest settable values.
 
-This changes the previously approved network membership (the orchestrator and
-model service are no longer joined to it), so it needs the owner's acceptance
-before Phase 3.
+Requirements (FR-046 to FR-048):
+
+- Match method and path exactly; refuse everything else. Decide on the raw and
+  the normalized path so that encoded or normalized variants cannot differ
+  between the gate and the service behind it.
+- Pass authentication through unchanged. Never retry model inference.
+- Log no credentials, bodies or query text.
+- Publish no gate port on the host, and leave no published port as a way around
+  it.
+- Restrict Foundry to runtime traffic to the routes Foundry uses.
+- Ask and ingestion are unchanged.
+
+**Evidence routes and models, read in code 2026-12-14:** `orient`,
+`source/files` and `source/read` call ingestion reads only. `locate` also runs
+the execution policy, in `python_inventory` mode with no model proposer, which
+only finds and reads source. None calls generation, embedding or summarization.
+AC-34 keeps this true by test, because a change behind an allowed route would
+otherwise open a path to a model.
+
+This replaces the previously approved network membership (the orchestrator and
+model service are no longer joined to the network). The owner accepted that in
+principle on 2026-12-14.
 
 **Also recommended:** make the network `internal`, with the runtime attached
 only to it. It then has no route to host ports, a host Ollama or the internet.
 This depends on the runtime needing no direct model (to be agreed).
 
 Residual either way: processes on the host and containers on the general network
-can still call `/generate` (#519 stays open for that).
+can still reach unauthenticated model-running routes, `/generate` included. The
+gate restricts the runtime only; #519 stays open for local and general-network
+exposure.
 
 ## Gateway credential provisioning (#535, accepted)
 

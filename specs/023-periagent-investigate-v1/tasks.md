@@ -1,7 +1,9 @@
 # Tasks: Investigate V1
 
 Spec: [spec.md](spec.md). Plan: [plan.md](plan.md). **Only Phase 1 is
-authorized.** Tests are written before or with each change.
+authorized**, and it is done. Later phases are not authorized, including the
+parts whose architecture is accepted in principle. Tests are written before or
+with each change.
 
 ## Phase 1: contract and adapter compatibility (#439)
 
@@ -28,7 +30,8 @@ authorized.** Tests are written before or with each change.
 
 ## Phase 3: secure deployment configuration (#519, #535)
 
-Needs the owner's acceptance of the gate (plan, C4).
+The gate is accepted in principle (plan, C4). Implementation is **not**
+authorized.
 
 - [ ] T301 Loopback bind default for every published port, test compose included
   (FR-040)
@@ -36,6 +39,11 @@ Needs the owner's acceptance of the gate (plan, C4).
   FR-045)
 - [ ] T303 `gateway-token` volume in both compose files; check the mount passes
   `prod-refresh.sh` mount checks (FR-042)
+- [ ] T308 Gate allowlist: exact method and path, encoded and normalized
+  variants refused, no gate port published, Foundry to runtime restricted
+  (FR-046, FR-048, AC-33, AC-36)
+- [ ] T309 Allowed evidence routes run no model, by test; no credential or
+  content in gate logs; no inference retry (FR-046, FR-047, AC-34, AC-35)
 - [ ] T304 CI assertions: bind addresses, network membership, allowed and refused
   routes through the gate; Ask and ingestion tests unchanged (AC-13)
 - [ ] T305 Gate tests: disconnect closes the upstream request, no retry, size and
@@ -62,7 +70,9 @@ Blocked on phases 2 and 3 and a separate authorization.
 - [ ] T502 (5b) Submission ticket route and submit-by-ticket (FR-012, FR-015,
   FR-016). Tests: admitted and response lost, generation unchanged and changed
   (AC-06); never admitted and generation changed (AC-22); tampered, expired and
-  wrong-repository tickets
+  wrong-repository tickets; never-admitted stale run ends with no model call
+  or charge and releases the slot; cancellation failure and recovery of the
+  admitted run ID (AC-37)
 - [ ] T503 (5b) Session-storage run list above the repository view (FR-032,
   AC-09)
 - [ ] T504 (5c) `investigation-options` route; connection, limits, settings and

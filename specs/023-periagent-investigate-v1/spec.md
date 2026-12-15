@@ -6,8 +6,11 @@
 
 **Status**: Architecture, six phases and issue governance accepted by the owner
 (2026-12-14); revision 3 applies review corrections C1 to C8. **Phase 1 (T101 to
-T105) is authorized**, on a local branch. No later phase, deployment, live
-request or provider spending is authorized.
+T105) is authorized**, on a local branch, and is done
+([verification.md](verification.md)). The investigation network with its path
+allowlist gate, and signed submission tickets, are **accepted in principle**
+(2026-12-14). That approves the architecture, not Phase 3 or 5 implementation.
+No later phase, deployment, live request or provider spending is authorized.
 
 **Tracking issues** (Phase 6): #439 (adapter, product API and UI), #519 (exposure
 and isolation), #535 (credential provisioning and gateway integration), #440
@@ -104,7 +107,9 @@ Errata to the 0.11.0 file, as stated by the owner:
   generation. A ticket whose generation is no longer current is still forwarded,
   so that an admitted run can be observed and cancelled. A run newly admitted by
   that forwarding is cancelled and reported stale. This relies on the contract:
-  a mismatched `expected_generation_id` ends a run before any model call.
+  a mismatched `expected_generation_id` ends a run before any model call. Such a
+  run MUST make no model call, incur no provider charge, end, and release the
+  active-run slot.
 - **FR-016** A tampered or expired ticket, or one for another repository, is
   refused without contacting the runtime.
 
@@ -179,6 +184,16 @@ Errata to the 0.11.0 file, as stated by the owner:
 - **FR-045** The runtime MUST NOT be able to execute a model except through the
   gateway's authenticated, pinned completion route: not through `/generate`,
   summarization, or any orchestrator route that calls a model (#519).
+- **FR-046** The gate MUST allow only the approved method and path pairs and
+  refuse everything else, including encoded-path and path-normalization
+  variants of allowed or refused routes. No allowed evidence route may cause a
+  model to run, directly or indirectly.
+- **FR-047** The gate MUST keep authentication, cancellation propagation,
+  timeouts and request-size behavior as they are without it, MUST NOT retry
+  model inference, and MUST NOT log credentials or sensitive content.
+- **FR-048** The gate MUST NOT be bypassable through host-published ports. The
+  direction from Foundry to the runtime MUST be restricted too. Ask and
+  ingestion behavior MUST be unchanged.
 
 ### Conformance
 
@@ -190,7 +205,7 @@ Errata to the 0.11.0 file, as stated by the owner:
 ## Acceptance criteria
 
 AC-14 is the **first integrated checkpoint, not product acceptance**. V1 is
-accepted only when AC-01 to AC-32 hold or are recorded as not verified and
+accepted only when AC-01 to AC-37 hold or are recorded as not verified and
 accepted by the owner.
 
 | # | Observable result | Covers |
@@ -208,6 +223,11 @@ accepted by the owner.
 | AC-11 | Network isolation, shown four ways: (a) Docker reports that the dedicated network holds only the runtime and the gate, and the runtime container is not on the general network; (b) from the runtime, connections to the general-network addresses of the database, ingestion, vector, model and orchestrator containers fail; (c) from the runtime, connections to every published port through the host gateway address and every host address fail; (d) through the gate only the listed method and path pairs succeed | FR-041, FR-043, FR-045 |
 | AC-12 | CI reports zero skipped contract tests; the authoritative check exits non-zero with the file absent or altered | FR-050, FR-051 |
 | AC-13 | Ask and ingestion behaviour are unchanged (existing tests pass unchanged); from the runtime, `/generate`, summarize, `/v1/rag`, `/v1/rag/simple`, evidence, Ask and gateway admin routes are refused; a disconnect, size refusal and timeout behave through the gate as they do directly; any `llm_service` change is a separately reviewed access control only | FR-045 |
+| AC-33 | Encoded, double-encoded, dot-segment, duplicate-slash, case and trailing-slash variants, and other methods on allowed paths, are refused and never reach an unlisted route | FR-046 |
+| AC-34 | Calling every allowed evidence route makes no generation, embedding or summarization request | FR-046 |
+| AC-35 | Gate logs from a run with a token and source content contain neither; an upstream failure or timeout produces exactly one upstream inference request | FR-047 |
+| AC-36 | From Foundry's side only the listed runtime routes are reachable through the gate | FR-048 |
+| AC-37 | A never-admitted stale submission ends with no model call and no provider charge, and a new run can start; a failed cancellation is reported and the run ID stays usable to observe and cancel it | FR-015 |
 | AC-14 | One unpriced investigation through the gateway ends `completed` with a citation that opens (separately authorized) | first checkpoint |
 | AC-15 | A finished run shows connection, model, elapsed time and stop reason | FR-034 |
 | AC-16 | The three price refusals give three different messages | FR-007 |
