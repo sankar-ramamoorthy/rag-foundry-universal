@@ -73,6 +73,43 @@ Automated drift enforcement of the contract check (in CI, against a file
 Foundry may not hold) is a **future V1 release-hardening consideration**. It
 is not implemented now.
 
+## Owner decisions of 2026-12-15, Phase 3 readiness review accepted
+
+1. `FOUNDRY_BIND_ADDRESS` sets the host address of every published port, with
+   the secure default `127.0.0.1`. Remote verification of a Linux host uses SSH
+   forwarding, not unrestricted binding. The operational impact is documented.
+2. The gate is a dedicated Compose profile (`investigation`) built from its own
+   Dockerfile with the established provenance labels. Ask-only deployments
+   (no profile) must stay operational without it.
+3. Proposed gate alias `investigation-gate`; port 8080 for PeriAgent-to-Foundry
+   traffic and 8081 for Foundry-to-PeriAgent traffic, to be checked for
+   conflicts before they are final.
+4. Foundry's Compose owns and creates the explicitly named internal network and
+   the token volume.
+5. Raw request paths and methods are checked against strict, anchored
+   allowlists; a disallowed request gets 404. Legitimate percent-encoded query
+   values pass; encoded or ambiguous paths do not. No invented query policy.
+6. The gate logs a route label only: no query, body, credential or pin. This
+   is verified with synthetic canaries, error paths and container stdout and
+   stderr included.
+7. An explicit gateway request-body limit with margin over 1 MiB, and a 330 s
+   gateway read timeout. Response-size enforcement is distinct from buffering
+   settings, and a read timeout (idle time between reads) is distinct from a
+   total execution deadline.
+8. Docker behavioural tests run in a dedicated CI integration job, once runner
+   compatibility is confirmed. Static configuration tests stay in the ordinary
+   root suite.
+9. A small, non-destructive operator verification script, with documented manual
+   equivalents. It prints no secret and changes nothing.
+10. The investigation token and run secret are rotated in every environment where
+    the exposed values were used or copied. The matching runtime credential is
+    changed by the operator with Linux-side assistance. Nothing is rotated yet.
+11. The one-time regeneration of the gateway caller token at cutover is accepted,
+    after confirming that it does not unintentionally break existing gateway
+    consumers.
+12. On the Linux host, `LLM_GATEWAY_TOKEN` is confirmed unset before an
+    integrated deployment. The Windows state does not establish the Linux state.
+
 ## What a user can do
 
 1. **Run.** Ask a question about an eligible repository and get findings with
@@ -226,7 +263,9 @@ is not implemented now.
 
 ### Deployment
 
-- **FR-040** By default every published Foundry port MUST bind to loopback.
+- **FR-040** By default every published Foundry port MUST bind to loopback. The
+  operator override is the environment variable `FOUNDRY_BIND_ADDRESS`, whose
+  default is `127.0.0.1`; no other address appears in the repository.
   Remote access is by SSH forwarding, or an explicit operator choice with no
   address in the repository.
 - **FR-041** The runtime MUST be on a dedicated network, `foundry-investigation`,
@@ -252,6 +291,11 @@ is not implemented now.
 - **FR-048** The gate MUST NOT be bypassable through host-published ports. The
   direction from Foundry to the runtime MUST be restricted too. Ask and
   ingestion behavior MUST be unchanged.
+- **FR-049** Two listeners are not source-network isolation. Each listener's
+  allowlist MUST hold whichever network the caller is on, and a request to the
+  wrong listener is refused. Neither listener may let a caller choose the
+  upstream, or bypass authentication or authorization that the upstream
+  applies. If a test shows otherwise, work stops and the gap is reported.
 
 ### Conformance
 
@@ -263,7 +307,7 @@ is not implemented now.
 ## Acceptance criteria
 
 AC-14 is the **first integrated checkpoint, not product acceptance**. V1 is
-accepted only when AC-01 to AC-39 hold or are recorded as not verified and
+accepted only when AC-01 to AC-40 hold or are recorded as not verified and
 accepted by the owner.
 
 | # | Observable result | Covers |
@@ -287,6 +331,7 @@ accepted by the owner.
 | AC-36 | From Foundry's side only the listed runtime routes are reachable through the gate | FR-048 |
 | AC-37 | A never-admitted stale submission ends with no model call and no provider charge, and a new run can start; a failed cancellation is reported and the run ID stays usable to observe and cancel it | FR-015 |
 | AC-38 | Uppercase, braced, `urn:uuid:` and unhyphenated forms of a repository ID are canonicalized once and the same canonical ID reaches the generation check, the submission, the signed run and the status and citation comparisons; a non-UUID is refused 400; a run signed for another repository stays unreadable | FR-018 |
+| AC-40 | From each of the two networks, every route of the other listener is refused (404), no request chooses its upstream, and credentials reach the upstream unchanged and are never added or replaced by the gate | FR-049 |
 | AC-39 | A completed run with completion `none`, stop reason `foundry_unavailable` and no findings is shown as ended without an answer, worded as Foundry being unable to read the repository's evidence, never as a service outage | FR-001, FR-013 |
 | AC-14 | One unpriced investigation through the gateway ends `completed` with a citation that opens (separately authorized) | first checkpoint |
 | AC-15 | A finished run shows connection, model, elapsed time and stop reason | FR-034 |

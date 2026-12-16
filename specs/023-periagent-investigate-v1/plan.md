@@ -256,6 +256,65 @@ Still operator-provisioned: the runtime's API token as
 `INVESTIGATION_SERVICE_TOKEN`, `INVESTIGATE_RUN_SECRET`, the runtime address, and
 connection approval (with any price) through the gateway's admin routes.
 
+## Phase 3 decisions and slices (owner, 2026-12-15)
+
+The twelve decisions are in the specification. Their consequences for the build:
+
+- **Binding.** Every `ports` entry in `docker-compose.yml` and
+  `docker-compose.test.yml` reads `${FOUNDRY_BIND_ADDRESS:-127.0.0.1}:host:container`.
+  Services reach each other by name and are unaffected; the host's own
+  `localhost` still works, including the `prod-refresh.sh` health checks. What
+  changes is reachability from other hosts, which now needs SSH forwarding or an
+  explicit override. The Windows-to-Linux HTTP verification described in
+  `DOCS/deployment/agent-execution-and-verification.md` must use a forwarded
+  port, or the operator sets the variable.
+- **Gate.** Compose profile `investigation`; a `gate/` directory with its own
+  Dockerfile and provenance labels, as the frontend has; alias
+  `investigation-gate`; listener 8080 for the runtime (evidence and gateway)
+  and 8081 for Foundry to the runtime (`periagent:8088`). Neither is published.
+  The frontend already publishes host port 8080, but from its own container, so
+  there is no conflict; this is confirmed again when the gate is built. Without
+  the profile nothing about Ask changes, and `prod-refresh.sh` (which brings up
+  the default services) does not start the gate.
+- **Network and volume.** Foundry's compose creates `foundry-investigation`
+  (`internal: true`) and `foundry-gateway-token`, each with an explicit `name:`.
+  The volume belongs to the default services (the model service writes the
+  token file), so it exists whether or not the gate profile is on; the network
+  exists when the gate starts.
+- **Prod override.** `docker-compose.prod.yml` replaces `llm_service` volumes
+  with `!override`, so the token volume must be listed there too. The merged
+  configurations are what is tested.
+- **Cutover.** Today `/gateway-token` is in the container layer, so the caller
+  token is already regenerated whenever the container is recreated. A named
+  volume makes it stable from the first creation. Nothing in this repository
+  reads that token (to be re-confirmed in code at the slice); an external
+  consumer of the old value has to take the new one once.
+- **Limits and timeouts.** A request-body limit above the gateway's
+  `max_request_bytes` (1,048,576) by a stated margin, so that the gateway's own
+  refusal is what a caller sees; a 330 s read timeout on the gateway routes. The
+  nginx read timeout bounds idle time between two reads, not total execution;
+  the total deadline stays with the runtime and the gateway. nginx cannot cap a
+  response's size; response-size limits stay with the services, and buffer
+  settings only decide whether a response spills to a temporary file.
+- **Logs.** Route label only; no query, body, credential or pin; error paths and
+  container output checked with synthetic canaries.
+
+### Slices
+
+| Slice | Tasks | State |
+| --- | --- | --- |
+| 1 | T301, T303 and their static tests (T304, part) | authorized 2026-12-15 |
+| 2 | T302, T308, T309, T305 and their tests (T304, rest) | not authorized |
+| 3 | T306 note and operator script | not authorized |
+| Operator | T310, T307a (probe container, no runtime), T307b (real runtime) | not authorized |
+
+**Slice 2 additional requirements.** Separate listeners do not establish
+source-network isolation. The tests cover access to each listener from each of
+the two networks, show that no request can pick the upstream and that no
+authentication or authorization is bypassed, and that Foundry's callers cannot
+use the runtime-facing routes and vice versa. If they show a material gap, work
+stops and the gap is reported; the architecture is not widened in place.
+
 ## Integration parameters stated by the runtime side (Phase 3 and 4 inputs)
 
 Information from the runtime's interface summary and example capabilities,

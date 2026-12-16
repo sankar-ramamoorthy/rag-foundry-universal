@@ -51,17 +51,24 @@ change.
 
 ## Phase 3: secure deployment configuration (#519, #535)
 
-The gate is accepted in principle (plan, C4). Implementation is **not**
-authorized.
+The gate is accepted in principle (plan, C4). The owner's Phase 3 decisions of
+2026-12-15 are in the specification and the plan. **Slice 1 only (T301, T303 and
+their static tests) is authorized.** Slice 2, the operator tasks and every live
+step are not.
 
-- [ ] T301 Loopback bind default for every published port, test compose included
-  (FR-040)
-- [ ] T302 `foundry-investigation` network and the path allowlist gate (FR-041,
-  FR-045). Explicit `name:` for network and volume; `internal: true`; the
+- [ ] T301 Slice 1. Every published port reads
+  `${FOUNDRY_BIND_ADDRESS:-127.0.0.1}:host:container`, test compose included
+  (FR-040, AC-10). Documents the impact on remote verification (SSH forwarding)
+- [ ] T302 Slice 2. `foundry-investigation` network, profile `investigation`,
+  `gate/` Dockerfile with provenance labels, alias `investigation-gate`,
+  listeners 8080 and 8081, and the path allowlist gate (FR-041, FR-045, FR-049).
+  Read timeout 330 s and a body limit with margin over 1 MiB, replacing the
+  figures below, which are the runtime's minimums. Explicit `name:` for network and volume; `internal: true`; the
   routes, sizes and timeouts in the plan's integration parameters (320 s
   read timeout on gateway routes, explicit body limit, `X-Foundry-Pin`
   passed, retry off, no truncating buffering)
-- [ ] T303 `gateway-token` volume in both compose files; check the mount passes
+- [ ] T303 Slice 1. `foundry-gateway-token` volume in both compose files and
+  their merged configurations; check the mount passes
   `prod-refresh.sh` mount checks (FR-042). The compose file mounts nothing
   at `/gateway-token` today. Explicit volume name; `LLM_GATEWAY_TOKEN` unset
   (a supplied value keeps the model service from writing the file); the
@@ -71,17 +78,27 @@ authorized.
   (FR-046, FR-048, AC-33, AC-36)
 - [ ] T309 Allowed evidence routes run no model, by test; no credential or
   content in gate logs; no inference retry (FR-046, FR-047, AC-34, AC-35)
-- [ ] T304 CI assertions: bind addresses, network membership, allowed and refused
-  routes through the gate; Ask and ingestion tests unchanged (AC-13)
+- [ ] T304 CI assertions. Slice 1: static tests over the merged compose
+  configurations (binding, volume, no credential value). Slice 2: network
+  membership, allowlist and listener-isolation tests, Docker behavioural tests
+  in a dedicated CI integration job once runner compatibility is confirmed;
+  Ask and ingestion tests unchanged (AC-13)
 - [ ] T305 Gate tests: disconnect closes the upstream request, no retry, size and
   timeout behavior unchanged (AC-13)
-- [ ] T306 Deployment note: SSH forwarding, operator steps, runtime network and
-  read-only mount, `/generate` residual for local callers
+- [ ] T306 Slice 3. Deployment note: SSH forwarding, operator steps, runtime
+  network and read-only mount, `/generate` residual for local callers; and a
+  small non-destructive operator verification script with documented manual
+  equivalents (prints no secret, changes nothing)
 - [ ] T310 **Operator, mandatory before deployment and a gate before any live
   integration (T402 included)**: rotate the investigation service token and
   `INVESTIGATE_RUN_SECRET`; move from a direct model alias to an approved
-  gateway connection (enabling note)
-- [ ] T307 **Operator**: deploy and record AC-10 and AC-11 (membership,
+  gateway connection (enabling note). Every environment where the exposed values
+  were used or copied; the runtime's matching credential is changed by the
+  operator. Recreate, not restart, the orchestrator. Record dates only. On Linux,
+  confirm `LLM_GATEWAY_TOKEN` is unset first. **Nothing is rotated yet**
+- [ ] T307 **Operator**, in two parts: **a** the gate and network up, checked
+  with a throwaway probe container on the internal network and no runtime; **b**
+  the real runtime. Deploy and record AC-10 and AC-11 (membership,
   connections to known container addresses and to published ports from the
   runtime, gate routes), capture off and distinct tokens (FR-043, FR-044)
 
