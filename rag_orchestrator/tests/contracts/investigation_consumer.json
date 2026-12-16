@@ -1,15 +1,9 @@
 {
   "about": "Foundry's own statement of what it sends to and reads from the investigation service (spec 023, FR-050). Not a copy of the service's contract. tests run it always; scripts/check_investigation_contract.py compares it with the service's private file.",
   "pinned": {
-    "version": "0.11.0-draft",
-    "sha256": "28a9ab902bddd3669d0f8fffaa45a372f482533a8816aecfa0bc59874b25c9f1",
-    "errata": [
-      {
-        "method": "post",
-        "declared": "/v1/investigations/{run_id}",
-        "served": "/v1/investigations/{run_id}/cancel"
-      }
-    ]
+    "version": "0.12.0-draft",
+    "sha256": "57fce3a657f66f9d28df071befb5ead48e070a32023570a32df2f4e85bb39205",
+    "errata": []
   },
   "routes": [
     ["post", "/v1/investigations"],

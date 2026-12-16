@@ -169,6 +169,14 @@ def test_a_gateway_investigation_runs_end_to_end(deployment):
         ),
         (
             (422, "unavailable_selection", {"field": "llm_endpoint"}),
+            "No model gateway is configured for the investigation service.",
+        ),
+        (
+            (422, "unavailable_selection", {"field": "repo_id"}),
+            "not configured to investigate this repository",
+        ),
+        (
+            (422, "unavailable_selection", {}),
             "refused this selection",
         ),
         (

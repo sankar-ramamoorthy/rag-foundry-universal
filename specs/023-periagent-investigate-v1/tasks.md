@@ -26,7 +26,7 @@ change.
 - [x] T106 R0, records only: spec, plan, tasks, enabling note, status and
   verification updated for the owner's five decisions, the gate and Phase 4
   parameters, and the open gates G1 to G6
-- [ ] T107 R1, bounded code change, no later-phase work (FR-003, FR-018,
+- [x] T107 R1, bounded code change, no later-phase work (FR-003, FR-018,
   AC-03, AC-38, AC-39):
   - consumer pinned to 0.12.0-draft and the accepted SHA-256; no active
     erratum, mechanism kept; the checker run against the exact file
@@ -38,6 +38,8 @@ change.
   - error-body examples and a completed `foundry_unavailable` case; wording
     that Foundry could not read the repository's evidence
   - verification recorded with actual results; offline apart from integrated
+  - not done, by decision: canonicalizing `repo_id` on product routes other
+    than the investigation routes (readiness, orient, Ask and the rest)
 
 ## Phase 2: minimum gateway investigation (#439)
 

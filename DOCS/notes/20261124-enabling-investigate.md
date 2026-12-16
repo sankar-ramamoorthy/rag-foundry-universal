@@ -90,9 +90,9 @@ model.
 
 ## What to expect from the real service
 
-These come from the service's contract, not from a run. The accepted target
-is 0.12.0-draft; the version Foundry's consumer is pinned to is recorded in
-[spec 023](/specs/023-periagent-investigate-v1/spec.md):
+These come from the service's contract (0.12.0-draft, the sole version Foundry
+reads; see [spec 023](/specs/023-periagent-investigate-v1/spec.md)), not from a
+run:
 
 - **One active run at a time.** A second submission while one is running is
   shown as "Another investigation is running. Try again when it finishes."
@@ -100,12 +100,11 @@ is 0.12.0-draft; the version Foundry's consumer is pinned to is recorded in
   "This deployment has no further investigation runs available."
 - **A refusal names its cause** where the service does: the model connection,
   the repository, a setting and its limit, or an unavailable model gateway. No
-  run is started and no direct model is used instead. From the 0.12.0
-  correction (R1 in spec 023) a service with no model gateway configured is
+  run is started and no direct model is used instead. A service with no model gateway configured is
   reported as "No model gateway is configured for the investigation service", a
   repository outside the service's list as a repository refusal, and a refusal
-  with no field as a general refusal, never as a repository problem. Until R1
-  is built, a refusal with no field is still shown as a repository refusal.
+  with no field as a general refusal, never as a repository problem. Repository
+  identifiers are canonicalized (lowercase, hyphenated) before they are sent.
 - **The service may be gateway-only.** It can run with no direct model of its
   own. Foundry never sends a direct selection and never falls back to one.
 - **A run can end because Foundry's evidence could not be read.** If the first

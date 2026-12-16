@@ -266,14 +266,26 @@ def _refusal(status, code, **detail):
     [
         ({"field": "model_alias"}, "cannot use the configured model connection"),
         ({"field": "repo_id"}, "not configured to investigate this repository"),
-        ({}, "not configured to investigate this repository"),
-        ({"field": "llm_endpoint"}, "refused this selection"),
+        ({}, "refused this selection"),
+        ({"field": "llm_endpoint"}, "No model gateway is configured"),
         ({"field": "something_new"}, "refused this selection"),
         ({"field": 7}, "refused this selection"),
     ],
 )
 def test_unavailable_selection_is_reported_by_its_field(detail, says):
     assert says in _refusal(422, "unavailable_selection", **detail)
+
+
+def test_a_selection_refusal_with_no_field_is_never_called_a_repository_problem():
+    message = _refusal(422, "unavailable_selection")
+    assert "repository" not in message
+    assert "THEIR TEXT" not in message
+
+
+def test_the_gateway_message_is_foundrys_own_wording():
+    assert _refusal(422, "unavailable_selection", field="llm_endpoint") == (
+        "No model gateway is configured for the investigation service."
+    )
 
 
 @pytest.mark.parametrize(

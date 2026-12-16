@@ -14,6 +14,7 @@ no caller identity yet (#438), so a run is not bound to a person.
 import asyncio
 import logging
 from typing import Literal, Optional
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -142,6 +143,16 @@ def _stale(observed: Optional[str], when: str) -> ProductFailure:
         f"repository generation is not the requested generation ({when})",
         details,
     )
+
+
+def _canonical(repo_id: str) -> Optional[str]:
+    """A signed run's repository in canonical form; None if it is not a UUID.
+    Runs signed before canonicalization may hold another spelling of the same
+    identifier. Only genuine (signature-checked) IDs reach this."""
+    try:
+        return str(UUID(repo_id))
+    except ValueError:
+        return None
 
 
 async def _current(repo_id: str) -> str:
@@ -292,9 +303,8 @@ async def start_investigation(repo_id: str, request: InvestigateRequest):
     """Start a run pinned to the generation the user was shown. Returns at once
     with a `running` record; poll the run for its result."""
     try:
-        product_routes._uuid_or_fail(
-            repo_id=repo_id, generation_id=request.generation_id
-        )
+        repo_id = product_routes._canonical_uuid("repo_id", repo_id)
+        product_routes._uuid_or_fail(generation_id=request.generation_id)
         backend = _backend()
         current = await _current(repo_id)
         if current != request.generation_id:
@@ -327,11 +337,11 @@ async def start_investigation(repo_id: str, request: InvestigateRequest):
 )
 async def get_investigation(repo_id: str, run_id: str):
     try:
-        product_routes._uuid_or_fail(repo_id=repo_id)
+        repo_id = product_routes._canonical_uuid("repo_id", repo_id)
         backend = _backend()
         opened = open_run(get_settings().INVESTIGATE_RUN_SECRET, run_id)
         # A forged run and a run for another repository look the same.
-        if opened is None or opened[0] != repo_id:
+        if opened is None or _canonical(opened[0]) != repo_id:
             raise ProductFailure("not_found", 404, "investigation not found")
         _, generation_id, upstream = opened
         run = await _bounded(backend.status(upstream))
@@ -352,10 +362,10 @@ async def get_investigation_citation(repo_id: str, run_id: str, citation_id: str
     run's stored record, so it is still available after a re-indexing; callers
     must label it as recorded, not as the current source."""
     try:
-        product_routes._uuid_or_fail(repo_id=repo_id)
+        repo_id = product_routes._canonical_uuid("repo_id", repo_id)
         backend = _backend()
         opened = open_run(get_settings().INVESTIGATE_RUN_SECRET, run_id)
-        if opened is None or opened[0] != repo_id:
+        if opened is None or _canonical(opened[0]) != repo_id:
             raise ProductFailure("not_found", 404, "investigation not found")
         if not (0 < len(citation_id) <= MAX_CITATION_ID and citation_id.isprintable()):
             raise ProductFailure("invalid_request", 400, "invalid citation id")

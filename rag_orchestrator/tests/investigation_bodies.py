@@ -104,5 +104,11 @@ def examples():
         ),
         ("Error", error("run_in_progress")),
         ("Error", error("unavailable_selection", field="model_alias")),
+        ("Error", error("unavailable_selection", field="repo_id")),
+        ("Error", error("unavailable_selection", field="llm_endpoint")),
+        ("Error", error("unavailable_selection")),
+        # Gateway setting names pass through as they are; clients accept them.
+        ("Error", error("unsupported_setting", field="max_output_tokens")),
+        ("Error", error("over_ceiling", field="run_seconds", limit=300)),
         ("Error", error("over_ceiling", field="wall_seconds", limit=300)),
     ]

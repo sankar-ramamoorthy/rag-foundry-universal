@@ -37,8 +37,7 @@ const STOP_REASONS: Readonly<Record<string, string>> = {
   byte_budget: "It reached its limit on data read.",
   time_budget: "It ran out of time.",
   model_unavailable: "The model was unavailable.",
-  foundry_unavailable:
-    "The investigation could not reach the repository service.",
+  foundry_unavailable: "Foundry could not read the repository's evidence.",
   context_exceeded: "The model's context limit was reached.",
   token_budget: "It reached the run's token budget.",
   cost_budget: "It reached the run's money budget.",

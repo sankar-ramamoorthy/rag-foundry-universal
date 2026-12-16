@@ -12,7 +12,7 @@ path allowlist gate, and signed submission tickets, are **accepted in principle*
 (2026-12-14). That approves the architecture, not Phase 3 or 5 implementation.
 On 2026-12-15 the owner accepted the offline reconciliation against contract
 0.12.0-draft and authorized records (R0) and one bounded correction (R1)
-under #439. No later phase, deployment, live request or provider spending is
+under #439; both are done offline ([verification.md](verification.md)). No later phase, deployment, live request or provider spending is
 authorized.
 
 **Tracking issues** (Phase 6): #439 (adapter, product API and UI), #519 (exposure
@@ -43,8 +43,8 @@ Owner decisions of 2026-12-14 for a single-user V1:
 | | Value |
 | --- | --- |
 | Foundry at planning | `e34473154ea2cd9380a8a5a2354ec26006b5d176` |
-| Accepted contract target | 0.12.0-draft, SHA-256 `57fce3a657f66f9d28df071befb5ead48e070a32023570a32df2f4e85bb39205` (owner, 2026-12-15). The sole active consumer contract once R1 is done |
-| Consumer implementation pinned today | 0.11.0-draft, until R1 is complete |
+| Accepted contract target | 0.12.0-draft, SHA-256 `57fce3a657f66f9d28df071befb5ead48e070a32023570a32df2f4e85bb39205` (owner, 2026-12-15). The sole active consumer contract |
+| Consumer implementation | Pinned to 0.12.0-draft and the hash above by R1 (2026-12-15), offline only; no erratum active |
 | Earlier contract (historical) | 0.11.0-draft, SHA-256 `28a9ab902bddd3669d0f8fffaa45a372f482533a8816aecfa0bc59874b25c9f1`. Kept with its verification records; no dual-contract support |
 | Still a draft | The 0.12.0 file lives on an unreleased runtime branch. A republished file changes the hash and must fail the check |
 
@@ -99,9 +99,7 @@ is not implemented now.
   deployment does not accept; `llm_endpoint` as "No model gateway is
   configured for the investigation service."; no field, or any other value, as
   a general selection refusal. A missing field is never read as a repository
-  refusal (owner decision 2). Messages are written by Foundry. *Pinned
-  consumer until R1: `repo_id` or no field means repository; `llm_endpoint` is
-  general.*
+  refusal (owner decision 2). Messages are written by Foundry.
 - **FR-004** The adapter MUST cancel at `.../{run_id}/cancel`. A `202` means
   accepted, not ended: the run stays `running` until a poll shows `cancelled`.
   `409 run_already_terminal` leaves the run unchanged; `500 cancel_unavailable`

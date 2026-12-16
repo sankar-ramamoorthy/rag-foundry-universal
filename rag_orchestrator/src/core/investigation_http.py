@@ -2,7 +2,7 @@
 """
 HTTP adapter from Foundry to the separate investigation service (issue #439).
 
-Written against the service's contract version 0.11.0-draft. The contract file
+Written against the service's contract version 0.12.0-draft. The contract file
 is not part of this repository; tests/contracts/investigation_consumer.json is
 Foundry's own statement of what is sent and read, and pins the file's SHA-256
 for scripts/check_investigation_contract.py (spec 023).
@@ -210,12 +210,14 @@ def _selection_refused(detail: dict) -> str:
     field = detail.get("field")
     if field == "model_alias":
         return "The investigation service cannot use the configured model connection."
-    # No field is how 0.11.0 refuses a repository; `repo_id` is the proposed form.
-    if field is None or field == "repo_id":
+    if field == "repo_id":
         return (
             "The investigation service is not configured to investigate this "
             "repository."
         )
+    if field == "llm_endpoint":
+        return "No model gateway is configured for the investigation service."
+    # No field, or one Foundry does not know: never inferred to be a repository.
     return "The investigation service refused this selection."
 
 

@@ -8,10 +8,10 @@ and 2 are authorized, plus the records (R0) and bounded correction (R1) of
 ## Reconciliation against 0.12.0-draft (accepted 2026-12-15)
 
 The accepted target is 0.12.0-draft, SHA-256
-`57fce3a657f66f9d28df071befb5ead48e070a32023570a32df2f4e85bb39205`. The consumer stays pinned to
-0.11.0 until R1 is done. The reconciliation was offline: the existing checker,
-re-pinned and with the cancel erratum removed, reports no problem against the
-exact file, so the request body, examples and vocabularies already conform.
+`57fce3a657f66f9d28df071befb5ead48e070a32023570a32df2f4e85bb39205`. R1 pinned the consumer to it.
+The reconciliation was offline: the existing checker, re-pinned and with the
+cancel erratum removed, reports no problem against the exact file, so the
+request body, examples and vocabularies already conform.
 
 What the new file changes for Foundry:
 

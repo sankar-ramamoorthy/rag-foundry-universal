@@ -94,6 +94,19 @@ describe("Investigate run record", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("says Foundry could not read the evidence when the first read failed, not that a service was unreachable", async () => {
+    const api = enabledApi();
+    api.getInvestigation.mockResolvedValue(
+      ok(finished({ outcome: "none", stop_reason: "foundry_unavailable", findings: [], open_gaps: [] })),
+    );
+    await openAndInvestigate(api);
+    expect(await screen.findByText("No supported findings")).toBeInTheDocument();
+    expect(screen.getByText(/Foundry could not read the repository's evidence\./)).toBeInTheDocument();
+    expect(screen.getByText("No findings were recorded.")).toBeInTheDocument();
+    expect(screen.queryByText(/could not reach/i)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("shows an unknown stop reason and outcome through the default branch", async () => {
     const api = enabledApi();
     api.getInvestigation.mockResolvedValue(

@@ -134,8 +134,8 @@ def _drop_route(spec):
     del spec["paths"]["/v1/investigations/{run_id}"]["get"]
 
 
-def _fix_erratum(spec):
-    spec["paths"]["/v1/investigations/{run_id}/cancel"] = {"post": {}}
+def _drop_cancel_route(spec):
+    del spec["paths"]["/v1/investigations/{run_id}/cancel"]
 
 
 def _drop_member(spec):
@@ -167,7 +167,7 @@ def _drop_gateway_value(spec):
     "drift",
     [
         _drop_route,
-        _fix_erratum,
+        _drop_cancel_route,
         _drop_member,
         _loosen_required,
         _require_more,
@@ -180,3 +180,42 @@ def test_the_check_fails_on_contract_drift(tmp_path, drift):
     spec = _stand_in()
     drift(spec)
     assert _check(tmp_path, spec) == 1
+
+
+# --- the pin: 0.12.0-draft only, no active erratum ----------------------------
+
+
+def test_the_consumer_is_pinned_to_the_accepted_contract_with_no_erratum():
+    pinned = CONSUMER["pinned"]
+    assert pinned["version"] == "0.12.0-draft"
+    assert pinned["sha256"] == (
+        "57fce3a657f66f9d28df071befb5ead48e070a32023570a32df2f4e85bb39205"
+    )
+    assert pinned["errata"] == []
+
+
+def test_the_erratum_mechanism_is_kept_for_a_future_contract(tmp_path):
+    """A listed erratum is applied only while the file still declares the route
+    where the erratum says; once the file serves it as declared, the check
+    fails so the stale entry is removed."""
+    erratum = {
+        "method": "post",
+        "declared": "/v1/investigations/{run_id}/stop",
+        "served": "/v1/investigations/{run_id}/cancel",
+    }
+    path = tmp_path / "openapi.json"
+
+    def run(spec):
+        path.write_text(json.dumps(spec), encoding="utf-8")
+        consumer = copy.deepcopy(CONSUMER)
+        consumer["pinned"]["errata"] = [erratum]
+        consumer["pinned"]["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+        return checker.main([str(path)], consumer)
+
+    declared_elsewhere = _stand_in()
+    paths = declared_elsewhere["paths"]
+    paths["/v1/investigations/{run_id}/stop"] = paths.pop(
+        "/v1/investigations/{run_id}/cancel"
+    )
+    assert run(declared_elsewhere) == 0
+    assert run(_stand_in()) == 1

@@ -162,6 +162,17 @@ def _uuid_or_fail(**values: Optional[str]) -> None:
             ) from exc
 
 
+def _canonical_uuid(name: str, value: Optional[str]) -> str:
+    """The lowercase, hyphenated form of a UUID given in any representation
+    (uppercase, braces, `urn:uuid:` prefix, no hyphens), or a 400. Used once at
+    the route boundary so that one repository has one identifier everywhere
+    downstream: lookups, the pin, signed run IDs and their comparisons."""
+    try:
+        return str(UUID(str(value)))
+    except ValueError as exc:
+        raise ProductFailure("invalid_request", 400, f"{name} must be a UUID") from exc
+
+
 ERRORS: dict[int | str, dict[str, Any]] = {
     status: {"model": ProductErrorResponse} for status in (400, 404, 409, 413, 416, 503)
 }
