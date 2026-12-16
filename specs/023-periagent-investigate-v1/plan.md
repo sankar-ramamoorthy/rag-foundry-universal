@@ -5,7 +5,9 @@ and 2 are authorized and done, plus the records (R0) and bounded correction (R1)
 of 2026-12-15 that move the consumer from contract 0.11.0 to 0.12.0-draft, and
 Phase 3 slice 1 (T301, T303, static T304, done offline). The owner also
 accepted corrected Slice 2 after independent review of local mock evidence.
-T313, Slice 3, signed tickets and live integration remain unauthorized.
+T313 (#439), authorized for offline implementation and review only, is accepted
+after independent review within its local verification scope.
+Slice 3, signed tickets and live integration remain unauthorized.
 
 ## Reconciliation against 0.12.0-draft (accepted 2026-12-15)
 
@@ -344,7 +346,8 @@ One external operator list supplies both deployments. Generate a literal
 membership map at startup. Recreate both on change. Slice 3 must verify
 agreement against effective configuration and capabilities before enabling
 integration. See the [deployment guide](../../DOCS/deployment/production-docker-compose.md).
-T313 (#439) separately blocks live use until response reads are bounded.
+T313 (#439) response limits passed independent review in local verification.
+The runtime's corresponding limits are still to be checked before live use.
 
 ### Slice 2 gate (2026-12-16)
 
@@ -385,8 +388,13 @@ The accepted architecture is unchanged. What was decided inside it:
   two sees). Foundry-to-runtime request body 32 KiB (margin 16 KiB over the
   runtime's 16 KiB). Read timeout 330 s on the runtime-facing listener (a model
   call may take 305 s), 60 s on the Foundry-facing one (the adapter waits
-  30 s). The gate streams responses without a cap. Foundry checks 512 KiB
-  after full buffering pending T313 (#439, FR-053). The runtime states limits
+  30 s between reads). The gate streams responses without a cap. Under T313
+  (#439, FR-053) Foundry applies the 512 KiB decoded limit during reads of
+  success and error bodies. The adapter uses the existing overall
+  `INVESTIGATE_DEADLINE_SECONDS` setting (default 120 s). It requests identity
+  and supports one gzip or zlib-wrapped deflate stream with bounded output.
+  Unsupported or stacked encodings and incomplete streams fail closed.
+  The runtime states limits
   of 4,000,000 B for gateway responses and 2,000,000 B for evidence. Verify
   those separately. The read timeout measures idle time between reads.
 - **No retry.** `proxy_next_upstream off`, tries 1, and a client that goes away

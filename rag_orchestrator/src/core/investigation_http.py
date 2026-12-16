@@ -13,22 +13,26 @@ What the adapter guarantees:
   to the browser. (The httpx library itself logs each request URL at INFO, as it
   does for every service call in the orchestrator; the token is never in a URL.)
 - every run ID is checked to be a UUID before it is placed in a path;
-- a response larger than the service's documented limit is refused;
+- success and error bodies share a 512 KiB decoded limit and a total deadline;
 - unknown error codes, completion values and stop reasons are tolerated (the
   schema says clients must), while a malformed or unexpected body is refused;
 - the evidence a completed run returns is converted to Foundry's own types and
   scope-checked by the caller; nothing from the service is trusted for scope.
 """
 
+import asyncio
 import logging
 import re
-from typing import Literal, Optional
+import zlib
+from io import BytesIO
+from typing import Literal, NoReturn, Optional
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
+from src.core.config import get_settings
 from src.core.investigation import (
     BackendBusy,
     BackendRefused,
@@ -221,6 +225,74 @@ def _selection_refused(detail: dict) -> str:
     return "The investigation service refused this selection."
 
 
+def _too_large() -> NoReturn:
+    logger.warning("investigation service response exceeded the size cap")
+    raise BackendUnavailable("the investigation response was too large")
+
+
+def _response_decoder(headers: httpx.Headers):
+    coding = headers.get("content-encoding", "identity").strip().lower()
+    if coding == "identity":
+        return None
+    if coding == "gzip":
+        return zlib.decompressobj(zlib.MAX_WBITS | 16)
+    if coding == "deflate":
+        return zlib.decompressobj()
+    raise httpx.DecodingError("unsupported content encoding")
+
+
+def _wire_length(headers: httpx.Headers, *, compressed: bool) -> int | None:
+    declared = headers.get("content-length")
+    if declared is None:
+        return None
+    if not re.fullmatch(r"[0-9]{1,20}", declared):
+        raise httpx.RemoteProtocolError("invalid response length")
+    length = int(declared)
+    if not compressed and length > MAX_RESPONSE_BYTES:
+        _too_large()
+    return length
+
+
+async def _read_body(response: httpx.Response, deadline: float) -> bytes:
+    """Read one bounded body. Content-Length describes encoded octets only."""
+    decoder = _response_decoder(response.headers)
+    expected = _wire_length(response.headers, compressed=decoder is not None)
+    if response.is_stream_consumed:
+        # In-memory transports can supply a response already decoded by HTTPX.
+        chunks = response.aiter_bytes()
+        if decoder is not None:
+            decoder = None
+            expected = None
+    else:
+        chunks = response.aiter_raw()
+
+    # aiter_bytes(chunk_size=...) can inflate an entire input block before
+    # splitting it. Limit zlib itself to the remaining budget plus one sentinel
+    # byte (max_length=0 would mean unlimited). Never flush unbounded output.
+    body = BytesIO()
+    received = 0
+    loop = asyncio.get_running_loop()
+    async for chunk in chunks:
+        # Buffered reads can complete synchronously without yielding to the timer.
+        if loop.time() >= deadline:
+            raise asyncio.TimeoutError
+        received += len(chunk)
+        remaining = MAX_RESPONSE_BYTES - body.tell()
+        if decoder is not None:
+            chunk = decoder.decompress(chunk, remaining + 1)
+            if decoder.unused_data:
+                raise httpx.DecodingError("trailing compressed data")
+        if len(chunk) > remaining:
+            _too_large()
+        body.write(chunk)
+
+    if expected is not None and received != expected:
+        raise httpx.RemoteProtocolError("response length mismatch")
+    if decoder is not None and not decoder.eof:
+        raise httpx.DecodingError("incomplete compressed response")
+    return body.getvalue()
+
+
 class HttpInvestigationBackend:
     def __init__(
         self,
@@ -246,30 +318,42 @@ class HttpInvestigationBackend:
     async def _request(
         self, method: str, path: str, *, json: Optional[dict] = None, headers=None
     ) -> httpx.Response:
-        merged = {"Authorization": f"Bearer {self._token}", **(headers or {})}
-        try:
-            async with httpx.AsyncClient(
-                timeout=REQUEST_TIMEOUT, transport=self._transport
-            ) as client:
-                response = await client.request(
+        merged = {
+            "Authorization": f"Bearer {self._token}",
+            "Accept-Encoding": "identity",
+            **(headers or {}),
+        }
+        seconds = get_settings().INVESTIGATE_DEADLINE_SECONDS
+        deadline = asyncio.get_running_loop().time() + seconds
+
+        async def exchange() -> httpx.Response:
+            async with (
+                httpx.AsyncClient(
+                    timeout=REQUEST_TIMEOUT, transport=self._transport
+                ) as client,
+                client.stream(
                     method, f"{self._base}{path}", json=json, headers=merged
-                )
-        except httpx.HTTPError as exc:
+                ) as response,
+            ):
+                body = await _read_body(response, deadline)
+                # The parsers need only status and decoded JSON. Reusing wire
+                # headers would risk a second decompression.
+                return httpx.Response(response.status_code, content=body)
+
+        try:
+            return await asyncio.wait_for(exchange(), timeout=seconds)
+        except (httpx.HTTPError, asyncio.TimeoutError, zlib.error) as exc:
             # Only the exception type is logged: its text can hold the address.
             logger.warning("investigation service unreachable: %s", type(exc).__name__)
             raise BackendUnavailable(
                 "the investigation service is unreachable"
             ) from exc
-        if len(response.content) > MAX_RESPONSE_BYTES:
-            logger.warning("investigation service response exceeded the size cap")
-            raise BackendUnavailable("the investigation response was too large")
-        return response
 
     def _fail(self, response: httpx.Response, *, citation: bool = False):
         """Translate a non-success response into one of Foundry's exceptions."""
         status, detail = response.status_code, _error_detail(response)
         code = detail.get("code") if isinstance(detail.get("code"), str) else ""
-        logger.warning("investigation service answered %s %s", status, code or "-")
+        logger.warning("investigation service answered %s", status)
         if status == 401:
             # A rejected token is an operator problem; say nothing about it.
             raise BackendUnavailable("authorization to the service failed")

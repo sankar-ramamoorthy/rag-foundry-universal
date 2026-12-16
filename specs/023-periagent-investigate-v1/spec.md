@@ -16,7 +16,9 @@ under #439; both are done offline ([verification.md](verification.md)). On the
 same day Phase 3 slice 1 (T301, T303 and their static tests) was authorized
 and is done offline. The owner accepted corrected Phase 3 slice 2 after independent
 review within its local mock verification scope. G1 through G6 remain open.
-T313, Slice 3 and later, deployment, live requests,
+The owner authorized T313 (#439) for offline implementation and review only, and
+accepted it after independent review within its local verification scope.
+Slice 3 and later, deployment, live requests,
 credential rotation or provider spending are not authorized.
 
 **Tracking issues** (Phase 6): #439 (adapter, product API and UI), #519 (exposure

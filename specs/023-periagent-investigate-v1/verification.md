@@ -655,3 +655,127 @@ duplicate counts, found **zero new and zero removed diagnostics**. The
 workspace JSON matched the candidate and the installed hook reported 635
 errors. The private-document guard passed after the handoff moved outside
 the repository.
+
+## T313 — bounded adapter responses (#439, FR-053, AC-42), 2026-12-16
+
+The owner authorized T313 separately after closing Slice 2 at
+`ad029071cbf10eedf95e6c8cffcd0afc574b45c7`. Local results await independent
+review. G1 through G6 remain open. No live service, model, PeriAgent or
+deployment was involved.
+
+### What the adapter bounds
+
+The adapter requests identity encoding and consumes the HTTPX raw stream for
+each submission, status lookup and citation, including error responses.
+HTTPX 0.28.1 applies decoded chunk sizing after decompression. That alone
+would allow an oversized intermediate allocation. For a single gzip or
+zlib-wrapped deflate stream the adapter limits each decoder call to the
+remaining decoded budget plus one byte to detect overflow. It never appends
+that excess byte. Incomplete, trailing, stacked and unsupported encodings
+are refused. This deliberately limits accepted encodings. An in-memory test
+transport that already decoded a body can only be checked after delivery.
+
+For identity responses an oversized declared length prevents the first body
+read. Otherwise the adapter counts delivered bytes independently of the
+header and checks any declared length against the encoded stream at EOF.
+HTTP framing determines which bytes the transport exposes. Bytes beyond a
+falsely short HTTP message boundary may be invisible to the adapter. Each
+exchange closes its response and client and makes no retry.
+
+The existing 30 s HTTPX inactivity timeout remains. The adapter also applies
+`INVESTIGATE_DEADLINE_SECONDS` (default 120 s) across the HTTP exchange,
+including time to headers and body delivery. The outer product deadline
+remains in force. Async cancellation waits for cleanup, so the deadline
+does not promise instantaneous return. The adapter logs the status without
+echoing the upstream error code, which may contain sensitive text.
+
+### Consumption and cleanup observations
+
+- Before implementation, 11 targeted negative controls failed on the original
+  reader. It read beyond the permitted stopping point or allowed unbounded
+  decompression. All passed on the correction.
+- Valid JSON padded to 524,287 and 524,288 bytes passed. For statuses 202,
+  409 and 503, with absent length, chunked transfer or a declared length of
+  one, the instrumented stream delivered exactly 524,289 bytes. A further
+  read would fail the test. A declared identity length of 524,289 caused
+  zero body reads. Each case observed one request and one stream close.
+- A disposable loopback HTTP/1.1 peer sent eight 65,536-byte chunks and a
+  one-byte chunk. It withheld the terminal chunk and observed EOF from the
+  adapter. The test passed within its five-second watchdog.
+- A decoder probe observed a 524,289-byte output limit and 524,289 bytes
+  returned for a single input block expanding to 8 MiB. Separate tests
+  covered the final byte after an exactly full buffer, split compressed
+  trailers, truncation, malformed framing and compressed error translation.
+- A separate local allocation probe generated repeating-byte gzip fixtures
+  before tracing, then served 4,096-byte blocks via MockTransport (503).
+  After warmup, the 8 MiB and 64 MiB decoded fixtures occupied 8,175 and
+  65,250 wire bytes. Both stopped after the first block and closed. Peak
+  Python allocations traced during the calls were 1,114,377 and 1,113,490
+  bytes respectively. These are observations, not process memory limits.
+  The 512 KiB cap applies to retained decoded content. Transport buffers,
+  decoder state, temporary output and later JSON objects use additional memory.
+- A continuously progressing stream hit the test deadline of 150 ms despite
+  5 ms pauses between bytes. Explicit cancellation propagated as
+  `CancelledError`. Both paths awaited the stream close. Premature transport
+  EOF after a valid JSON prefix returned the existing unavailable error.
+
+### Regression evidence
+
+Windows, CPython 3.12.0, HTTPX 0.28.1 and httpcore 1.0.9. Suites ran sequentially
+using the root interpreter. The focused tests are included in the orchestrator
+total.
+
+| Check | Result |
+| --- | --- |
+| Orchestrator `pytest tests/test_investigation_http.py -q` | 108 passed in 1.90 s |
+| Orchestrator `pytest -q` from its service directory | 888 passed, live A/B harness skipped, 27.84 s |
+| Root `pytest tests/ -q` | 462 passed in 27.64 s |
+| Ruff repository lint, format check on both changed Python files, private-address scan, diff whitespace | Passed |
+| Hook-equivalent Pyright 1.1.407 | 615 files on each side, 635 errors and zero warnings on each, zero added or removed diagnostics |
+
+The comparison ran `uv run pyright --outputjson .` against a temporary export
+of the baseline Python inputs and the working tree using the same root
+environment, configuration, lockfile and 18 ignored Python inputs. Diagnostic
+multisets matched by relative file, severity, rule and full message with export
+roots normalized. Pyright remains blocked by #520. No exception was applied.
+
+Working-tree SHA-256 for the reviewed Python inputs:
+
+```text
+2be456b5e399a4be70d44dc2c46c777c23d6c5fe072456bef828ccf79cdb731a  rag_orchestrator/src/core/investigation_http.py
+b2138cff9c7a2dedd13c518e23845b3320e9a5d86093b3e965166bce7909d98d  rag_orchestrator/tests/test_investigation_http.py
+```
+
+### T313 owner acceptance
+
+On 2026-12-16 the owner reported independent review complete and accepted T313
+(#439) within its local verification scope. The statement above that local
+results await review records the state before acceptance. Both working-tree
+SHA-256 values matched the two recorded above before the acceptance edits to
+status, specification, plan, tasks and this record. No implementation or test
+byte changed after review.
+
+Acceptance rests on the unit, loopback and allocation evidence in this section.
+It does not cover the runtime's corresponding limits, remote CI, integrated or
+live behaviour. G1 through G6 remain open. Slice 3, signed tickets, deployment
+and live requests remain unauthorized. #520 remains open, and the Slice 2
+Pyright exception does not extend to this commit.
+
+### #520 — T313 Pyright reconciliation and one-time exception
+
+On 2026-12-16 the owner authorized `SKIP=pyright` for this T313 commit only.
+All other commit guards remain enabled. The exception leaves #520 open and
+grants no permission for subsequent commits. No hook, configuration or
+suppression changed.
+
+The first commit attempt ran every guard. Pyright failed with 635 errors and
+the commit was not created. Ruff, the private-address scan, the whitespace and
+end-of-file checks and the private-document guard passed.
+
+We compared baseline `ad02907` and the staged Python sources in the same
+temporary directory with identical 18 ignored Python inputs, project
+configuration, lockfile and root virtual environment (uv 0.12.7, CPython
+3.12.0, Pyright 1.1.407). Pyright analyzed 615 files on each side. Both
+produced **635 errors and zero warnings**. Matching relative path, severity,
+rule and full message after normalizing export roots, including duplicate
+counts, found **zero new and zero removed diagnostics**.

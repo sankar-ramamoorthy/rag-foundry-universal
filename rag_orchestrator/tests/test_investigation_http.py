@@ -3,13 +3,16 @@
 Issue #439: the HTTP adapter to the investigation service. The service is
 replaced by an httpx mock transport that answers with bodies shaped as the
 service's contract (see tests/contracts/investigation_consumer.json)
-describes. No network, no model.
+describes. One connection cleanup test uses a disposable loopback server.
+No external service or model.
 """
 
 import asyncio
+import gzip
 import json
 import logging
 import re
+import zlib
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -31,7 +34,7 @@ from investigation_bodies import (
 
 from src.api.v1 import product_investigate, product_routes
 from src.api.v1.main import app
-from src.core import config, investigation
+from src.core import config, investigation, investigation_http
 from src.core.investigation import (
     BackendBusy,
     BackendRefused,
@@ -406,6 +409,256 @@ def test_citation_errors(status, code, exc):
 # --- transport safety ---
 
 
+class ObservedStream(httpx.AsyncByteStream):
+    """A lazy body. A read past the stopping point fails the test immediately."""
+
+    def __init__(self, chunks, *, guard_tail=False):
+        self.chunks = chunks
+        self.guard_tail = guard_tail
+        self.delivered = 0
+        self.closes = 0
+        self.requests: list[httpx.Request] = []
+
+    async def __aiter__(self):
+        for chunk in self.chunks:
+            self.delivered += len(chunk)
+            yield chunk
+        if self.guard_tail:
+            pytest.fail("adapter continued reading after it should have stopped")
+
+    async def aclose(self):
+        await asyncio.sleep(0)
+        self.closes += 1
+
+    def client(self, status=202, headers=None):
+        def respond(request):
+            self.requests.append(request)
+            return httpx.Response(status, headers=headers, stream=self)
+
+        return backend(respond)
+
+    def assert_closed_once(self):
+        assert len(self.requests) == self.closes == 1
+
+
+SUBMITTED = json.dumps({"run_id": RUN}).encode()
+
+
+@pytest.mark.parametrize("size", [MAX_RESPONSE_BYTES - 1, MAX_RESPONSE_BYTES])
+def test_streamed_boundary_is_accepted(size):
+    stream = ObservedStream([SUBMITTED, b" " * (size - len(SUBMITTED))])
+    client = stream.client(headers={"Content-Length": str(size)})
+    assert run(client.submit(REPO, GEN, "q")) == RUN
+    assert stream.delivered == size
+    stream.assert_closed_once()
+    assert stream.requests[0].headers["accept-encoding"] == "identity"
+
+
+@pytest.mark.parametrize("status", [202, 409, 503])
+@pytest.mark.parametrize(
+    "headers", [{}, {"Transfer-Encoding": "chunked"}, {"Content-Length": "1"}]
+)
+def test_stream_stops_at_first_excess_byte(status, headers):
+    stream = ObservedStream([b"x" * 8192] * 64 + [b"!"], guard_tail=True)
+    with pytest.raises(BackendUnavailable, match="response was too large"):
+        run(stream.client(status, headers).submit(REPO, GEN, "q"))
+    assert stream.delivered == MAX_RESPONSE_BYTES + 1
+    stream.assert_closed_once()
+
+
+def test_declared_overflow_closes_before_reading():
+    stream = ObservedStream([], guard_tail=True)
+    headers = {"Content-Length": str(MAX_RESPONSE_BYTES + 1)}
+    with pytest.raises(BackendUnavailable, match="response was too large"):
+        run(stream.client(200, headers).status(RUN))
+    stream.assert_closed_once()
+    assert stream.delivered == 0
+
+
+@pytest.mark.parametrize("length", ["0", "900", "-1", "bad", "10, 20"])
+def test_wrong_framing_refuses_even_parseable_json(length):
+    stream = ObservedStream([SUBMITTED])
+    with pytest.raises(BackendUnavailable):
+        run(stream.client(headers={"Content-Length": length}).submit(REPO, GEN, "q"))
+    stream.assert_closed_once()
+
+
+@pytest.mark.parametrize(
+    "encoding,compress", [("gzip", gzip.compress), ("deflate", zlib.compress)]
+)
+def test_decoded_boundary_and_split_trailer(encoding, compress):
+    wire = compress(SUBMITTED.ljust(MAX_RESPONSE_BYTES))
+    stream = ObservedStream([wire[:1], wire[1:-4], wire[-4:]])
+    headers = {"Content-Encoding": encoding, "Content-Length": str(len(wire))}
+    assert run(stream.client(headers=headers).submit(REPO, GEN, "q")) == RUN
+    stream.assert_closed_once()
+
+
+def test_decompression_budget_limits_the_decoder_itself(monkeypatch):
+    # Eight MiB of expansion in one small wire chunk. Check the allocation
+    # limit passed into zlib, even if a later length check would also reject.
+    wire = gzip.compress(b"x" * (16 * MAX_RESPONSE_BYTES))
+    factory = zlib.decompressobj
+    observations = []
+
+    class DecoderProbe:
+        def __init__(self, *args, **kwargs):
+            self.inner = factory(*args, **kwargs)
+
+        def decompress(self, data, max_length=0):
+            assert 0 < max_length <= MAX_RESPONSE_BYTES + 1
+            output = self.inner.decompress(data, max_length)
+            observations.append((max_length, len(output)))
+            return output
+
+        def __getattr__(self, name):
+            return getattr(self.inner, name)
+
+    monkeypatch.setattr(zlib, "decompressobj", DecoderProbe)
+    stream = ObservedStream([wire], guard_tail=True)
+    headers = {"Content-Encoding": "gzip", "Content-Length": str(len(wire))}
+    with pytest.raises(BackendUnavailable, match="response was too large"):
+        run(stream.client(503, headers).submit(REPO, GEN, "q"))
+    assert observations == [(MAX_RESPONSE_BYTES + 1, MAX_RESPONSE_BYTES + 1)]
+    stream.assert_closed_once()
+
+
+def test_compression_overflow_after_exactly_full_buffer():
+    compressor = zlib.compressobj(wbits=zlib.MAX_WBITS | 16)
+    first = compressor.compress(SUBMITTED.ljust(MAX_RESPONSE_BYTES))
+    first += compressor.flush(zlib.Z_SYNC_FLUSH)
+    last = compressor.compress(b"!") + compressor.flush()
+    stream = ObservedStream([first, last], guard_tail=True)
+    with pytest.raises(BackendUnavailable, match="response was too large"):
+        run(stream.client(headers={"Content-Encoding": "gzip"}).submit(REPO, GEN, "q"))
+    stream.assert_closed_once()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        gzip.compress(SUBMITTED)[:-1],
+        gzip.compress(SUBMITTED) + b"junk",
+        gzip.compress(SUBMITTED) * 2,
+        b"invalid",
+    ],
+)
+def test_invalid_or_incomplete_gzip_is_never_parsed(body):
+    stream = ObservedStream([body])
+    with pytest.raises(BackendUnavailable):
+        run(stream.client(headers={"Content-Encoding": "gzip"}).submit(REPO, GEN, "q"))
+    stream.assert_closed_once()
+
+
+@pytest.mark.parametrize("coding", ["br", "gzip, deflate", "unknown"])
+def test_unsupported_content_encoding_fails_before_read(coding):
+    stream = ObservedStream([], guard_tail=True)
+    with pytest.raises(BackendUnavailable):
+        run(stream.client(headers={"Content-Encoding": coding}).submit(REPO, GEN, "q"))
+    stream.assert_closed_once()
+
+
+def test_streamed_error_keeps_translation_and_discards_private_details(caplog):
+    body = json.dumps(
+        {"detail": {"code": "run_in_progress", "message": TOKEN}}
+    ).encode()
+    stream = ObservedStream([gzip.compress(body)])
+    with pytest.raises(BackendBusy):
+        run(stream.client(409, {"Content-Encoding": "gzip"}).submit(REPO, GEN, "q"))
+    assert TOKEN not in _own_log(caplog)
+    stream.assert_closed_once()
+
+
+def test_premature_eof_after_valid_prefix_is_unavailable(caplog):
+    def interrupted():
+        yield SUBMITTED
+        raise httpx.RemoteProtocolError(f"incomplete response {HOST} {TOKEN}")
+
+    stream = ObservedStream(interrupted())
+    with pytest.raises(BackendUnavailable, match="unreachable") as caught:
+        run(stream.client().submit(REPO, GEN, "q"))
+    assert all(
+        secret not in str(caught.value) + _own_log(caplog) for secret in (HOST, TOKEN)
+    )
+    stream.assert_closed_once()
+
+
+class Trickle(ObservedStream):
+    def __init__(self):
+        super().__init__([])
+        self.started = asyncio.Event()
+
+    async def __aiter__(self):
+        self.started.set()
+        while True:
+            self.delivered += 1
+            yield b" "
+            await asyncio.sleep(0.005)
+
+
+def test_overall_deadline_interrupts_continuous_progress(monkeypatch):
+    monkeypatch.setattr(
+        investigation_http,
+        "get_settings",
+        lambda: SimpleNamespace(INVESTIGATE_DEADLINE_SECONDS=0.15),
+    )
+    stream = Trickle()
+    with pytest.raises(BackendUnavailable, match="unreachable"):
+        run(asyncio.wait_for(stream.client(200).status(RUN), timeout=2))
+    assert stream.delivered > 1
+    stream.assert_closed_once()
+
+
+def test_cancellation_propagates_after_stream_cleanup():
+    async def cancel():
+        stream = Trickle()
+        task = asyncio.create_task(stream.client(200).citation(RUN, "c1"))
+        await asyncio.wait_for(stream.started.wait(), timeout=2)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        stream.assert_closed_once()
+
+    run(cancel())
+
+
+def test_chunked_overflow_closes_the_connection_before_final_chunk():
+    """Exercise HTTP/1.1 framing and prove the peer sees EOF without draining."""
+
+    async def exercise():
+        connected = asyncio.get_running_loop().create_future()
+
+        def accept(reader, writer):
+            connected.set_result((reader, writer))
+
+        async with await asyncio.start_server(accept, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            client = HttpInvestigationBackend(
+                f"http://127.0.0.1:{port}",
+                TOKEN,
+                ALIAS,
+                transport=httpx.AsyncHTTPTransport(retries=0),
+            )
+            task = asyncio.create_task(client.status(RUN))
+            reader, writer = await connected
+            try:
+                await reader.readuntil(b"\r\n\r\n")
+                writer.write(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+                for _ in range(8):
+                    writer.write(b"10000\r\n" + b"x" * 65536 + b"\r\n")
+                writer.write(b"1\r\n!\r\n")
+                await writer.drain()
+                # Deliberately withhold the terminating zero-length chunk.
+                with pytest.raises(BackendUnavailable, match="response was too large"):
+                    await task
+                assert await reader.read(1) == b""
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+    run(asyncio.wait_for(exercise(), timeout=5))
+
+
 def test_unreachable_service_is_unavailable_and_leaks_nothing(caplog):
     def refuse(request):
         raise httpx.ConnectError(f"cannot reach https://{HOST} with {TOKEN}")
@@ -428,7 +681,7 @@ def test_non_success_responses_leak_nothing(caplog):
         "POST",
         "/v1/investigations",
         500,
-        {"detail": {"code": "x", "message": f"{HOST} {TOKEN}"}},
+        {"detail": {"code": TOKEN, "message": f"{HOST} {TOKEN}"}},
     )
     with caplog.at_level(logging.DEBUG):
         with pytest.raises(BackendUnavailable) as caught:

@@ -7,8 +7,9 @@ authorized on 2026-12-15 under #439 (roadmap Phase 6), as were Phase 3 slice 1
 T302, T308, T309, T305 and the rest of T304, initially tested against mock upstreams in
 disposable Docker containers; no deployment, no live service). The owner
 accepted the corrected gate under #519 and #535 after independent review.
-T313, Phase 3 slice 3
-and later phases are not authorized, including the parts whose architecture is
+T313 alone was then authorized for offline implementation and review, and is
+accepted within its local verification scope. Phase 3
+slice 3 and later phases are not authorized, including the parts whose architecture is
 accepted in principle. Tests are written before or with each
 change.
 
@@ -101,7 +102,8 @@ Slice 1 test assumptions (the frontend-only profile in
   reads, fail closed on invalid policy, preserve query bytes (FR-052, AC-41).
 - [x] T312 Slice 2 (#519). Verify 48 decisions and all upstream observations,
   repeat mutations, regressions and baseline comparison before acceptance.
-- [ ] T313 Separate adapter correction (#439), mandatory before any integrated
+- [x] T313 Separate adapter correction (#439), accepted for local verification
+  only after independent review. Mandatory before any integrated
   run (FR-053, AC-42). Stream bounded responses in investigation_http.py,
   including error bodies. Verify cleanup and limits in test_investigation_http.py.
   Check the runtime's corresponding limits separately before live use.
