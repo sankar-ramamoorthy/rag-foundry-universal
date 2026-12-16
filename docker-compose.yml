@@ -1,3 +1,7 @@
+# Published ports bind to ${FOUNDRY_BIND_ADDRESS}, which defaults to 127.0.0.1
+# (spec 023, FR-040): reachable from this host only. Reach a remote host's
+# ports by SSH forwarding. Setting FOUNDRY_BIND_ADDRESS (in .env or the
+# environment) is a deliberate operator decision to widen them.
 services:
   ######################
   # 🗃️ Database
@@ -7,7 +11,7 @@ services:
     container_name: ingestion-db
     restart: unless-stopped
     ports:
-      - "5434:5432"
+      - "${FOUNDRY_BIND_ADDRESS:-127.0.0.1}:5434:5432"
     environment:
       POSTGRES_USER: ingestion_user
       POSTGRES_PASSWORD: ingestion_pass
@@ -31,7 +35,7 @@ services:
       dockerfile: ingestion_service/Dockerfile
     container_name: ingestion-service
     ports:
-      - "8001:8000"
+      - "${FOUNDRY_BIND_ADDRESS:-127.0.0.1}:8001:8000"
     volumes:
       - ./ingestion_service/src:/app/ingestion_service/src
       - ./shared:/app/shared
@@ -70,7 +74,7 @@ services:
       dockerfile: vector_store_service/Dockerfile
     container_name: vector-store-service
     ports:
-      - "8002:8002"
+      - "${FOUNDRY_BIND_ADDRESS:-127.0.0.1}:8002:8002"
     volumes:
       - ./vector_store_service:/app/vector_store_service
       - ./shared:/app/shared
@@ -96,16 +100,21 @@ services:
       dockerfile: llm_service/Dockerfile
     container_name: llm-service
     ports:
-      - "8003:8000"
+      - "${FOUNDRY_BIND_ADDRESS:-127.0.0.1}:8003:8000"
     volumes:
       - ./llm_service/src:/app/llm_service/src
       - ./shared:/app/shared
       - ./volumes/llm-runtime:/runtime
+      # The gateway writes its caller token here (spec 023, FR-042). A named
+      # volume, so the token survives container recreation and the investigation
+      # service can mount the same volume read-only. Nothing else lives in it.
+      - foundry-gateway-token:/gateway-token
     env_file:
       - ./.env
     environment:
       PYTHONPATH: /app:/app/llm_service
       MODEL_POLICY_PATH: /runtime/model-policy.json
+      LLM_GATEWAY_TOKEN_DIR: /gateway-token
     healthcheck:
       test: ["CMD", "python3", "-m", "shared.healthcheck", "http://127.0.0.1:8000/health"]
       interval: 5s
@@ -124,7 +133,7 @@ services:
       dockerfile: rag_orchestrator/Dockerfile
     container_name: rag-orchestrator
     ports:
-      - "8004:8000"
+      - "${FOUNDRY_BIND_ADDRESS:-127.0.0.1}:8004:8000"
     volumes:
       - ./rag_orchestrator/src:/app/rag_orchestrator/src
       - ./shared:/app/shared
@@ -157,7 +166,7 @@ services:
       dockerfile: gradio/Dockerfile
     container_name: gradio-ui
     ports:
-      - "7860:7860"
+      - "${FOUNDRY_BIND_ADDRESS:-127.0.0.1}:7860:7860"
     environment:
       API_BASE_URL: http://ingestion_service:8000
       RAG_API_BASE_URL: http://rag_orchestrator:8000
@@ -187,8 +196,8 @@ services:
     ports:
       # Localhost only by default (#438: the first release serves a single local
       # user; the product API has no caller authentication). Binding wider is a
-      # deliberate operator choice, not a default.
-      - "127.0.0.1:8080:8080"
+      # deliberate operator choice, not a default: set FOUNDRY_BIND_ADDRESS.
+      - "${FOUNDRY_BIND_ADDRESS:-127.0.0.1}:8080:8080"
     environment:
       # Same-origin mapping target for /v1/product; see frontend/nginx.
       RAG_ORCHESTRATOR_URL: http://rag_orchestrator:8000
@@ -206,3 +215,9 @@ services:
 networks:
   ragnet:
     driver: bridge
+
+volumes:
+  # Explicit name: another compose project (the investigation service) declares
+  # this volume `external` by this name, so the project prefix must not apply.
+  foundry-gateway-token:
+    name: foundry-gateway-token

@@ -225,3 +225,125 @@ bypass or suppression was added; every other hook ran. #520 stays open.
   Foundry does not keep; automated drift enforcement is a future release
   hardening consideration only.
 - The new UI wording in a real browser (Vitest only).
+
+## Phase 3, slice 1 (T301, T303, static T304), 2026-12-15
+
+Offline and static. No container was started, no service, host, model or
+deployment was contacted, nothing was rotated or spent, and the local `.env`
+was neither read for values nor printed. Rendering used a scratch copy of the
+compose files with an empty `.env`.
+
+### What changed
+
+- Every published port in `docker-compose.yml` and `docker-compose.test.yml`
+  (database, four services, Gradio, frontend) is
+  `${FOUNDRY_BIND_ADDRESS:-127.0.0.1}:host:container`. The evaluation stack was
+  already loopback-only and is unchanged.
+- The named volume `foundry-gateway-token` (explicit `name:`) is mounted at
+  `/gateway-token` by `llm_service` only, in the base file **and** in the
+  production override, whose `!override` list would otherwise have dropped it.
+  `LLM_GATEWAY_TOKEN_DIR=/gateway-token` is set; `LLM_GATEWAY_TOKEN` is not.
+- `.env.example`, the release guide and the agent-execution guide describe the
+  binding variable, SSH forwarding and the effect on remote HTTP verification;
+  the release guide also records the one-time token regeneration at cutover.
+- New `tests/test_compose_exposure.py`; one existing assertion in
+  `tests/test_frontend_packaging.py` now expects the variable form of the
+  frontend's loopback default.
+
+### Rendered configuration (secrets omitted)
+
+**Handling rule.** A real `docker compose config` output inlines `.env` and
+`env_file` values, so it can contain secrets. It must not be pasted into agent
+conversations, public issues, pull requests or verification records without
+sanitization. Everything below was rendered in a scratch directory with an
+empty `.env` and reduced to services, port host addresses and volume targets.
+
+`docker compose config --format json` in a scratch directory, summarized by
+service, port host address and volume target:
+
+| Configuration | Result |
+| --- | --- |
+| Base, default profile | six services (`postgres`, `ingestion_service`, `vector_store_service`, `llm_service`, `rag_orchestrator`, `gradio`); every port host `127.0.0.1`; `llm_service` mounts `foundry-gateway-token` at `/gateway-token`; top-level volume named `foundry-gateway-token`; no `LLM_GATEWAY_TOKEN` |
+| Base plus production override | same ports; source mounts removed; `llm_service` keeps `/runtime` and `/gateway-token`; no other service has the volume |
+| `FOUNDRY_BIND_ADDRESS` set to a documentation address (192.0.2.10), frontend profile | every port, frontend included, binds that address |
+| `FOUNDRY_BIND_ADDRESS` blank | falls back to `127.0.0.1` |
+| Test compose | the one published port binds `127.0.0.1` |
+
+The only credential-named keys in the rendered production output are
+`LLM_GATEWAY_TOKEN_DIR` (a directory path) and the existing development
+literal `POSTGRES_PASSWORD`; no value from `.env` appears.
+
+### Production mount check
+
+`check_mounts_json compose` from `scripts/prod-refresh.sh`, on the rendered
+production configuration: **exit 0**. On the rendered development
+configuration it exits 1, before and after this change, because that
+configuration bind-mounts source under `/app`; that is the checker's purpose and
+is unchanged. `scripts/test-prod-refresh.sh`: 16 passed, 0 failed.
+
+### Tests
+
+| Check | Result |
+| --- | --- |
+| `tests/test_compose_exposure.py` and `tests/test_frontend_packaging.py` | 33 passed, 0 skipped (the rendered and mount-checker tests ran here; they skip with a stated reason where Docker or a working bash is absent) |
+| Root suite, `pytest tests/` (the CI command) | 433 passed |
+| `ruff check .`; `ruff format --check` on the two changed test files | clean |
+| `scripts/check_private_addresses.py` | exit 0 |
+| Mutation checks (removing the volume from the production override; removing the variable from one port) | 3 and 5 tests failed respectively, then passed after restoring |
+
+### Ask-only compatibility
+
+Assessed from the merged configuration, not by running it: the default
+service set is unchanged and none is gated by a profile; all stay on `ragnet`
+only; no service depends on an optional-profile service; services reach each
+other by name, which binding does not affect; `host.docker.internal` use is
+unchanged; the `prod-refresh.sh` health checks use `localhost`; the added
+volume belongs to `llm_service` and is not used by Ask. Not demonstrated by a
+run on a live stack.
+
+### Operational consequences, not yet in effect anywhere
+
+- The first deploy that includes this change stops the Linux host answering on
+  its network address; remote HTTP verification then needs SSH forwarding or
+  the operator setting `FOUNDRY_BIND_ADDRESS`.
+- The first start with the volume issues one new gateway caller token. Nothing
+  in this repository reads it; any outside holder of the old value (not known
+  here) must take the new one.
+- On Linux, `LLM_GATEWAY_TOKEN` must be confirmed unset before an integrated
+  deployment; the Windows state says nothing about it (owner decision 12).
+
+### Pyright
+
+Compared as before (pyright 1.1.407, two clean exports of the Python files,
+diagnostics matched by file, severity, rule and message): the commit before
+this slice against the same with the slice's two test files. Errors 610 before
+and 610 after, 0 new, 0 removed. Seven diagnostics in the first draft of the new
+test were fixed by typing, not suppressed; no suppression comment was added.
+The hook still fails on the existing errors (#520).
+
+**Exception.** The slice 1 commit was made with `SKIP=pyright`, approved by the
+owner on 2026-12-15 **for this commit only**. It is not precedent and does not
+carry forward. Basis: pyright 1.1.407; baseline commit `5c7c0d4`; two clean
+exports of the Python files compared by file, severity, rule and message; 610
+errors before and after, 0 new, 0 removed; seven initial new diagnostics fixed
+by typing; no suppression comment added. The hook and `pyrightconfig.json` are
+unchanged, no persistent bypass exists, every other hook ran, and #520 stays
+open.
+
+### Carried forward to slice 2
+
+Two slice 1 assertions encode today's compose layout and must be updated
+**intentionally, with the gate**, keeping their guarantees: the frontend-only
+profile assumption in `tests/test_frontend_packaging.py`, and the
+`ragnet`-only network assumption in `tests/test_compose_exposure.py`. They are
+not changed now.
+
+### Not verified
+
+- G1 to G6 remain open: nothing here touches the gate, the network, the
+  runtime or a model.
+- The merged configurations were rendered and checked, not deployed or run.
+- That nothing outside this repository (scripts, the Linux host's `.env`, the
+  agent project) depends on the old all-interfaces binding or the old token.
+- CI: the branch is not pushed. Whether the CI runner provides the Docker CLI
+  for the rendered tests is unconfirmed; they skip with a stated reason if not.

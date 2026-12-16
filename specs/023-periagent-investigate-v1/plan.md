@@ -1,8 +1,10 @@
 # Plan: Investigate V1
 
 Spec: [spec.md](spec.md). Accepted in architecture and phasing; only Phases 1
-and 2 are authorized, plus the records (R0) and bounded correction (R1) of
-2026-12-15 that move the consumer from contract 0.11.0 to 0.12.0-draft. The gate and the signed submission ticket are accepted in principle
+and 2 are authorized and done, plus the records (R0) and bounded correction (R1)
+of 2026-12-15 that move the consumer from contract 0.11.0 to 0.12.0-draft, and
+Phase 3 slice 1 (T301, T303, static T304; done offline). Phase 3 slice 2 and
+later are not authorized. The gate and the signed submission ticket are accepted in principle
 (2026-12-14); that does not authorize implementing them.
 
 ## Reconciliation against 0.12.0-draft (accepted 2026-12-15)
@@ -100,7 +102,7 @@ on `run_in_progress`, a lookup by idempotency key.
 | --- | --- | --- | --- |
 | 1. Contract and adapter compatibility | 0.11.0 states and errors handled; reproducible conformance | #439 | **authorized** |
 | 2. Minimum gateway investigation | submissions go through the gateway; offline proof | #439 | **authorized**, phase 1 |
-| 3. Secure deployment configuration | loopback ports, dedicated network with gate, token volume | #519, #535 | phase 1; operator verification |
+| 3. Secure deployment configuration | loopback ports, dedicated network with gate, token volume | #519, #535 | phase 1; operator verification. Slice 1 (ports, token volume) done offline; slices 2 and 3 **not authorized** |
 | 4. First unpriced end-to-end run | first integrated checkpoint | #535, #440 | phases 2 and 3, **separate authorization** |
 | 5. Product controls | 5a cancel, 5b recovery and retention, 5c settings and eligibility, 5d accounting, 5e partial findings | #439 | phase 4; 5c reads the 0.12.0 capabilities |
 | 6. Final acceptance | AC-01 to AC-37 recorded | #440 | phase 5; priced and quality runs **separately authorized** |
@@ -303,10 +305,24 @@ The twelve decisions are in the specification. Their consequences for the build:
 
 | Slice | Tasks | State |
 | --- | --- | --- |
-| 1 | T301, T303 and their static tests (T304, part) | authorized 2026-12-15 |
+| 1 | T301, T303 and their static tests (T304, part) | done offline 2026-12-15 ([verification.md](verification.md)) |
 | 2 | T302, T308, T309, T305 and their tests (T304, rest) | not authorized |
 | 3 | T306 note and operator script | not authorized |
 | Operator | T310, T307a (probe container, no runtime), T307b (real runtime) | not authorized |
+
+**Slice 2 carries two intentional test updates** (not made in slice 1):
+
+- `tests/test_frontend_packaging.py` assumes the frontend is the only
+  profile-gated service (`test_frontend_is_opt_in_so_plain_up_and_prod_refresh_do_not_include_it`).
+  The gate adds a second, `investigation`.
+- `tests/test_compose_exposure.py` assumes `ragnet` is the only network
+  (`test_the_default_service_set_and_its_network_are_unchanged`). The gate adds
+  `foundry-investigation`.
+
+Both are updated deliberately, keeping their guarantees: the default services
+are unchanged, on `ragnet` only and independent of any profile service; Ask-only
+operation needs no profile; only profile services may join the new network, and
+the runtime is never on `ragnet`.
 
 **Slice 2 additional requirements.** Separate listeners do not establish
 source-network isolation. The tests cover access to each listener from each of
@@ -319,7 +335,8 @@ stops and the gap is reported; the architecture is not widened in place.
 
 Information from the runtime's interface summary and example capabilities,
 restated as Foundry's requirements; the OpenAPI file takes precedence over
-the explanatory documents. Nothing here is implemented.
+the explanatory documents. Apart from the binding default and the token volume
+(slice 1), nothing here is implemented.
 
 **Names and ownership.** Foundry creates the network and the volume; the
 runtime's files declare both `external`. Compose must give them explicit
@@ -370,9 +387,11 @@ runtime's worker and connection end (G4).
   Phase 5c, and no resolution mechanism is added.
 - The repository is listed in the runtime's permitted repositories (and
   Foundry has a current generation for it).
-- The connection is unpriced for the first run, so the money ceiling is not
-  set in the gateway: a money ceiling refuses any connection with no declared
-  price. Set a token ceiling only if token figures are wanted.
+- The connection is unpriced for the first run, so no monetary ceiling is set
+  in PeriAgent (its administrator `max_cost_usd` ceiling is the runtime's, not
+  the gateway's): with that ceiling set, the runtime refuses any gateway
+  connection that has no declared price. Set a token ceiling there only if
+  token figures are wanted.
 - `LLM_GATEWAY_TOKEN` is unset in Foundry; the volume holds the token file.
 - T310 (secret rotation) is done. It gates **any live integration**, not just
   deployment.

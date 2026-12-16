@@ -12,8 +12,10 @@ path allowlist gate, and signed submission tickets, are **accepted in principle*
 (2026-12-14). That approves the architecture, not Phase 3 or 5 implementation.
 On 2026-12-15 the owner accepted the offline reconciliation against contract
 0.12.0-draft and authorized records (R0) and one bounded correction (R1)
-under #439; both are done offline ([verification.md](verification.md)). No later phase, deployment, live request or provider spending is
-authorized.
+under #439; both are done offline ([verification.md](verification.md)). On the
+same day Phase 3 slice 1 (T301, T303 and their static tests) was authorized
+and is done offline. Phase 3 slice 2 and later, any deployment, live request,
+credential rotation or provider spending are not authorized.
 
 **Tracking issues** (Phase 6): #439 (adapter, product API and UI), #519 (exposure
 and isolation), #535 (credential provisioning and gateway integration), #440

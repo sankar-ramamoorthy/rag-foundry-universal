@@ -12,7 +12,7 @@ services:
       POSTGRES_PASSWORD: ingestion_pass
       POSTGRES_DB: ingestion_test
     ports:
-      - "5433:5432"
+      - "${FOUNDRY_BIND_ADDRESS:-127.0.0.1}:5433:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ingestion_user -d ingestion_test"]
       interval: 5s

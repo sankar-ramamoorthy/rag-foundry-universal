@@ -2,8 +2,10 @@
 
 Spec: [spec.md](spec.md). Plan: [plan.md](plan.md). **Phases 1 and 2 are
 authorized and done.** The 0.12.0 records (T106) and correction (T107) were
-authorized on 2026-12-15 under #439 (roadmap Phase 6). Later phases are not authorized, including the parts whose
-architecture is accepted in principle. Tests are written before or with each
+authorized on 2026-12-15 under #439 (roadmap Phase 6), as was Phase 3 slice 1
+(T301, T303 and their static tests), done offline. Phase 3 slice 2 and later
+phases are not authorized, including the parts whose architecture is accepted in
+principle. Tests are written before or with each
 change.
 
 ## Phase 1: contract and adapter compatibility (#439)
@@ -52,11 +54,14 @@ change.
 ## Phase 3: secure deployment configuration (#519, #535)
 
 The gate is accepted in principle (plan, C4). The owner's Phase 3 decisions of
-2026-12-15 are in the specification and the plan. **Slice 1 only (T301, T303 and
-their static tests) is authorized.** Slice 2, the operator tasks and every live
-step are not.
+2026-12-15 are in the specification and the plan. **Slice 1 (T301, T303 and
+their static tests) is done offline.** Slice 2, slice 3, the operator tasks and
+every live step are **not authorized**. Slice 2 intentionally updates two
+Slice 1 test assumptions (the frontend-only profile in
+`tests/test_frontend_packaging.py`, the `ragnet`-only network in
+`tests/test_compose_exposure.py`), keeping their security and Ask-only guarantees.
 
-- [ ] T301 Slice 1. Every published port reads
+- [x] T301 Slice 1. Every published port reads
   `${FOUNDRY_BIND_ADDRESS:-127.0.0.1}:host:container`, test compose included
   (FR-040, AC-10). Documents the impact on remote verification (SSH forwarding)
 - [ ] T302 Slice 2. `foundry-investigation` network, profile `investigation`,
@@ -67,10 +72,10 @@ step are not.
   routes, sizes and timeouts in the plan's integration parameters (320 s
   read timeout on gateway routes, explicit body limit, `X-Foundry-Pin`
   passed, retry off, no truncating buffering)
-- [ ] T303 Slice 1. `foundry-gateway-token` volume in both compose files and
+- [x] T303 Slice 1. `foundry-gateway-token` volume in both compose files and
   their merged configurations; check the mount passes
-  `prod-refresh.sh` mount checks (FR-042). The compose file mounts nothing
-  at `/gateway-token` today. Explicit volume name; `LLM_GATEWAY_TOKEN` unset
+  `prod-refresh.sh` mount checks (FR-042). Done: `llm_service` mounts the
+  volume at `/gateway-token` in both files (nothing else does). Explicit volume name; `LLM_GATEWAY_TOKEN` unset
   (a supplied value keeps the model service from writing the file); the
   start order of the plan; no attachment of the runtime to the general network
 - [ ] T308 Gate allowlist: exact method and path, encoded and normalized
@@ -78,8 +83,9 @@ step are not.
   (FR-046, FR-048, AC-33, AC-36)
 - [ ] T309 Allowed evidence routes run no model, by test; no credential or
   content in gate logs; no inference retry (FR-046, FR-047, AC-34, AC-35)
-- [ ] T304 CI assertions. Slice 1: static tests over the merged compose
-  configurations (binding, volume, no credential value). Slice 2: network
+- [ ] T304 CI assertions. Slice 1 (done): static tests over the merged compose
+  configurations (binding, volume, no credential value, Ask-only service set;
+  `tests/test_compose_exposure.py`). Slice 2 (open): network
   membership, allowlist and listener-isolation tests, Docker behavioural tests
   in a dedicated CI integration job once runner compatibility is confirmed;
   Ask and ingestion tests unchanged (AC-13)
@@ -107,8 +113,8 @@ step are not.
 Blocked on phases 2 and 3 and a separate authorization.
 
 - [ ] T401 Preflight: isolation recorded; T310 done; connection approved; local
-  model; no money budget and no money ceiling (it refuses unpriced
-  connections); gateway ceilings at or above the runtime's defaults (owner
+  model; no money budget, and no monetary ceiling set in PeriAgent (its
+  `max_cost_usd` ceiling makes the runtime refuse unpriced connections); gateway ceilings at or above the runtime's defaults (owner
   decision 4); repository listed as permitted by the runtime and Foundry has a
   current generation for it; `LLM_GATEWAY_TOKEN` unset in Foundry
 - [ ] T402 **One** run; record outcome, stop reason, a citation opened and the

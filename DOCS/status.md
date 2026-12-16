@@ -1107,7 +1107,7 @@ The [access enforcement review](/DOCS/notes/20261124-product-api-access-enforcem
 (#438, proposed, owner decides) records that no authentication, caller identity or
 rate limit exists in the orchestrator or ingestion service and that all service
 ports are published on every interface; the owner decided on 2026-11-24 that the first release
-serves a single local user, so the frontend port binds to localhost by default.
+serves a single local user, so the frontend port binds to localhost by default. Since spec 023 slice 1 every published port does, through `FOUNDRY_BIND_ADDRESS` (default `127.0.0.1`); reaching a host's ports from another machine needs SSH forwarding or that variable (see the [release guide](/DOCS/deployment/production-docker-compose.md)). The gateway's caller token lives in the named volume `foundry-gateway-token`. Offline only: nothing is deployed.
 A trusted private network or external exposure is not approved.
 
 ## Evidence envelope (#406)

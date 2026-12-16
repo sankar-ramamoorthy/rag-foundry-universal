@@ -114,4 +114,5 @@ def test_frontend_port_is_bound_to_localhost_by_default():
     # #438: no caller authentication exists, so the default must not expose the
     # product API on every interface. Widening it is an operator decision.
     ports = COMPOSE["services"]["frontend"]["ports"]
-    assert ports == ["127.0.0.1:8080:8080"]
+    # Loopback is the default of the operator variable (spec 023, FR-040).
+    assert ports == ["${FOUNDRY_BIND_ADDRESS:-127.0.0.1}:8080:8080"]
