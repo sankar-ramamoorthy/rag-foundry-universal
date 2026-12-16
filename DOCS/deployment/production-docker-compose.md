@@ -106,6 +106,73 @@ The first successful release under this process is recorded as
 [failed promotion](/DOCS/releases/2026-09-12-827c9cdc-failed-promotion.md);
 do not infer success from a build label alone.
 
+## The investigation gate (spec 023, opt-in)
+
+The `investigation_gate` service, in the Compose profile `investigation`, is the
+only Foundry service on the internal network `foundry-investigation` and the
+only path between a separate investigation runtime and Foundry. It is not
+started, built or recreated by a plain `docker compose build` / `up -d`, so
+`scripts/prod-refresh.sh` and Ask-only deployments are unaffected: the script
+neither names the gate nor removes orphans, and never runs `down`. The investigation profile requires
+`-f docker-compose.yml`, the production override and build metadata where
+applicable, then `-f docker-compose.investigation.yml --profile investigation`.
+Only this opt-in combination needs [Compose 2.36.0 or later](https://github.com/docker/compose/releases/tag/v2.36.0)
+and [Docker Engine 28.0.0 or later](https://docs.docker.com/engine/release-notes/28/)
+with Linux bridge networking. This includes Linux containers on Windows Docker
+Desktop. The base file alone deliberately fails gate startup. Verify actual
+interface names and address preservation on each host, including native Linux.
+Environments using NAT, proxies or different network drivers need independent
+verification before use.
+
+- It publishes no port and holds no credential. Listener 8080 faces the runtime
+  (evidence reads to the orchestrator; the model gateway's limits, pin and
+  completion routes to `llm_service`); listener 8081 faces Foundry (the
+  runtime's own investigation routes). Point `INVESTIGATION_SERVICE_URL` at
+  `http://investigation-gate:8081`. Both listeners check the socket peer.
+  Only the investigation subnet (`invest0`) may use 8080 and only the Foundry
+  subnet (`foundry0`) may use 8081. Headers cannot grant access. Startup requires
+  exactly those two non-loopback interfaces, each with one IPv4 address
+  (prefix /8 through /30) and disjoint networks. Extra interfaces or non-loopback
+  IPv6 addressing prevent startup. The listeners are IPv4 only. Unknown and
+  loopback peers cannot proxy. Health stays on `127.0.0.1:8082`.
+- One operator-owned file outside source control supplies `PERIAGENT_REPO_IDS`
+  to both Compose projects through the same final `--env-file` input. Keep
+  existing required project inputs, clear shell overrides and leave
+  `PERIAGENT_MEALIE_REPO_ID` unset or empty. Only the list is passed to the gate
+  as `GATE_PERMITTED_REPO_IDS`. Use 1-100 distinct lowercase hyphenated UUIDs
+  separated by commas without spaces. Invalid lists prevent startup. An absent
+  or empty list denies all four evidence reads. Other routes keep their rules.
+- Before enabling integration, Slice 3 preflight must refuse missing, empty,
+  unreadable or divergent policy. Check both effective container environments,
+  generated keys, and authenticated capabilities (`permitted_repo_ids` as an
+  exact set and `per_request_repository` true) against the validated external
+  source. Capabilities never grant gate access. Never log environment dumps.
+  Verify the Docker network-to-interface mapping and recreate on topology changes.
+- For policy changes, block submissions, drain active runs, take the integration
+  path offline, update the one file, recreate both containers and repeat preflight
+  before reopening. A restart can retain the old environment. An interrupted
+  run can fail. Removal restricts future evidence reads and new runs. Stored
+  findings and historical citations remain readable. This deployment policy
+  does not provide per-user permissions or change Foundry's general evidence APIs.
+- The runtime joins `foundry-investigation` under the alias `periagent` (port
+  8088) and is never put on `ragnet`. The network is created by the first start
+  of the gate and is named explicitly; the runtime's own Compose file should
+  declare it `external`.
+- Upstream addresses are looked up per request. The gate starts without the
+  runtime and without Foundry's services; until they exist its routes answer 502
+  (an unresolvable name takes about 4 s to fail).
+- Request-body limits are 1536 KiB toward Foundry's model gateway (512 KiB over
+  its own 1 MiB limit) and 32 KiB toward the runtime (16 KiB over its own).
+  The read timeout is 330 s toward the gateway and 60 s toward the runtime. It
+  is idle time between reads, not an execution deadline, and the gate does not
+  cap a response: each receiving client keeps its own limit.
+- The access log carries a route label, status and timing only, and the error
+  log is `crit`: no request line, query, header, body or credential is logged.
+  Do not raise the error level to debug it; nginx's `error` level writes the
+  request line, query string included.
+- Checking the image label of a gate built with the profile is not part of
+  `prod-refresh.sh`; it is part of the operator verification step of slice 3.
+
 ## Required release metadata
 
 Set build metadata mechanically from the checked-out release commit:

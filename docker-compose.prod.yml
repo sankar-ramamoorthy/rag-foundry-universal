@@ -45,3 +45,9 @@ services:
   gradio:
     build:
       args: *prod-build-args
+
+  # Profile `investigation` (not started by a plain `up`): built with the same
+  # provenance args when the operator selects the profile.
+  investigation_gate:
+    build:
+      args: *prod-build-args

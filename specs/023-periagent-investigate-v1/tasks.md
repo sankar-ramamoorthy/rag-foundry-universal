@@ -2,10 +2,14 @@
 
 Spec: [spec.md](spec.md). Plan: [plan.md](plan.md). **Phases 1 and 2 are
 authorized and done.** The 0.12.0 records (T106) and correction (T107) were
-authorized on 2026-12-15 under #439 (roadmap Phase 6), as was Phase 3 slice 1
-(T301, T303 and their static tests), done offline. Phase 3 slice 2 and later
-phases are not authorized, including the parts whose architecture is accepted in
-principle. Tests are written before or with each
+authorized on 2026-12-15 under #439 (roadmap Phase 6), as were Phase 3 slice 1
+(T301, T303 and their static tests, done offline) and slice 2 (the gate:
+T302, T308, T309, T305 and the rest of T304, initially tested against mock upstreams in
+disposable Docker containers; no deployment, no live service). The owner
+accepted the corrected gate under #519 and #535 after independent review.
+T313, Phase 3 slice 3
+and later phases are not authorized, including the parts whose architecture is
+accepted in principle. Tests are written before or with each
 change.
 
 ## Phase 1: contract and adapter compatibility (#439)
@@ -55,8 +59,8 @@ change.
 
 The gate is accepted in principle (plan, C4). The owner's Phase 3 decisions of
 2026-12-15 are in the specification and the plan. **Slice 1 (T301, T303 and
-their static tests) is done offline.** Slice 2, slice 3, the operator tasks and
-every live step are **not authorized**. Slice 2 intentionally updates two
+their static tests) is done offline. Corrected Slice 2 is accepted for local mock coverage only** ([verification.md](verification.md)). Slice 3, the operator tasks and
+every live step are **not authorized**. Slice 2 intentionally updated two
 Slice 1 test assumptions (the frontend-only profile in
 `tests/test_frontend_packaging.py`, the `ragnet`-only network in
 `tests/test_compose_exposure.py`), keeping their security and Ask-only guarantees.
@@ -64,7 +68,7 @@ Slice 1 test assumptions (the frontend-only profile in
 - [x] T301 Slice 1. Every published port reads
   `${FOUNDRY_BIND_ADDRESS:-127.0.0.1}:host:container`, test compose included
   (FR-040, AC-10). Documents the impact on remote verification (SSH forwarding)
-- [ ] T302 Slice 2. `foundry-investigation` network, profile `investigation`,
+- [x] T302 Slice 2 (named-interface and peer checks accepted locally). `foundry-investigation` network, profile `investigation`,
   `gate/` Dockerfile with provenance labels, alias `investigation-gate`,
   listeners 8080 and 8081, and the path allowlist gate (FR-041, FR-045, FR-049).
   Read timeout 330 s and a body limit with margin over 1 MiB, replacing the
@@ -78,20 +82,31 @@ Slice 1 test assumptions (the frontend-only profile in
   volume at `/gateway-token` in both files (nothing else does). Explicit volume name; `LLM_GATEWAY_TOKEN` unset
   (a supplied value keeps the model service from writing the file); the
   start order of the plan; no attachment of the runtime to the general network
-- [ ] T308 Gate allowlist: exact method and path, encoded and normalized
+- [x] T308 Slice 2 (AC-40 and gate portion of AC-41 accepted locally). Gate allowlist: exact method and path, encoded and normalized
   variants refused, no gate port published, Foundry to runtime restricted
   (FR-046, FR-048, AC-33, AC-36)
-- [ ] T309 Allowed evidence routes run no model, by test; no credential or
+- [x] T309 Slice 2 (done). Allowed evidence routes run no model, by test; no credential or
   content in gate logs; no inference retry (FR-046, FR-047, AC-34, AC-35)
-- [ ] T304 CI assertions. Slice 1 (done): static tests over the merged compose
+- [x] T304 CI assertions (accepted locally, the Docker job has not yet run on a
+  remote runner). Slice 1: static tests over the merged compose
   configurations (binding, volume, no credential value, Ask-only service set;
-  `tests/test_compose_exposure.py`). Slice 2 (open): network
+  `tests/test_compose_exposure.py`). Slice 2 includes network
   membership, allowlist and listener-isolation tests, Docker behavioural tests
-  in a dedicated CI integration job once runner compatibility is confirmed;
-  Ask and ingestion tests unchanged (AC-13)
-- [ ] T305 Gate tests: disconnect closes the upstream request, no retry, size and
+  in a dedicated CI job (`investigation-gate`, `tests/gate_docker`); runner
+  compatibility rests on the hosted runner's own Docker and is unconfirmed
+  until the job runs remotely; Ask and ingestion tests unchanged (AC-13)
+- [x] T305 Slice 2 (done). Gate tests: disconnect closes the upstream request, no retry, size and
   timeout behavior unchanged (AC-13)
-- [ ] T306 Slice 3. Deployment note: SSH forwarding, operator steps, runtime
+- [x] T311 Slice 2 (#519, #535). Independent deployment allowlist on all four
+  reads, fail closed on invalid policy, preserve query bytes (FR-052, AC-41).
+- [x] T312 Slice 2 (#519). Verify 48 decisions and all upstream observations,
+  repeat mutations, regressions and baseline comparison before acceptance.
+- [ ] T313 Separate adapter correction (#439), mandatory before any integrated
+  run (FR-053, AC-42). Stream bounded responses in investigation_http.py,
+  including error bodies. Verify cleanup and limits in test_investigation_http.py.
+  Check the runtime's corresponding limits separately before live use.
+- [ ] T306 Slice 3. Fail preflight on missing or divergent repository policy
+  (AC-41) and verify network identities against Docker attachments. Deployment note: SSH forwarding, operator steps, runtime
   network and read-only mount, `/generate` residual for local callers; and a
   small non-destructive operator verification script with documented manual
   equivalents (prints no secret, changes nothing)
@@ -112,7 +127,7 @@ Slice 1 test assumptions (the frontend-only profile in
 
 Blocked on phases 2 and 3 and a separate authorization.
 
-- [ ] T401 Preflight: isolation recorded; T310 done; connection approved; local
+- [ ] T401 Preflight: T313 and policy agreement required; isolation recorded; T310 done; connection approved; local
   model; no money budget, and no monetary ceiling set in PeriAgent (its
   `max_cost_usd` ceiling makes the runtime refuse unpriced connections); gateway ceilings at or above the runtime's defaults (owner
   decision 4); repository listed as permitted by the runtime and Foundry has a
@@ -150,7 +165,7 @@ Offline conformance is recorded separately and does not close these.
 - [ ] G1 Runtime network isolation (T307, AC-11)
 - [ ] G2 Compatibility with the real gateway (T402)
 - [ ] G3 Compatibility with the real evidence service (T402, AC-34)
-- [ ] G4 Cancellation propagation through the gate (T305, AC-19, AC-35)
+- [ ] G4 Cancellation propagation through the gate (T305, AC-19, AC-35). Mock-upstream evidence exists (verification.md, slice 2); not integrated evidence
 - [ ] G5 Provider accounting (T603, AC-24, AC-27)
 - [ ] G6 Answer quality (T604, AC-28)
 
@@ -177,8 +192,11 @@ Offline conformance is recorded separately and does not close these.
 
 ## Issue updates (not posted)
 
-- #439: V1 scope is spec 023; caller binding waived for single-user V1.
-- #519: phase 3 covers binding, runtime network and route restriction;
-  authentication for local callers stays open.
-- #535: phase 3 covers token provisioning; phase 4 is its first live integration.
+- #439 covers T313 (FR-053, AC-42), required before live integration.
+  Caller binding remains waived for single-user V1.
+- #519 covers binding, peer direction, route restriction and independent
+  repository policy enforcement in Phase 3. Local caller
+  authentication stays open.
+- #535 covers token provisioning and policy agreement at preflight. Phase 4
+  is its first live integration.
 - #440: Investigate pass is phases 4 and 6.

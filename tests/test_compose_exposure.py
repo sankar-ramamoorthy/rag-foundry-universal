@@ -31,6 +31,7 @@ FILES = {
         "docker-compose.yml",
         "docker-compose.prod.yml",
         "docker-compose.test.yml",
+        "docker-compose.investigation.yml",
         "docker-compose.document-eval.yml",
     )
 }
@@ -226,12 +227,22 @@ def test_the_production_merge_still_has_no_source_mount_and_keeps_runtime():
 
 
 def test_the_default_service_set_and_its_network_are_unchanged():
+    """The Ask-only deployment: the same six services, each on `ragnet` only.
+    Slice 2 adds one declared network, `foundry-investigation`, for the opt-in
+    gate; no default service is attached to it (and the frontend, also opt-in,
+    stays on `ragnet` only)."""
     config = load("docker-compose.yml")
     default = {name for name, s in config["services"].items() if not s.get("profiles")}
     assert default == DEFAULT_SERVICES
-    for name in DEFAULT_SERVICES:
+    for name in DEFAULT_SERVICES | {"frontend"}:
         assert config["services"][name]["networks"] == ["ragnet"], name
-    assert set(config["networks"]) == {"ragnet"}
+    assert set(config["networks"]) == {"ragnet", "foundry-investigation"}
+    attached = {
+        name
+        for name, s in config["services"].items()
+        if "foundry-investigation" in s.get("networks", [])
+    }
+    assert attached == {"investigation_gate"}
 
 
 def test_no_default_service_depends_on_an_optional_profile_service():
@@ -256,7 +267,7 @@ def test_the_new_volume_does_not_change_what_ask_needs():
 DOCKER = shutil.which("docker")
 
 
-def _render(tmp_path, files, env=None):
+def _render(tmp_path, files, env=None, profiles=()):
     """`docker compose config` in a scratch copy with an empty `.env`."""
     for name in files:
         shutil.copy(FILES[name], tmp_path / name)
@@ -264,9 +275,15 @@ def _render(tmp_path, files, env=None):
     command = ["docker", "compose"]
     for name in files:
         command += ["-f", name]
+    for profile in profiles:
+        command += ["--profile", profile]
     command += ["config", "--format", "json"]
     environment = {
-        **{k: v for k, v in os.environ.items() if not k.startswith("FOUNDRY_")},
+        **{
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith(("FOUNDRY_", "PERIAGENT_"))
+        },
         "GIT_SHA": "0000000",
         "BUILD_DATE": "2026-01-01T00:00:00Z",
         "MSYS_NO_PATHCONV": "1",

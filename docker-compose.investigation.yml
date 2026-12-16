@@ -1,0 +1,11 @@
+# Required only with the investigation profile (Compose 2.36+, Engine 28+).
+# Keep interface_name out of the base file for older Ask-only installations.
+services:
+  investigation_gate:
+    networks:
+      ragnet:
+        interface_name: foundry0
+      foundry-investigation:
+        interface_name: invest0
+    environment:
+      GATE_PERMITTED_REPO_IDS: "${PERIAGENT_REPO_IDS:-}"

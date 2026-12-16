@@ -1,11 +1,11 @@
 # Plan: Investigate V1
 
-Spec: [spec.md](spec.md). Accepted in architecture and phasing; only Phases 1
+Spec: [spec.md](spec.md). Architecture and phasing accepted. Phases 1
 and 2 are authorized and done, plus the records (R0) and bounded correction (R1)
 of 2026-12-15 that move the consumer from contract 0.11.0 to 0.12.0-draft, and
-Phase 3 slice 1 (T301, T303, static T304; done offline). Phase 3 slice 2 and
-later are not authorized. The gate and the signed submission ticket are accepted in principle
-(2026-12-14); that does not authorize implementing them.
+Phase 3 slice 1 (T301, T303, static T304, done offline). The owner also
+accepted corrected Slice 2 after independent review of local mock evidence.
+T313, Slice 3, signed tickets and live integration remain unauthorized.
 
 ## Reconciliation against 0.12.0-draft (accepted 2026-12-15)
 
@@ -102,10 +102,10 @@ on `run_in_progress`, a lookup by idempotency key.
 | --- | --- | --- | --- |
 | 1. Contract and adapter compatibility | 0.11.0 states and errors handled; reproducible conformance | #439 | **authorized** |
 | 2. Minimum gateway investigation | submissions go through the gateway; offline proof | #439 | **authorized**, phase 1 |
-| 3. Secure deployment configuration | loopback ports, dedicated network with gate, token volume | #519, #535 | phase 1; operator verification. Slice 1 (ports, token volume) done offline; slices 2 and 3 **not authorized** |
+| 3. Secure deployment configuration | loopback ports, dedicated network with gate, token volume | #519, #535 | phase 1; operator verification. Slice 1 (ports, token volume) done offline; corrected slice 2 accepted locally, slice 3 **not authorized** |
 | 4. First unpriced end-to-end run | first integrated checkpoint | #535, #440 | phases 2 and 3, **separate authorization** |
 | 5. Product controls | 5a cancel, 5b recovery and retention, 5c settings and eligibility, 5d accounting, 5e partial findings | #439 | phase 4; 5c reads the 0.12.0 capabilities |
-| 6. Final acceptance | AC-01 to AC-37 recorded | #440 | phase 5; priced and quality runs **separately authorized** |
+| 6. Final acceptance | AC-01 to AC-42 recorded | #440 | phase 5; priced and quality runs **separately authorized** |
 
 The runtime states that it supports a gateway-only deployment (no direct model)
 and per-request repositories, so phase 4 is no longer limited to one
@@ -270,7 +270,7 @@ The twelve decisions are in the specification. Their consequences for the build:
   explicit override. The Windows-to-Linux HTTP verification described in
   `DOCS/deployment/agent-execution-and-verification.md` must use a forwarded
   port, or the operator sets the variable.
-- **Gate.** Compose profile `investigation`; a `gate/` directory with its own
+- **Gate.** Compose profile `investigation` with `docker-compose.investigation.yml`; a `gate/` directory with its own
   Dockerfile and provenance labels, as the frontend has; alias
   `investigation-gate`; listener 8080 for the runtime (evidence and gateway)
   and 8081 for Foundry to the runtime (`periagent:8088`). Neither is published.
@@ -306,11 +306,11 @@ The twelve decisions are in the specification. Their consequences for the build:
 | Slice | Tasks | State |
 | --- | --- | --- |
 | 1 | T301, T303 and their static tests (T304, part) | done offline 2026-12-15 ([verification.md](verification.md)) |
-| 2 | T302, T308, T309, T305 and their tests (T304, rest) | not authorized |
+| 2 | T302, T308, T309, T305 and their tests (T304, rest) | T311 and T312 included, accepted for local mock coverage only ([verification.md](verification.md)) |
 | 3 | T306 note and operator script | not authorized |
 | Operator | T310, T307a (probe container, no runtime), T307b (real runtime) | not authorized |
 
-**Slice 2 carries two intentional test updates** (not made in slice 1):
+**Slice 2 originally made two intentional test updates** (not made in slice 1):
 
 - `tests/test_frontend_packaging.py` assumes the frontend is the only
   profile-gated service (`test_frontend_is_opt_in_so_plain_up_and_prod_refresh_do_not_include_it`).
@@ -331,12 +331,90 @@ authentication or authorization is bypassed, and that Foundry's callers cannot
 use the runtime-facing routes and vice versa. If they show a material gap, work
 stops and the gap is reported; the architecture is not widened in place.
 
+### Slice 2 security correction decision (#519, #535)
+
+Use the investigation-only Compose override to name both bridge interfaces.
+The unprivileged startup hook derives two distinct IPv4 networks, failing on
+missing, extra or ambiguous attachments. Nginx geo uses the connection peer.
+Require investigation on 8080 and Foundry on 8081 in addition to the raw map.
+Keep loopback health separate. Check all 48 combinations and compare each
+mock's request log, including zero deliveries for every denial.
+
+One external operator list supplies both deployments. Generate a literal
+membership map at startup. Recreate both on change. Slice 3 must verify
+agreement against effective configuration and capabilities before enabling
+integration. See the [deployment guide](../../DOCS/deployment/production-docker-compose.md).
+T313 (#439) separately blocks live use until response reads are bounded.
+
+### Slice 2 gate (2026-12-16)
+
+The accepted architecture is unchanged. What was decided inside it:
+
+- **Files.** `gate/Dockerfile`, `gate/docker-entrypoint.d/25-gate-policy.sh`,
+  `gate/policy.awk`, `gate/nginx.conf`, `gate/templates/default.conf.template`,
+  `gate/snippets/proxy-common.conf`; service `investigation_gate` (profile
+  `investigation`, container `investigation-gate`, no published port, no
+  `depends_on`, no volume, no `env_file`, all capabilities dropped,
+  `no-new-privileges`); network `foundry-investigation` (explicit name,
+  `internal: true`). Base image `nginxinc/nginx-unprivileged:1.27-alpine`, the
+  frontend's. Upstream names are environment values (`ORCHESTRATOR_URL`,
+  `LLM_SERVICE_URL`, `RUNTIME_URL`) resolved per request, so the gate starts
+  with none of them present. Compose's default render has neither the gate nor
+  the network.
+- **Allowlist.** In addition to source and repository checks, one `map` keyed on the listener port, the method and the raw
+  `$request_uri`, with anchored patterns; anything else is 404. The listener is
+  part of the key, so a route of one listener is 404 on the other from either
+  network (AC-40). Repository and run IDs must be lowercase canonical UUIDs
+  (Foundry now sends canonical IDs); a citation ID is 1 to 128 of
+  `[A-Za-z0-9._~-]` not starting with `.`. A query string is accepted on the
+  four evidence routes only and is passed through byte for byte; its values are
+  not policed (the evidence service validates them). Matrix in
+  `tests/gate_docker/matrix.py`, also run against the gate's own patterns by
+  `tests/test_investigation_gate_config.py`.
+- **Upstream choice.** The upstream comes from the route label and the
+  environment only. An absolute-form request target is reduced to its path by
+  nginx before routing, so it can reach only a listed route's own upstream.
+- **Headers and credentials.** Two headers are the gate's own: `Host` names the
+  upstream (nginx's default), never what the caller sent, and `Connection` is
+  cleared (`proxy_set_header Connection ""`). `Authorization`, `X-Foundry-Pin`,
+  `Idempotency-Key` and `Content-Type` are forwarded as the caller sent them,
+  and the gate adds no credential. A missing or wrong credential is answered by
+  the upstream, not by the gate.
+- **Limits.** Runtime-to-Foundry request body 1536 KiB (margin 512 KiB over the
+  model gateway's 1 MiB; the gateway's own refusal is what a caller between the
+  two sees). Foundry-to-runtime request body 32 KiB (margin 16 KiB over the
+  runtime's 16 KiB). Read timeout 330 s on the runtime-facing listener (a model
+  call may take 305 s), 60 s on the Foundry-facing one (the adapter waits
+  30 s). The gate streams responses without a cap. Foundry checks 512 KiB
+  after full buffering pending T313 (#439, FR-053). The runtime states limits
+  of 4,000,000 B for gateway responses and 2,000,000 B for evidence. Verify
+  those separately. The read timeout measures idle time between reads.
+- **No retry.** `proxy_next_upstream off`, tries 1, and a client that goes away
+  closes the upstream exchange (`proxy_ignore_client_abort off`).
+- **Logs.** A route-label format only (time, listener, route label, method,
+  status, upstream status, duration, bytes). No request line, query, header,
+  body or address. `error_log` is `crit` because nginx's `error` level writes
+  the request line, query included. The base image's own `nginx.conf` is
+  replaced for that reason.
+- **Health.** A third listener on the container's loopback (8082) serves the
+  container health check and is reachable from no network.
+- **Production tooling.** `docker-compose.prod.yml` gives the gate the same
+  provenance build arguments. `scripts/prod-refresh.sh` is unchanged: a plain
+  `compose build` and `up -d` do not build, recreate or label-check a profile
+  service, and the script never removes orphans or runs `down`, so a running
+  gate is left alone. Label verification of the gate image belongs to the
+  slice 3 operator script (T306).
+- **Tests.** `tests/gate_docker` (Docker, mock upstreams, a CI job of
+  its own, left out of an ordinary `pytest tests/`),
+  `tests/test_investigation_gate_config.py` (static), and
+  `rag_orchestrator/tests/test_evidence_routes_make_no_model_calls.py` (AC-34).
+
 ## Integration parameters stated by the runtime side (Phase 3 and 4 inputs)
 
 Information from the runtime's interface summary and example capabilities,
 restated as Foundry's requirements; the OpenAPI file takes precedence over
-the explanatory documents. Apart from the binding default and the token volume
-(slice 1), nothing here is implemented.
+the explanatory documents. The binding default, token volume and gate have offline
+coverage. The operator checks and live runtime remain outstanding.
 
 **Names and ownership.** Foundry creates the network and the volume; the
 runtime's files declare both `external`. Compose must give them explicit
@@ -347,8 +425,8 @@ port 8088), and publishes no port. The runtime must never be attached to
 Foundry's general network, not even to fix a connection problem.
 
 **Start order.** Foundry's stack first (network and volume exist and the
-volume holds `caller-token`), then the runtime. Adding a permitted repository
-needs a runtime restart, so check that no run is active first.
+volume holds `caller-token`), then the runtime. Drain runs before changing the operator policy.
+Recreate both the runtime and the gate and recheck policy agreement before use.
 
 **Token file.** `caller-token` in the volume, mounted read-only at
 `/gateway-token` in the runtime, with `LLM_GATEWAY_TOKEN_DIR` set and
@@ -367,8 +445,8 @@ presents), its optional administrative token, and the gateway caller token.
 
 | Direction | Routes | Limits stated by the runtime |
 | --- | --- | --- |
-| Foundry to runtime | `POST /v1/investigations`, `GET /v1/investigations/{id}`, `POST /v1/investigations/{id}/cancel`, `GET /v1/investigations/{id}/citations/{citation_id}`, `GET /v1/capabilities`; `GET /healthz` optional | request at most 16 KiB, response at most 256 KiB; headers `Authorization`, `Idempotency-Key`, `Content-Type`; no administrative route |
-| Runtime to evidence | `GET /v1/repos/{id}/orient`, `source/files`, `source/read`, `locate` (query strings allowed) | no credential; response up to 2,000,000 bytes; the runtime waits 15 s |
+| Foundry to runtime | `POST /v1/investigations`, `GET /v1/investigations/{id}`, `POST /v1/investigations/{id}/cancel`, `GET /v1/investigations/{id}/citations/{citation_id}`, `GET /v1/capabilities` (health stays on gate loopback only) | request at most 16 KiB, response at most 256 KiB; headers `Authorization`, `Idempotency-Key`, `Content-Type`; no administrative route |
+| Runtime to evidence for listed repositories only | `GET /v1/repos/{id}/orient`, `source/files`, `source/read`, `locate` (query strings allowed) | no credential; response up to 2,000,000 bytes; the runtime waits 15 s |
 | Runtime to gateway | `GET /v1/gateway/limits`, `POST /v1/gateway/pins`, `POST /v1/chat/completions` | headers `Authorization`, `X-Foundry-Pin`, `Content-Type`; request up to 1 MiB; response up to 4,000,000 bytes; a model call may take 305 s |
 
 The gate therefore needs: an explicit request-body limit (the nginx default is

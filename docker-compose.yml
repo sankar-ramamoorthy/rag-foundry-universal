@@ -212,9 +212,56 @@ services:
         condition: service_healthy
     networks:
       - ragnet
+  ######################
+  # Investigation gate (spec 023, T302; #519, #535)
+  ######################
+  # Opt-in: requires docker-compose.investigation.yml. A profile keeps
+  # it out of plain `up`, `build` and the operator's production refresh, so
+  # Ask-only deployments are untouched. It holds no credential and publishes no
+  # port. It is the only Foundry service on the isolated network
+  # `foundry-investigation`, where the separate investigation runtime (which is
+  # never on `ragnet`) reaches Foundry through it and nothing else; Foundry
+  # reaches the runtime through it too. Listener 8080: runtime to Foundry.
+  # Listener 8081: Foundry to the runtime (point the orchestrator's
+  # INVESTIGATION_SERVICE_URL at http://investigation-gate:8081). Upstreams are
+  # resolved per request, so it starts without any of them and without the
+  # runtime. See gate/ and DOCS/deployment.
+  investigation_gate:
+    profiles: ["investigation"]
+    build:
+      context: ./gate
+    container_name: investigation-gate
+    environment:
+      ORCHESTRATOR_URL: http://rag_orchestrator:8000
+      LLM_SERVICE_URL: http://llm_service:8000
+      RUNTIME_URL: http://periagent:8088
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8082/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      ragnet:
+        aliases:
+          - investigation-gate
+      foundry-investigation:
+        aliases:
+          - investigation-gate
+
 networks:
   ragnet:
     driver: bridge
+  # Created when the gate starts, and owned by this project (explicit name): the
+  # runtime's own compose declares it `external`. `internal` means no route off
+  # the network, to the host or to the internet.
+  foundry-investigation:
+    name: foundry-investigation
+    internal: true
 
 volumes:
   # Explicit name: another compose project (the investigation service) declares

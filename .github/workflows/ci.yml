@@ -89,6 +89,24 @@ jobs:
         working-directory: rag_orchestrator
         run: ../.venv/bin/python -m pytest -q
 
+  investigation-gate:
+    # Spec 023 (T305, #519, #535): the investigation gate is built and run for
+    # real, between mock upstreams on throw-away Docker networks. Nothing here
+    # contacts a model provider or any Foundry or PeriAgent deployment. The
+    # hosted runner's own Docker engine is used; a missing engine fails the job.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Gate behavioral tests (Docker)
+        env:
+          FOUNDRY_GATE_DOCKER_TESTS: "1"
+        run: uv run pytest tests/gate_docker -v
+
   integration-tests:
     runs-on: ubuntu-latest
     services:

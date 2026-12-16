@@ -14,7 +14,9 @@ On 2026-12-15 the owner accepted the offline reconciliation against contract
 0.12.0-draft and authorized records (R0) and one bounded correction (R1)
 under #439; both are done offline ([verification.md](verification.md)). On the
 same day Phase 3 slice 1 (T301, T303 and their static tests) was authorized
-and is done offline. Phase 3 slice 2 and later, any deployment, live request,
+and is done offline. The owner accepted corrected Phase 3 slice 2 after independent
+review within its local mock verification scope. G1 through G6 remain open.
+T313, Slice 3 and later, deployment, live requests,
 credential rotation or provider spending are not authorized.
 
 **Tracking issues** (Phase 6): #439 (adapter, product API and UI), #519 (exposure
@@ -271,11 +273,12 @@ is not implemented now.
   Remote access is by SSH forwarding, or an explicit operator choice with no
   address in the repository.
 - **FR-041** The runtime MUST be on a dedicated network, `foundry-investigation`,
-  and not on Foundry's general network. From it, only the evidence reads and the
+  and not on Foundry's general network. Only investigation peers may use 8080
+  and only Foundry peers may use 8081. From the runtime only approved evidence reads and the
   gateway's limits, pin and completion routes may succeed (FR-045).
 - **FR-042** A generated gateway token MUST be mountable read-only by the runtime
   without editing `.env` (spec 022 FR-002, FR-047).
-- **FR-043** FR-040, FR-041, FR-044 and FR-045 MUST be verified **before any
+- **FR-043** FR-040, FR-041, FR-044, FR-045, FR-049, FR-052 and FR-053 MUST be verified **before any
   integrated live investigation**, paid or not. Integrated runs require the
   loopback default.
 - **FR-044** Operator-wide capture is off, and the runtime's API token, the
@@ -285,7 +288,8 @@ is not implemented now.
   summarization, or any orchestrator route that calls a model (#519).
 - **FR-046** The gate MUST allow only the approved method and path pairs and
   refuse everything else, including encoded-path and path-normalization
-  variants of allowed or refused routes. No allowed evidence route may cause a
+  variants of allowed or refused routes. All four evidence reads require exact policy membership before forwarding.
+  No allowed evidence route may cause a
   model to run, directly or indirectly.
 - **FR-047** The gate MUST keep authentication, cancellation propagation,
   timeouts and request-size behavior as they are without it, MUST NOT retry
@@ -293,11 +297,22 @@ is not implemented now.
 - **FR-048** The gate MUST NOT be bypassable through host-published ports. The
   direction from Foundry to the runtime MUST be restricted too. Ask and
   ingestion behavior MUST be unchanged.
-- **FR-049** Two listeners are not source-network isolation. Each listener's
-  allowlist MUST hold whichever network the caller is on, and a request to the
-  wrong listener is refused. Neither listener may let a caller choose the
+- **FR-049** The gate MUST match the connection peer network, listener, method
+  and raw URI together. Unknown peers, wrong networks and wrong listeners
+  MUST be refused before proxying. Forwarding headers confer no authority. Neither listener may let a caller choose the
   upstream, or bypass authentication or authorization that the upstream
   applies. If a test shows otherwise, work stops and the gap is reported.
+
+- **FR-052** A deployment policy MUST independently restrict gate evidence
+  access to 1-100 unique lowercase canonical repository UUIDs. Missing or empty
+  means zero reads. Invalid input prevents startup. Preflight requires exact
+  agreement with the operator list, generated gate policy, both effective
+  configurations and runtime capabilities. No request-time eligibility call.
+  General evidence access, run admission, historical citations, generation
+  checks and deferred per-user authorization remain separate.
+- **FR-053** Before live integration the Foundry adapter MUST bound response
+  reads to 524,288 decoded bytes, bound decompression and total elapsed time,
+  close on overflow, error or cancellation and preserve error translation.
 
 ### Conformance
 
@@ -309,7 +324,7 @@ is not implemented now.
 ## Acceptance criteria
 
 AC-14 is the **first integrated checkpoint, not product acceptance**. V1 is
-accepted only when AC-01 to AC-40 hold or are recorded as not verified and
+accepted only when AC-01 to AC-42 hold or are recorded as not verified and
 accepted by the owner.
 
 | # | Observable result | Covers |
@@ -324,16 +339,18 @@ accepted by the owner.
 | AC-08 | Limitations and each rejected citation's reason are visible in the UI | FR-013 |
 | AC-09 | After switching repository and after a reload, an active run is listed and can be read and cancelled | FR-032 |
 | AC-10 | From another host, every Foundry port refuses connections in the default configuration | FR-040 |
-| AC-11 | Network isolation, shown four ways: (a) Docker reports that the dedicated network holds only the runtime and the gate, and the runtime container is not on the general network; (b) from the runtime, connections to the general-network addresses of the database, ingestion, vector, model and orchestrator containers fail; (c) from the runtime, connections to every published port through the host gateway address and every host address fail; (d) through the gate only the listed method and path pairs succeed | FR-041, FR-043, FR-045 |
+| AC-11 | Network isolation, shown four ways: (a) Docker reports that the dedicated network holds only the runtime and the gate, and the runtime container is not on the general network; (b) from the runtime, connections to the general-network addresses of the database, ingestion, vector, model and orchestrator containers fail; (c) from the runtime, connections to every published port through the host gateway address and every host address fail; (d) through the gate only approved source, listener, method, raw path and repository combinations succeed | FR-041, FR-043, FR-045, FR-049, FR-052 |
 | AC-12 | CI reports zero skipped contract tests; the authoritative check exits non-zero with the file absent or altered | FR-050, FR-051 |
-| AC-13 | Ask and ingestion behaviour are unchanged (existing tests pass unchanged); from the runtime, `/generate`, summarize, `/v1/rag`, `/v1/rag/simple`, evidence, Ask and gateway admin routes are refused; a disconnect, size refusal and timeout behave through the gate as they do directly; any `llm_service` change is a separately reviewed access control only | FR-045 |
+| AC-13 | Ask and ingestion behaviour are unchanged (existing tests pass unchanged); from the runtime, `/generate`, summarize, `/v1/rag`, `/v1/rag/simple`, unapproved evidence, Ask and gateway admin routes are refused; a disconnect, size refusal and timeout behave through the gate as they do directly; any `llm_service` change is a separately reviewed access control only | FR-045 |
 | AC-33 | Encoded, double-encoded, dot-segment, duplicate-slash, case and trailing-slash variants, and other methods on allowed paths, are refused and never reach an unlisted route | FR-046 |
 | AC-34 | Calling every allowed evidence route makes no generation, embedding or summarization request | FR-046 |
 | AC-35 | Gate logs from a run with a token and source content contain neither; an upstream failure or timeout produces exactly one upstream inference request | FR-047 |
-| AC-36 | From Foundry's side only the listed runtime routes are reachable through the gate | FR-048 |
+| AC-36 | From Foundry's network only the listed runtime routes on 8081 are reachable through the gate | FR-048, FR-049 |
 | AC-37 | A never-admitted stale submission ends with no model call and no provider charge, and a new run can start; a failed cancellation is reported and the run ID stays usable to observe and cancel it | FR-015 |
 | AC-38 | Uppercase, braced, `urn:uuid:` and unhyphenated forms of a repository ID are canonicalized once and the same canonical ID reaches the generation check, the submission, the signed run and the status and citation comparisons; a non-UUID is refused 400; a run signed for another repository stays unreadable | FR-018 |
-| AC-40 | From each of the two networks, every route of the other listener is refused (404), no request chooses its upstream, and credentials reach the upstream unchanged and are never added or replaced by the gate | FR-049 |
+| AC-40 | 12 routes x 2 sources x 2 listeners yield 12 forwards to the correct upstream exactly once and 36 refusals (404) with zero upstream deliveries. No request chooses its upstream. Credentials reach the upstream unchanged and the gate never adds or replaces them. | FR-041, FR-049 |
+| AC-41 | All four reads forward only listed canonical IDs and preserve query bytes. Other IDs get 404 with zero deliveries. Verify deny-all, malformed startup refusal, addition and removal on recreation and preflight refusal on empty or divergent policy. | FR-052 |
+| AC-42 | Exact cap passes. Excess, chunked, misleading length, compressed, incomplete and slow streams have bounded consumption and time. Verify early close and cancellation. | FR-053 |
 | AC-39 | A completed run with completion `none`, stop reason `foundry_unavailable` and no findings is shown as ended without an answer, worded as Foundry being unable to read the repository's evidence, never as a service outage | FR-001, FR-013 |
 | AC-14 | One unpriced investigation through the gateway ends `completed` with a citation that opens (separately authorized) | first checkpoint |
 | AC-15 | A finished run shows connection, model, elapsed time and stop reason | FR-034 |

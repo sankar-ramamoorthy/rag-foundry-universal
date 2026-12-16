@@ -347,3 +347,311 @@ not changed now.
   agent project) depends on the old all-interfaces binding or the old token.
 - CI: the branch is not pushed. Whether the CI runner provides the Docker CLI
   for the rendered tests is unconfirmed; they skip with a stated reason if not.
+
+## Phase 3, slice 2 (T302, T308, T309, T305, T304 rest), 2026-12-16: verified locally, awaiting owner acceptance
+
+The gate is verified **against mock upstreams only**, on one machine (Windows,
+Docker Desktop, engine 29.7.2). G1 to G6 remain open. Mock-upstream verification
+is not integrated verification. The implementation is not committed.
+
+### Final tree
+
+Baseline `07ce08e` plus the uncommitted slice. The changed and new files were
+fingerprinted before the runs and were identical after them. SHA-256 of the
+sorted `sha256sum` list of those files, this file excluded:
+`8fc0dca58187e7cb895806ad76a538bbd9c9c563b8018690fcf280272e8a0a68`.
+Only this file was edited afterwards.
+
+### Results, run one at a time
+
+- `tests/gate_docker` (`FOUNDRY_GATE_DOCKER_TESTS=1`): **82 passed** in one
+  uninterrupted run (264.81 s). No `foundry-gate-test` container, network,
+  image or volume was left.
+- `rag_orchestrator`, from inside that directory: **855 passed, 1 skipped**
+  (the live A/B harness, whose environment variables are unset).
+- Root `pytest tests/`: **462 passed**.
+- `ruff check .`, `ruff format --check` on the 15 changed and new Python files,
+  and `scripts/check_private_addresses.py`: clean.
+- Pyright 1.1.407, two clean exports of the Python files (baseline `07ce08e`, and
+  the same with the slice's files copied over), matched by file, severity, rule
+  and message: **610 errors before and after, 0 new, 0 removed**. It was not run
+  through the commit hook and no exception has been requested.
+
+### The interrupted run (historical; environmental, not a test failure)
+
+An earlier full run of `tests/gate_docker` against the then-final tree was
+started in the background and was **stopped by Claude Code because the system
+was critically low on memory**. It was about 58% through, every test up to that
+point had passed, and it stopped inside
+`test_a_model_call_slower_than_nginxs_default_sixty_seconds_is_not_cut_off`. It
+was recorded as **incomplete due to environmental resource pressure**: not a
+failure of the gate, the tests or the run, and not a pass. Its leftover
+disposable containers, networks and image (all labelled `foundry-gate-test`)
+were removed; no existing non-test container was stopped or removed. The run
+above, made later, replaces it as evidence.
+
+Before that interruption, complete runs made before the last edits gave: a first
+full run with 81 passed and 1 failed (the log-line test rejected `method=-`,
+which nginx logs for a request line it refuses before parsing; a test mistake,
+fixed); a second run, with the 70 s test deselected, with 81 passed; and a root
+suite with 462 passed.
+
+### Raised in review, open (2026-12-16)
+
+These findings were open at the initial review. The correction and owner
+acceptance below supersede that status. The session handoff remains private.
+
+- **Valid routes from the other network.** 48 requests (12 routes, both
+  networks, both listeners) on a disposable gate: a route sent to the wrong
+  listener was 404 with nothing forwarded (FR-049, AC-40 hold); a route sent to
+  its own listener was forwarded **from either network**. So the runtime network
+  reaches the runtime's own routes through 8081, and the general network reaches
+  the evidence and gateway routes through 8080. This does not match the letter of
+  FR-041 ("from it, only the evidence reads and the gateway's ... routes may
+  succeed") or of the plan's slice 2 requirement that "Foundry's callers cannot
+  use the runtime-facing routes and vice versa".
+- **Repository scope of evidence reads.** The four evidence routes accept any
+  repository ID and are unauthenticated. `permitted_repo_ids` is applied by the
+  runtime, not by the gate or Foundry. Repository IDs are derived from the
+  repository URL or path (`build_repo_id`), so they are not secrets.
+- **Response-size check on the Foundry side.** The adapter's 524,288-byte limit is
+  applied after the whole response has been read into memory
+  (`investigation_http.py`).
+
+### Earlier evidence, not repeated in the final runs
+
+- Mutation controls, each caught by the intended test: loosened allowlist, opened
+  admin route, cross-listener leak, injected `Authorization`, retries on (default
+  and `non_idempotent`), ignored client abort, shortened read timeout, evidence
+  route mapped to the model service, stock request logging, `error` log level; and,
+  for AC-34, a model call injected into an evidence route. They predate the
+  restructuring of `tests/gate_docker/mock_upstream.py`.
+- A real Compose run of the gate alone with the production override (healthy, no
+  published port, both networks and alias, labels, internal network holding only
+  the gate), torn down afterwards.
+- ingestion unit 827 passed (4 skipped); vector store unit 53 passed; llm_service
+  2178 passed, 22 skipped, **2 failed**. The same 2 fail on a clean checkout of
+  `07ce08e` (local model configuration). The slice changes no service source.
+- `scripts/test-prod-refresh.sh`: 16 passed.
+
+### Not verified
+
+- Remote CI. The branch is not pushed, and the `investigation-gate` job has never
+  run on a hosted runner.
+- A Linux Docker engine.
+- Anything integrated: a real runtime, gateway or evidence service, a model call,
+  or a deployment.
+- The 330 s gateway read timeout by waiting it out. Its value is asserted in the
+  effective configuration; behaviour is tested with a 65 s response and with a
+  short-timeout copy of the gate.
+
+## Phase 3, Slice 2 security correction, 2026-12-16 (#519, #535)
+
+The owner completed static review of the original bundle and manifest.
+The previous 82 passes included an incorrect cross-network expectation.
+The owner required peer direction and independent repository checks before
+acceptance. The original observations, interrupted run and Host correction
+above remain historical evidence. The owner authorized the bounded correction
+only. The working tree is uncommitted on `07ce08e`. G1 through G6 remain open.
+
+### Windows Docker Desktop, mock upstreams only
+
+Compose 5.5.1 and Linux Engine 29.7.2. An isolated Compose project used the
+base, production and investigation files with disposable resource names and
+a synthetic external policy. Only the gate started. It was healthy without
+ports or mounts. Both generated CIDRs matched the corresponding Docker IPAM
+records, and the generated repository key matched the input. The opt-in
+override requires Compose 2.36+ and Engine 28+ with built-in Linux bridges.
+No change to the ordinary production Compose 2.32+ prerequisite. No minimum
+version, native Linux host, remote CI or AWS run was performed.
+
+`FOUNDRY_GATE_DOCKER_TESTS=1` with `pytest tests/gate_docker -v -s` passed
+**100 tests in 313.03 s** uninterrupted. A separate initial matrix run passed
+4 tests in 44.44 s. Below are the 48 observations from the complete run.
+Each cell gives HTTP status then three delivery counts in order, orchestrator,
+model gateway and PeriAgent. Every forward also matched method and raw target.
+The identifiers represent the synthetic fixtures in `tests/gate_docker/matrix.py`.
+
+| Request | Investigation 8080 | Investigation 8081 | Foundry 8080 | Foundry 8081 |
+| --- | --- | --- | --- | --- |
+| `GET /v1/repos/{repo}/orient` | 200 100 | 404 000 | 404 000 | 404 000 |
+| `GET /v1/repos/{repo}/source/files?pattern=%2A%2A%2F%2A.py&limit=50` | 200 100 | 404 000 | 404 000 | 404 000 |
+| `GET /v1/repos/{repo}/source/read?path=src%2Fpkg%2Fmod.py&start_line=1&end_line=40` | 200 100 | 404 000 | 404 000 | 404 000 |
+| `GET /v1/repos/{repo}/locate?query=mod.py&generation_id=g-1` | 200 100 | 404 000 | 404 000 | 404 000 |
+| `GET /v1/gateway/limits` | 200 010 | 404 000 | 404 000 | 404 000 |
+| `POST /v1/gateway/pins` | 200 010 | 404 000 | 404 000 | 404 000 |
+| `POST /v1/chat/completions` | 200 010 | 404 000 | 404 000 | 404 000 |
+| `POST /v1/investigations` | 404 000 | 404 000 | 404 000 | 200 001 |
+| `GET /v1/investigations/{run}` | 404 000 | 404 000 | 404 000 | 200 001 |
+| `POST /v1/investigations/{run}/cancel` | 404 000 | 404 000 | 404 000 | 200 001 |
+| `GET /v1/investigations/{run}/citations/c1` | 404 000 | 404 000 | 404 000 | 200 001 |
+| `GET /v1/capabilities` | 404 000 | 404 000 | 404 000 | 200 001 |
+
+Twelve single deliveries (4, 3, 5) and 36 denials with no mock deliveries.
+Direct access to each local interface with forged forwarding headers returned
+200 on its authorized listener and 404 on the other. Both opposite-interface
+probes timed out from Foundry and both failed with socket errors from the
+investigation network. No upstream saw those attempts. Loopback got 404 on
+both proxy ports. Only loopback health succeeded. The discovery tests rejected
+missing, duplicate, overlapping, extra, IPv6 and loopback network inputs.
+
+AC-41 gate portion passed on all four evidence routes, including misleading
+query values, byte preservation, unlisted and uppercase IDs, absent and
+empty policy, and recreation with one, two, a different one and 100 keys.
+Twelve malformed policies prevented startup, including partial lists, repeated
+entries, whitespace, syntax, newline and 101 entries. AC-41 operational
+agreement checks remain for Slice 3. T313 (#439, FR-053, AC-42) is a separate
+mandatory correction before live integration. The adapter remains unchanged.
+
+### Mutation checks on the correction
+
+An isolated harness substituted one changed file before each disposable gate
+started and invoked the relevant behavioral tests. All 19 gate controls were
+detected. The application control ran in a separate process under the existing
+mock transport and socket guard. No on-disk implementation was mutated.
+
+| Deliberate change | Observation |
+| --- | --- |
+| Relax limits URI, expose admin settings | Query and administrative refusal checks failed respectively |
+| Accept submission on 8080, send evidence to the model service | AC-40 saw incorrect deliveries |
+| Inject Authorization | A request sent without a credential acquired one |
+| Restore default retries, enable non-idempotent retries | Two-address upstream counts exceeded eight for GET and POST respectively |
+| Ignore abort | Mock missed the client-close event |
+| Reduce gateway read timeout to one second | Effective configuration check failed. The unmutated slow-response test also passed |
+| Combined access log, error-level diagnostics | Query canary and request-line checks caught leakage |
+| Remove peer restriction, reverse the two roles | AC-40 delivery counts failed |
+| Admit unknown peers, trust X-Forwarded-For | Loopback refusal and forged-source checks failed respectively |
+| Ignore repository membership, exempt locate, default permit for missing input | The mock saw prohibited reads in each case |
+| Accept partial malformed policy | The expected startup exit timed out. A separate state check confirmed the mutated container was still running |
+| Inject a mocked generation request into orient | AC-34 failed on the unexpected outbound host even though orient returned 200. Four other controls passed |
+
+### Sequential regression and comparison
+
+The service suites ran one at a time from their service directories. The
+root interpreter ran the orchestrator, root, ingestion and vector suites.
+The gateway ran offline with its locked dependencies in a temporary environment
+and the local LiteLLM cost map. Feasibility ran separately with its network guard.
+
+| Suite | Result |
+| --- | --- |
+| Orchestrator including AC-34 | 855 passed, 1 skipped (live A/B harness) |
+| Root | 462 passed |
+| Ingestion unit | 827 passed, 4 skipped (DB and live embedding), 162 deselected, 3 warnings |
+| Vector store unit | 53 passed, 24 deselected |
+| LLM service | 2,180 passed, 22 skipped, 15 warnings |
+| Gateway feasibility | 110 passed, 15 warnings |
+| Ruff and private-address check | Passed, including format check on 16 changed Python files |
+| Pyright 1.1.407 | 584 baseline files and 597 candidate files. Both had 610 errors and zero warnings. Zero new or removed diagnostics |
+
+Pyright used two clean Python exports with the same root interpreter and
+configuration, comparing file, severity, rule and message with multiplicity.
+Existing errors still block the hook (#520). No suppression or exception.
+The earlier two LLM failures did not recur. Their cause was not established
+by this comparison. Final Docker inventory found no remaining labeled gate
+containers or test-prefixed networks, images or volumes.
+
+The contract SHA-256 remains
+`57fce3a657f66f9d28df071befb5ead48e070a32023570a32df2f4e85bb39205`.
+The operator policy follows the revision 5 deployment summary (SHA-256
+`5aad401963084678c26a52075484cb3c7b7f460a36c326a731e1708681afbe74`).
+The runtime itself was neither changed nor exercised. Network origin assumes
+trusted Docker attachment and intact peer addressing. Every permitted repository
+is available to the runtime, regardless of the current run. Removal cannot
+revoke previously stored findings. No user-level authorization is implied.
+
+### Working-tree fingerprint for independent review
+
+Relative to `07ce08e5d5e869da9bb0546d6428a11f4d5c7306`, including the initial
+uncommitted slice. SHA-256 of 34 sorted manifest entries excluding this
+verification record to avoid self-reference:
+
+`423a251504af94493db857cc7d91dd10756b452875ca990d179de84445ef1741`
+
+Each entry uses lowercase SHA-256 of working-tree bytes, two spaces, the
+repository-relative forward-slash path and LF. Sort by path. The fingerprint
+was taken after verification. Documentation and the LF checkout rule for
+`gate/policy.awk` were finalized after testing. Gate and test bytes were unchanged.
+The original review covered 35 files, including this record and one private
+session handoff. The public change set below contains 34 files. Moving the
+handoff out of the repository left the reviewed implementation unchanged.
+
+```text
+.env.example
+.gitattributes
+.github/workflows/ci.yml
+DOCS/deployment/production-docker-compose.md
+DOCS/status.md
+docker-compose.investigation.yml
+docker-compose.prod.yml
+docker-compose.yml
+gate/Dockerfile
+gate/docker-entrypoint.d/25-gate-policy.sh
+gate/nginx.conf
+gate/policy.awk
+gate/snippets/proxy-common.conf
+gate/templates/default.conf.template
+rag_orchestrator/tests/test_evidence_routes_make_no_model_calls.py
+specs/023-periagent-investigate-v1/plan.md
+specs/023-periagent-investigate-v1/spec.md
+specs/023-periagent-investigate-v1/tasks.md
+specs/023-periagent-investigate-v1/verification.md
+tests/conftest.py
+tests/gate_docker/client.py
+tests/gate_docker/conftest.py
+tests/gate_docker/harness.py
+tests/gate_docker/matrix.py
+tests/gate_docker/mock_upstream.py
+tests/gate_docker/test_allowlist.py
+tests/gate_docker/test_headers_and_upstream.py
+tests/gate_docker/test_isolation.py
+tests/gate_docker/test_limits_retries_and_cancellation.py
+tests/gate_docker/test_logs_confidentiality.py
+tests/gate_docker/test_repository_policy.py
+tests/test_compose_exposure.py
+tests/test_frontend_packaging.py
+tests/test_investigation_gate_config.py
+```
+
+## Slice 2 owner acceptance
+
+On 2026-12-16 the owner completed independent review and accepted corrected
+PA-07 Phase 3 Slice 2 (#519, #535) within the documented local mock scope.
+Acceptance includes the investigation-specific Compose override, source-network
+enforcement, repository policy and documented limitations. The earlier findings,
+interrupted run and original 82-test result above remain historical records.
+
+The reviewed ZIP SHA-256 was
+`4ee404891649f7d0963fa188882b042b7ec8bccb8ccb66dafbec7eaadd0643e4`.
+Before recording acceptance, the 35-file manifest matched
+`1631e184c27f7010989bca9da85e9e917af2307db034a698d6357938824f7da3`
+and the 34-file fingerprint matched the implementation fingerprint above.
+Those fingerprints describe the reviewed tree before the acceptance edits to
+status, handoff, specification, plan, tasks and this record.
+
+The 48-case matrix and AC-41 gate checks support local acceptance. Operational
+policy agreement, remote CI and integrated verification remain outstanding.
+G1 through G6 stay open. T313 (#439), Slice 3 and all live work remain
+unauthorized. T313 is still required before live integration.
+
+### #520 — Slice 2 Pyright reconciliation and one-time exception
+
+On 2026-12-16 the owner authorized `SKIP=pyright` for this Slice 2 commit
+only. All other commit guards remain enabled. The exception leaves #520 open
+and grants no permission for subsequent commits. No hook, configuration or
+suppression changed.
+
+The hook runs `uv run pyright .` across the working directory. The original
+tracked-only exports gave 610 errors on both revisions. The workspace also
+contained 18 Git-ignored Python files. Eight of those files accounted for
+all 25 additional errors.
+
+We compared baseline `07ce08e` and the staged Python sources in the same
+temporary directory with identical ignored inputs, project configuration,
+lockfile and root virtual environment (uv 0.12.7, CPython 3.12.0, Pyright
+1.1.407). Pyright analyzed 602 files on the baseline and 615 on the candidate.
+Both produced **635 errors and zero warnings**. Matching relative path,
+severity, rule and full message after normalizing export roots, including
+duplicate counts, found **zero new and zero removed diagnostics**. The
+workspace JSON matched the candidate and the installed hook reported 635
+errors. The private-document guard passed after the handoff moved outside
+the repository.
