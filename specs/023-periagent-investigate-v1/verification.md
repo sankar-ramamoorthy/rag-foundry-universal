@@ -96,3 +96,45 @@ this commit only**, on that comparison. No other hook was skipped.
   run reports.
 - That a connection name is approved, or that the gateway accepts a pin for it.
 - CI: the branch is not pushed.
+
+## Reconciliation against 0.12.0-draft (records, R0), 2026-12-15
+
+Offline and read-only. The earlier sections above stay as the record of what was
+verified against 0.11.0-draft and are not rewritten. No code, test or contract
+file changed in this step.
+
+| Check | Result |
+| --- | --- |
+| The accepted contract file's SHA-256 | `57fce3a657f66f9d28df071befb5ead48e070a32023570a32df2f4e85bb39205`, equal to the owner's stated value |
+| Existing checker against the exact file, as the repository stands | refused: the file is not the pinned 0.11.0 file (exit 1), as designed |
+| Checker against the exact file, scratch run with the pin moved and the erratum list emptied (not kept) | compatible, no problem found |
+| Same, with the 0.11.0 erratum still listed | one finding: the erratum no longer matches (the file now declares the cancel path as served) |
+
+What this establishes: the request body, the example bodies and the vocabularies
+Foundry uses already conform to 0.12.0-draft. What it does not: that the
+service behaves as the file says.
+
+### Consumer pin
+
+The consumer definitions and the checker are **still pinned to 0.11.0-draft**
+until correction R1 (T107) is done; the accepted target is 0.12.0-draft. R1's own
+results are recorded in a separate section when it is committed.
+
+### Integrated gates, all open
+
+Offline conformance above is not integrated verification. Each of these is
+unrun:
+
+| Gate | What it needs |
+| --- | --- |
+| G1 Runtime network isolation | Phase 3 and the operator's four-way check (AC-11) |
+| G2 Compatibility with the real gateway | the first run (T402) |
+| G3 Compatibility with the real evidence service | the first run, and AC-34 |
+| G4 Cancellation propagation through the gate | the gate (T305) and a live cancel (AC-19, AC-35) |
+| G5 Provider accounting | a priced run, separately authorized (AC-27) |
+| G6 Answer quality | questions and thresholds fixed first, separately authorized (AC-28) |
+
+The runtime side tested its own configuration offline and has not run anything
+against Foundry's gateway or evidence routes, and Foundry has not run anything
+against the runtime. The secrets rotation (T310) is still required before any
+live integration.

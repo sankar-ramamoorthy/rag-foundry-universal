@@ -1,10 +1,45 @@
 # Plan: Investigate V1
 
 Spec: [spec.md](spec.md). Accepted in architecture and phasing; only Phases 1
-and 2 are authorized. The gate and the signed submission ticket are accepted in principle
+and 2 are authorized, plus the records (R0) and bounded correction (R1) of
+2026-12-15 that move the consumer from contract 0.11.0 to 0.12.0-draft. The gate and the signed submission ticket are accepted in principle
 (2026-12-14); that does not authorize implementing them.
 
-## Contract reconciliation (0.3.0 adapter against 0.11.0)
+## Reconciliation against 0.12.0-draft (accepted 2026-12-15)
+
+The accepted target is 0.12.0-draft, SHA-256
+`57fce3a657f66f9d28df071befb5ead48e070a32023570a32df2f4e85bb39205`. The consumer stays pinned to
+0.11.0 until R1 is done. The reconciliation was offline: the existing checker,
+re-pinned and with the cancel erratum removed, reports no problem against the
+exact file, so the request body, examples and vocabularies already conform.
+
+What the new file changes for Foundry:
+
+| Change | Effect | Where |
+| --- | --- | --- |
+| Cancel declared at the served path | the one erratum disappears | R1 re-pin |
+| `permitted_repo_ids` required in capabilities; `per_request_repository` true | eligibility display | 5c |
+| `settings_by_kind` and typed `features`, `llm_endpoints`, `effective` | options form, effective configuration | 5c, 5d |
+| `Error.detail.field` gains `repo_id` and `llm_endpoint`; gateway names pass through | refusal messages | R1 |
+| Accounting `complete`, `cost` and cancelled-run descriptions | wording | 5d |
+| `foundry_unavailable` includes a failed first orient | wording | R1 |
+| `SubmitRequest`, submit responses, run states' required members, `StopReason` and `ErrorCode` | unchanged | none |
+
+**R1 scope (only):** re-pin; no active erratum; a missing-cancel-route drift
+test; the three refusal-message decisions; repository-ID canonicalization at
+the route boundary; error-body examples; a `foundry_unavailable` case.
+Capabilities, cancellation, tickets, accounting presentation and later
+phases are untouched.
+
+### Integrated gates, all open
+
+Offline conformance is not integrated verification. None of these has been
+run: **G1** runtime network isolation; **G2** compatibility with the real
+gateway; **G3** compatibility with the real evidence service; **G4**
+cancellation propagation through the gate; **G5** provider accounting; **G6**
+answer quality.
+
+## Earlier reconciliation (0.3.0 adapter against 0.11.0, historical)
 
 The adapter's request and test bodies still validate against 0.11.0. New behavior
 is unhandled:
@@ -26,10 +61,14 @@ is unhandled:
 | `effective`, `gateway`, elapsed time, `token_usage`, `cost` | dropped | show | 5d |
 | `partial_findings` and flags | dropped | display | 5e |
 
-## What the proposed 0.12.0 does not yet define
+## What the proposed 0.12.0 did not yet define (answered 2026-12-15, historical)
+
+The runtime side answered A1 to C4 in 0.12.0-draft and its final response
+(typing, `settings_by_kind`, `effective`, field names, price prefixes); the
+table is kept as the record of what was asked.
 
 It adds the cancel path, `permitted_repo_ids` and corrected descriptions; these
-objects are as untyped as in 0.11.0. **Nothing here blocks phases 1 to 4.**
+objects were as untyped as in 0.11.0. **Nothing here blocked phases 1 to 4.**
 "Documentation" means stating what the service already does; "runtime" means its
 behavior may have to change. No general schema redesign is wanted.
 
@@ -63,12 +102,12 @@ on `run_in_progress`, a lookup by idempotency key.
 | 2. Minimum gateway investigation | submissions go through the gateway; offline proof | #439 | **authorized**, phase 1 |
 | 3. Secure deployment configuration | loopback ports, dedicated network with gate, token volume | #519, #535 | phase 1; operator verification |
 | 4. First unpriced end-to-end run | first integrated checkpoint | #535, #440 | phases 2 and 3, **separate authorization** |
-| 5. Product controls | 5a cancel, 5b recovery and retention, 5c settings and eligibility, 5d accounting, 5e partial findings | #439 | phase 4; 5c needs A1 to A4 and 0.12.0 |
+| 5. Product controls | 5a cancel, 5b recovery and retention, 5c settings and eligibility, 5d accounting, 5e partial findings | #439 | phase 4; 5c reads the 0.12.0 capabilities |
 | 6. Final acceptance | AC-01 to AC-37 recorded | #440 | phase 5; priced and quality runs **separately authorized** |
 
-Phases 1 to 3 do not depend on 0.12.0. On 0.11.0, phase 4 is limited to the
-deployment's one configured repository, and today's service may also need a
-direct model configured even for gateway runs (to be confirmed).
+The runtime states that it supports a gateway-only deployment (no direct model)
+and per-request repositories, so phase 4 is no longer limited to one
+repository; the repository must appear in the runtime's permitted list.
 
 ## Design
 
@@ -206,12 +245,78 @@ exposure.
 
 A named volume `foundry-gateway-token`, written by the model service at
 `/gateway-token` and mounted read-only by the runtime (file `caller-token`), in
-both compose files. No `.env` edit and no code change. A supplied
-`LLM_GATEWAY_TOKEN` remains the fallback for separate hosts.
+both compose files. No `.env` edit and no code change. The model service writes the file
+only when `LLM_GATEWAY_TOKEN` is not supplied; a supplied value is used instead
+and the volume stays empty, which the runtime cannot recover from because it
+does not read that variable when the token directory is set. **For the
+integrated deployment `LLM_GATEWAY_TOKEN` must be unset in Foundry.** The
+variable remains the route for a runtime on a separate host.
 
 Still operator-provisioned: the runtime's API token as
 `INVESTIGATION_SERVICE_TOKEN`, `INVESTIGATE_RUN_SECRET`, the runtime address, and
 connection approval (with any price) through the gateway's admin routes.
+
+## Integration parameters stated by the runtime side (Phase 3 and 4 inputs)
+
+Information from the runtime's interface summary and example capabilities,
+restated as Foundry's requirements; the OpenAPI file takes precedence over
+the explanatory documents. Nothing here is implemented.
+
+**Names and ownership.** Foundry creates the network and the volume; the
+runtime's files declare both `external`. Compose must give them explicit
+`name:` values, `foundry-investigation` and `foundry-gateway-token`, or the
+project name prefixes them and the runtime will not find them. The network is
+`internal: true`, holds only the gate and the runtime (alias `periagent`,
+port 8088), and publishes no port. The runtime must never be attached to
+Foundry's general network, not even to fix a connection problem.
+
+**Start order.** Foundry's stack first (network and volume exist and the
+volume holds `caller-token`), then the runtime. Adding a permitted repository
+needs a runtime restart, so check that no run is active first.
+
+**Token file.** `caller-token` in the volume, mounted read-only at
+`/gateway-token` in the runtime, with `LLM_GATEWAY_TOKEN_DIR` set and
+`LLM_GATEWAY_TOKEN` empty there. Contents: 43 base64url characters and at most
+one trailing newline, readable by the runtime's user (uid 10001). The model
+service writes it as mode 0644 in a 0755 directory, which satisfies this
+(read in code 2026-12-15).
+
+**Addresses.** The runtime's evidence URL, its evidence-confirmation URL and
+its gateway URL are the same gate address, `http://<gate alias>:<port>`.
+The orchestrator's `INVESTIGATION_SERVICE_URL` names the gate for the other
+direction. Three different credentials: the runtime's API token (what Foundry
+presents), its optional administrative token, and the gateway caller token.
+
+**Allowed traffic (method and path, exact; everything else refused).**
+
+| Direction | Routes | Limits stated by the runtime |
+| --- | --- | --- |
+| Foundry to runtime | `POST /v1/investigations`, `GET /v1/investigations/{id}`, `POST /v1/investigations/{id}/cancel`, `GET /v1/investigations/{id}/citations/{citation_id}`, `GET /v1/capabilities`; `GET /healthz` optional | request at most 16 KiB, response at most 256 KiB; headers `Authorization`, `Idempotency-Key`, `Content-Type`; no administrative route |
+| Runtime to evidence | `GET /v1/repos/{id}/orient`, `source/files`, `source/read`, `locate` (query strings allowed) | no credential; response up to 2,000,000 bytes; the runtime waits 15 s |
+| Runtime to gateway | `GET /v1/gateway/limits`, `POST /v1/gateway/pins`, `POST /v1/chat/completions` | headers `Authorization`, `X-Foundry-Pin`, `Content-Type`; request up to 1 MiB; response up to 4,000,000 bytes; a model call may take 305 s |
+
+The gate therefore needs: an explicit request-body limit (the nginx default is
+exactly 1 MiB); a read timeout of at least 320 s on the gateway routes;
+response buffering that does not truncate; `X-Foundry-Pin` passed through;
+upstream retry off; and a client disconnect propagated upstream so the
+runtime's worker and connection end (G4).
+
+**Phase 4 preflight (T401).**
+
+- Gateway ceilings are at or above the runtime's defaults. A default above a
+  gateway ceiling is not lowered by the runtime: a submission that omits the
+  setting is refused at the pin. Owner decision 4: this is an operator
+  prerequisite, checked against `GET /v1/gateway/limits` and the runtime's
+  capabilities before the first run. Foundry sends no explicit values until
+  Phase 5c, and no resolution mechanism is added.
+- The repository is listed in the runtime's permitted repositories (and
+  Foundry has a current generation for it).
+- The connection is unpriced for the first run, so the money ceiling is not
+  set in the gateway: a money ceiling refuses any connection with no declared
+  price. Set a token ceiling only if token figures are wanted.
+- `LLM_GATEWAY_TOKEN` is unset in Foundry; the volume holds the token file.
+- T310 (secret rotation) is done. It gates **any live integration**, not just
+  deployment.
 
 ## Contract conformance (accepted: option B)
 
@@ -220,9 +325,12 @@ connection approval (with any price) through the gateway's admin routes.
   private file.
 - `scripts/check_investigation_contract.py <file>`: verifies the pinned SHA-256,
   validates the same fixtures and request against the file, checks the used
-  routes, and applies only the errata listed for that hash. Missing or altered
-  file: non-zero exit. Mandatory before merging a contract-affecting change; the
-  result is recorded in the PR.
+  routes, and applies only the errata listed for that hash (none, from R1).
+  Missing or altered file: non-zero exit. Mandatory before merging a
+  contract-affecting change; the result is recorded in the PR.
+- The check is run by hand against a file Foundry does not keep. Detecting
+  contract drift automatically is a **future V1 release-hardening
+  consideration**, not part of this plan.
 
 ## Verification
 
@@ -232,8 +340,14 @@ connection approval (with any price) through the gateway's admin routes.
 - Phase 4: one owner-authorized run.
 - Phase 6: the remaining criteria, including two repositories, cancel, gateway
   unavailable, restarts, replay, priced and quality assessment.
+- Offline results are never recorded as integrated results. G1 to G6 (above)
+  stay open until each has its own recorded run.
 
-## Still to agree with the runtime side
+## Agreed with the runtime side (2026-12-15)
+
+All five items below were answered in the runtime side's final response and
+interface summary r5, as proposals from their side. They stay unverified
+until the integrated gates pass.
 
 1. The gate as the only address the runtime uses, for both evidence and gateway.
 2. `internal: true`, and whether a direct model is needed.

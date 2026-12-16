@@ -68,7 +68,9 @@ model aliases has every new run refused once it runs this version. Ask is not
 affected. In this order:
 
 1. Configure the service with the gateway's address and caller token. It needs a
-   network path to the gateway.
+   network path to the gateway. (The deployment setup for this, with the token
+   volume and the isolated network, is Phase 3 of spec 023 and is not built;
+   it needs `LLM_GATEWAY_TOKEN` unset in Foundry.)
 2. Approve the connection (above), unless it is a standard local Ollama alias.
 3. Confirm its name in `GET /v1/gateway/limits`.
 4. Set `INVESTIGATION_MODEL_ALIAS` to that name.
@@ -88,7 +90,9 @@ model.
 
 ## What to expect from the real service
 
-These come from the service's contract (0.11.0-draft), not from a run:
+These come from the service's contract, not from a run. The accepted target
+is 0.12.0-draft; the version Foundry's consumer is pinned to is recorded in
+[spec 023](/specs/023-periagent-investigate-v1/spec.md):
 
 - **One active run at a time.** A second submission while one is running is
   shown as "Another investigation is running. Try again when it finishes."
@@ -96,9 +100,17 @@ These come from the service's contract (0.11.0-draft), not from a run:
   "This deployment has no further investigation runs available."
 - **A refusal names its cause** where the service does: the model connection,
   the repository, a setting and its limit, or an unavailable model gateway. No
-  run is started and no direct model is used instead. A service with no gateway
-  configured may be reported as not configured for the repository, because
-  contract 0.11.0 does not say which it is.
+  run is started and no direct model is used instead. From the 0.12.0
+  correction (R1 in spec 023) a service with no model gateway configured is
+  reported as "No model gateway is configured for the investigation service", a
+  repository outside the service's list as a repository refusal, and a refusal
+  with no field as a general refusal, never as a repository problem. Until R1
+  is built, a refusal with no field is still shown as a repository refusal.
+- **The service may be gateway-only.** It can run with no direct model of its
+  own. Foundry never sends a direct selection and never falls back to one.
+- **A run can end because Foundry's evidence could not be read.** If the first
+  read of the repository fails, the run ends before any model call with the
+  stop reason `foundry_unavailable`, no findings and no charge.
 - **`partial` and `none` are normal.** The UI shows the stop reason, the
   limitations the service reported and any rejected citations. A run that ends
   without an answer is shown as `failed` (with its short failure code) or
@@ -126,6 +138,8 @@ sends and reads against Foundry's own definitions and always run. The
 comparison with the service's private contract file is run locally with
 `scripts/check_investigation_contract.py`, which fails if the file is absent or
 not the pinned one. A gateway run is tested offline through the product routes.
-Nothing has been run against the real service, the gateway or any model. Run
+Nothing has been run against the real service, the gateway or any model: the
+six integrated gates in spec 023 (isolation, gateway, evidence service,
+cancellation, provider accounting, answer quality) are all open. Run
 settings, accounting and cancellation are not built
 ([spec 023](/specs/023-periagent-investigate-v1/spec.md), later phases).

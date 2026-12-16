@@ -1,7 +1,8 @@
 # Tasks: Investigate V1
 
 Spec: [spec.md](spec.md). Plan: [plan.md](plan.md). **Phases 1 and 2 are
-authorized and done.** Later phases are not authorized, including the parts whose
+authorized and done.** The 0.12.0 records (T106) and correction (T107) were
+authorized on 2026-12-15 under #439 (roadmap Phase 6). Later phases are not authorized, including the parts whose
 architecture is accepted in principle. Tests are written before or with each
 change.
 
@@ -20,6 +21,24 @@ change.
 - [x] T105 UI: show limitations and rejected citations; new stop reasons; wait
   330 s and offer "check again" (FR-031, AC-08)
 
+## Contract 0.12.0 correction (#439, roadmap Phase 6; authorized 2026-12-15)
+
+- [x] T106 R0, records only: spec, plan, tasks, enabling note, status and
+  verification updated for the owner's five decisions, the gate and Phase 4
+  parameters, and the open gates G1 to G6
+- [ ] T107 R1, bounded code change, no later-phase work (FR-003, FR-018,
+  AC-03, AC-38, AC-39):
+  - consumer pinned to 0.12.0-draft and the accepted SHA-256; no active
+    erratum, mechanism kept; the checker run against the exact file
+  - drift test: missing cancel route replaces the obsolete erratum case
+  - refusal messages: no field is general; `llm_endpoint` has its own
+    message; unknown fields stay generic
+  - repository IDs canonicalized at the product route boundary, with tests
+    for noncanonical and invalid values and for signed-run scoping
+  - error-body examples and a completed `foundry_unavailable` case; wording
+    that Foundry could not read the repository's evidence
+  - verification recorded with actual results; offline apart from integrated
+
 ## Phase 2: minimum gateway investigation (#439)
 
 - [x] T201 Send `llm_endpoint: "foundry"` with the configured connection
@@ -36,9 +55,15 @@ authorized.
 - [ ] T301 Loopback bind default for every published port, test compose included
   (FR-040)
 - [ ] T302 `foundry-investigation` network and the path allowlist gate (FR-041,
-  FR-045)
+  FR-045). Explicit `name:` for network and volume; `internal: true`; the
+  routes, sizes and timeouts in the plan's integration parameters (320 s
+  read timeout on gateway routes, explicit body limit, `X-Foundry-Pin`
+  passed, retry off, no truncating buffering)
 - [ ] T303 `gateway-token` volume in both compose files; check the mount passes
-  `prod-refresh.sh` mount checks (FR-042)
+  `prod-refresh.sh` mount checks (FR-042). The compose file mounts nothing
+  at `/gateway-token` today. Explicit volume name; `LLM_GATEWAY_TOKEN` unset
+  (a supplied value keeps the model service from writing the file); the
+  start order of the plan; no attachment of the runtime to the general network
 - [ ] T308 Gate allowlist: exact method and path, encoded and normalized
   variants refused, no gate port published, Foundry to runtime restricted
   (FR-046, FR-048, AC-33, AC-36)
@@ -50,9 +75,10 @@ authorized.
   timeout behavior unchanged (AC-13)
 - [ ] T306 Deployment note: SSH forwarding, operator steps, runtime network and
   read-only mount, `/generate` residual for local callers
-- [ ] T310 **Operator, mandatory before deployment**: rotate the investigation
-  service token and `INVESTIGATE_RUN_SECRET`; move from a direct model alias to
-  an approved gateway connection (enabling note)
+- [ ] T310 **Operator, mandatory before deployment and a gate before any live
+  integration (T402 included)**: rotate the investigation service token and
+  `INVESTIGATE_RUN_SECRET`; move from a direct model alias to an approved
+  gateway connection (enabling note)
 - [ ] T307 **Operator**: deploy and record AC-10 and AC-11 (membership,
   connections to known container addresses and to published ports from the
   runtime, gate routes), capture off and distinct tokens (FR-043, FR-044)
@@ -61,8 +87,11 @@ authorized.
 
 Blocked on phases 2 and 3 and a separate authorization.
 
-- [ ] T401 Preflight: isolation recorded; connection approved; local model; no
-  money budget; repository and generation match the runtime's configuration
+- [ ] T401 Preflight: isolation recorded; T310 done; connection approved; local
+  model; no money budget and no money ceiling (it refuses unpriced
+  connections); gateway ceilings at or above the runtime's defaults (owner
+  decision 4); repository listed as permitted by the runtime and Foundry has a
+  current generation for it; `LLM_GATEWAY_TOKEN` unset in Foundry
 - [ ] T402 **One** run; record outcome, stop reason, a citation opened and the
   effective configuration (AC-14, first checkpoint only)
 
@@ -82,12 +111,29 @@ Blocked on phases 2 and 3 and a separate authorization.
   budget form, unset values omitted; price refusals (FR-007, FR-011, FR-014,
   FR-033, AC-05, AC-16)
 - [ ] T505 (5c) `permitted_repo_ids`: eligibility apart from readiness (FR-035 to
-  FR-038, AC-17); **needs 0.12.0**
+  FR-038, AC-17)
 - [ ] T506 (5d) Accounting, effective configuration, connection, model and
   elapsed time (FR-020 to FR-023, FR-034, AC-07, AC-15)
 - [ ] T507 (5e) Partial findings: states, scope check, incomplete and truncated
   notices, excerpt readiness, withholding without hiding lifecycle (FR-060 to
   FR-064, AC-29 to AC-32)
+
+## Integrated gates (all open)
+
+Offline conformance is recorded separately and does not close these.
+
+- [ ] G1 Runtime network isolation (T307, AC-11)
+- [ ] G2 Compatibility with the real gateway (T402)
+- [ ] G3 Compatibility with the real evidence service (T402, AC-34)
+- [ ] G4 Cancellation propagation through the gate (T305, AC-19, AC-35)
+- [ ] G5 Provider accounting (T603, AC-24, AC-27)
+- [ ] G6 Answer quality (T604, AC-28)
+
+## Future release hardening (not authorized, not planned for V1 work)
+
+- [ ] T701 Automated contract-drift enforcement: run the check against the
+  runtime's file in CI or at release. Needs a decision on where the file
+  lives. Recorded as a V1 release-hardening consideration only
 
 ## Phase 6: final acceptance (#440)
 
