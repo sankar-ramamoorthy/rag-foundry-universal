@@ -872,10 +872,14 @@ export interface components {
              * @enum {string}
              */
             evidence_mode?: "live" | "fixture";
+            /** Failure Code */
+            failure_code?: string | null;
             /** Findings */
             findings?: components["schemas"]["InvestigationFinding"][];
             /** Generation Id */
             generation_id: string;
+            /** Limitations */
+            limitations?: string[];
             /**
              * Mode
              * @default investigate
@@ -886,6 +890,8 @@ export interface components {
             open_gaps?: string[];
             /** Outcome */
             outcome?: ("complete" | "partial" | "none" | "unknown") | null;
+            /** Rejected Citations */
+            rejected_citations?: components["schemas"]["RejectedCitation"][];
             /** Repo Id */
             repo_id: string;
             /** Run Id */
@@ -894,7 +900,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "running" | "finished";
+            status: "running" | "finished" | "failed" | "cancelled";
             /** Stop Reason */
             stop_reason?: string | null;
         };
@@ -1050,6 +1056,16 @@ export interface components {
              * @constant
              */
             status: "ready";
+        };
+        /**
+         * RejectedCitation
+         * @description A statement whose citation the service's verification refused.
+         */
+        RejectedCitation: {
+            /** Reason */
+            reason: string;
+            /** Statement */
+            statement: string;
         };
         /** ResolvedIdentifier */
         ResolvedIdentifier: {

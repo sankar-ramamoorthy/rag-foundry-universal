@@ -28,11 +28,66 @@ address, token, secret or model, and none is sent to the browser.
 | `INVESTIGATE_RUN_SECRET` | A long random string. It signs run IDs so a run can only be read back through the repository and generation it was started for. Required for any backend. Changing it makes open run IDs unreadable. |
 | `INVESTIGATION_SERVICE_URL` | Address of the investigation service, reachable from the orchestrator only. `http` backend. |
 | `INVESTIGATION_SERVICE_TOKEN` | Bearer token the service expects. `http` backend. |
-| `INVESTIGATION_MODEL_ALIAS` | The model alias the service should use. The service requires one on every run, and choosing it is the operator's decision. `http` backend. |
+| `INVESTIGATION_MODEL_ALIAS` | The name of an **approved gateway connection**. Every run uses it, and choosing it is the operator's decision. `http` backend. |
 | `INVESTIGATE_DEADLINE_SECONDS` | Per-call deadline to the service, default 120. |
 
 With `http`, if any of the URL, token or alias is missing the mode stays off
-and the orchestrator logs why.
+and the orchestrator logs why. Commented entries for all of these are in
+`.env.example`.
+
+## The model connection
+
+Every submission goes through the Foundry gateway (`llm_endpoint: "foundry"`).
+There is no option to use the service's own direct model aliases, and a refused
+run is not retried another way.
+
+- **The connection must be approved.** The gateway denies by default. Aliases
+  that point to the standard local Ollama have a built-in approval. Anything
+  else needs the administrator to approve it, with `X-Admin-Secret`, through
+  `PUT /v1/gateway/admin/settings`:
+
+  ```json
+  {"approve": [{"kind": "alias", "name": "<connection name>"}]}
+  ```
+
+  Use a model alias, so that the name stands for exactly one model. The
+  [price declaration guide](/DOCS/deployment/gateway-price-declarations.md)
+  describes the same administrator route.
+- **Check the name.** `GET /v1/gateway/limits`, with the gateway caller token,
+  lists the approved connections. `INVESTIGATION_MODEL_ALIAS` must be one of
+  those names.
+- **The service needs the gateway too.** It must be configured with the
+  gateway's address and caller token. The token volume, the isolated network and
+  a [preflight](/DOCS/deployment/production-docker-compose.md#investigation-preflight-spec-023-t306)
+  are built ([spec 023](/specs/023-periagent-investigate-v1/spec.md), phase 3,
+  #535) and verified only offline; none of it is deployed.
+
+### Moving from a direct model alias
+
+A deployment that set `INVESTIGATION_MODEL_ALIAS` to one of the service's own
+model aliases has every new run refused once it runs this version. Ask is not
+affected. In this order:
+
+1. Configure the service with the gateway's address and caller token. It needs a
+   network path to the gateway: the
+   [investigation gate](/DOCS/deployment/production-docker-compose.md#the-investigation-gate-spec-023-opt-in),
+   which needs `LLM_GATEWAY_TOKEN` unset in Foundry.
+2. Approve the connection (above), unless it is a standard local Ollama alias.
+3. Confirm its name in `GET /v1/gateway/limits`.
+4. Set `INVESTIGATION_MODEL_ALIAS` to that name.
+5. Deploy this version and **recreate** the orchestrator. A restart keeps the
+   old environment.
+6. Run the preflight. Enable only after its integrated stage exits 0.
+
+## Credential checks before deployment (T310)
+
+Windows and Linux each completed precautionary rotation on 2026-12-17 after
+suspected exposure. See the [local verification limits](/specs/023-periagent-investigate-v1/verification.md#t310-local-credential-remediation-2026-12-17).
+Before deployment, ensure any other environment that used the affected values
+has also rotated them. Verify that `INVESTIGATION_SERVICE_TOKEN` matches the
+runtime token within that environment and that Foundry uses the replacement
+`INVESTIGATE_RUN_SECRET`. A new run secret makes earlier run IDs unreadable.
+T310 remains open for gateway migration and operational verification.
 
 ## Trying the screens without the service
 
@@ -42,15 +97,31 @@ model.
 
 ## What to expect from the real service
 
-These come from the service's published schema (0.3.0-draft), not from a run:
+These come from the service's contract (0.12.0-draft, the sole version Foundry
+reads; see [spec 023](/specs/023-periagent-investigate-v1/spec.md)), not from a
+run:
 
 - **One active run at a time.** A second submission while one is running is
   shown as "Another investigation is running. Try again when it finishes."
 - **A deployment may allow only a limited number of runs.** That is shown as
   "This deployment has no further investigation runs available."
-- **`partial` and `none` are normal.** The UI shows the stop reason. A run that
-  fails outright (no answer) is shown as an unavailable error with the
-  service's short failure code.
+- **A refusal names its cause** where the service does: the model connection,
+  the repository, a setting and its limit, or an unavailable model gateway. No
+  run is started and no direct model is used instead. A service with no model gateway configured is
+  reported as "No model gateway is configured for the investigation service", a
+  repository outside the service's list as a repository refusal, and a refusal
+  with no field as a general refusal, never as a repository problem. Repository
+  identifiers are canonicalized (lowercase, hyphenated) before they are sent.
+- **The service may be gateway-only.** It can run with no direct model of its
+  own. Foundry never sends a direct selection and never falls back to one.
+- **A run can end because Foundry's evidence could not be read.** If the first
+  read of the repository fails, the run ends before any model call with the
+  stop reason `foundry_unavailable`, no findings and no charge.
+- **`partial` and `none` are normal.** The UI shows the stop reason, the
+  limitations the service reported and any rejected citations. A run that ends
+  without an answer is shown as `failed` (with its short failure code) or
+  `cancelled`, not as a service outage. Foundry cannot cancel a run yet.
+- **A long run** is polled for 330 s; after that the UI offers to check again.
 - **The pin.** Foundry sends the generation the user was shown. If the
   repository is re-indexed first, the run ends `stale_generation` and the UI
   asks the user to refresh.
@@ -68,7 +139,13 @@ turning Investigate on does not change that.
 
 ## Verification state
 
-The adapter is tested against a mock transport that returns bodies shaped as the
-service's schema describes, and a conformance test checks those shapes and the
-request against the schema when `LAB_OPENAPI_PATH` points at a local copy. It
-has not been run against the real service or any model.
+The adapter is tested against mock transports. Contract tests check what it
+sends and reads against Foundry's own definitions and always run. The
+comparison with the service's private contract file is run locally with
+`scripts/check_investigation_contract.py`, which fails if the file is absent or
+not the pinned one. A gateway run is tested offline through the product routes.
+Nothing has been run against the real service, the gateway or any model: the
+six integrated gates in spec 023 (isolation, gateway, evidence service,
+cancellation, provider accounting, answer quality) are all open. Run
+settings, accounting and cancellation are not built
+([spec 023](/specs/023-periagent-investigate-v1/spec.md), later phases).

@@ -30,8 +30,12 @@ services:
     # WP-M7: /runtime holds the runtime model-policy.json (outside /app,
     # never a source bind mount) so the mount-invariant checks in
     # scripts/prod-refresh.sh still pass unchanged.
+    #
+    # A !override REPLACES the base list, so every volume the service needs must
+    # be listed here: the gateway's caller-token volume (spec 023, FR-042) too.
     volumes: !override
       - ./volumes/llm-runtime:/runtime
+      - foundry-gateway-token:/gateway-token
 
   rag_orchestrator:
     build:
@@ -39,5 +43,11 @@ services:
     volumes: !override []
 
   gradio:
+    build:
+      args: *prod-build-args
+
+  # Profile `investigation` (not started by a plain `up`): built with the same
+  # provenance args when the operator selects the profile.
+  investigation_gate:
     build:
       args: *prod-build-args

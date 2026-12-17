@@ -6,6 +6,7 @@ The investigation service is replaced by a fake backend; no network or model.
 
 import asyncio
 from types import SimpleNamespace
+from urllib.parse import quote
 
 import pytest
 from fastapi import HTTPException
@@ -16,9 +17,12 @@ from src.api.v1.main import app
 from src.core import config, investigation
 from src.core.investigation import (
     BackendUnavailable,
+    UpstreamCitation,
     UpstreamEvidence,
     UpstreamFinding,
     UpstreamRun,
+    open_run,
+    sign_run,
 )
 
 pytestmark = pytest.mark.unit
@@ -335,3 +339,149 @@ def test_unexpected_failure_is_the_stable_error_not_a_bare_500(setup):
     response = _start(setup)
     _error(response, "unavailable", 503)
     assert "secret" not in response.text
+
+
+# --- canonical repository identifiers (spec 023, FR-018, AC-38) ---
+
+SPELLINGS = {
+    "canonical": REPO,
+    "uppercase": REPO.upper(),
+    "no hyphens": REPO.replace("-", ""),
+    "braces": quote("{" + REPO + "}"),
+    "urn prefix": "urn:uuid:" + REPO,
+    "braces, uppercase and no hyphens": quote(
+        "{" + REPO.replace("-", "").upper() + "}"
+    ),
+}
+
+
+def _url(repo):
+    return f"/v1/product/repos/{repo}/investigations"
+
+
+@pytest.mark.parametrize("spelling", SPELLINGS.values(), ids=SPELLINGS.keys())
+def test_every_spelling_of_a_repository_reaches_every_step_in_canonical_form(
+    setup, spelling, monkeypatch
+):
+    asked = []
+
+    async def current(repo_id):
+        asked.append(repo_id)
+        return GEN
+
+    monkeypatch.setattr(product_routes, "_current_generation", current)
+
+    response = setup.client.post(
+        _url(spelling), json={"question": "q?", "generation_id": GEN}
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["repo_id"] == REPO
+    assert asked == [REPO]
+    assert setup.backend.submitted == [(REPO, GEN, "q?")]
+    # The run ID carries the canonical form, so it is the same run however the
+    # repository is later spelled.
+    assert open_run(SECRET, body["run_id"]) == (REPO, GEN, "upstream-1")
+    for later in SPELLINGS.values():
+        again = setup.client.get(f"{_url(later)}/{body['run_id']}")
+        assert again.status_code == 200, (later, again.text)
+        assert again.json()["repo_id"] == REPO
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ["not-a-uuid", "1234", "0" * 31, "g" * 32, REPO + "0", "00000000-0000-4000-8000"],
+)
+def test_a_value_that_is_not_a_uuid_is_refused_before_anything_else_happens(
+    setup, bad, monkeypatch
+):
+    asked = []
+
+    async def current(repo_id):
+        asked.append(repo_id)
+        return GEN
+
+    monkeypatch.setattr(product_routes, "_current_generation", current)
+
+    started = setup.client.post(
+        _url(bad), json={"question": "q?", "generation_id": GEN}
+    )
+    polled = setup.client.get(f"{_url(bad)}/whatever")
+    cited = setup.client.get(f"{_url(bad)}/whatever/citations/c1")
+
+    for response in (started, polled, cited):
+        _error(response, "invalid_request", 400)
+    assert asked == [] and setup.backend.submitted == []
+
+
+def test_the_generation_is_still_validated_and_checked(setup):
+    _error(_start(setup, generation="not-a-uuid"), "invalid_request", 400)
+    _error(_start(setup, generation=OTHER), "stale", 409)
+    assert setup.backend.submitted == []
+
+
+def test_a_run_is_still_unreadable_through_another_repository(setup):
+    run_id = _start(setup).json()["run_id"]
+    for other in (OTHER_REPO, OTHER_REPO.upper(), "urn:uuid:" + OTHER_REPO):
+        _error(_poll(setup, run_id, repo=other), "not_found", 404)
+
+
+def test_a_run_signed_with_another_spelling_stays_readable_for_its_repository(setup):
+    legacy = sign_run(SECRET, REPO.upper(), GEN, "upstream-1")
+    assert _poll(setup, legacy).status_code == 200
+    _error(_poll(setup, legacy, repo=OTHER_REPO), "not_found", 404)
+
+
+def test_a_signature_is_still_required_whatever_the_spelling(setup):
+    forged = sign_run("a-different-secret", REPO, GEN, "upstream-1")
+    for spelling in SPELLINGS.values():
+        _error(setup.client.get(f"{_url(spelling)}/{forged}"), "not_found", 404)
+    _error(_poll(setup, "x.y"), "not_found", 404)
+    notauuid = sign_run(SECRET, "not-a-uuid", GEN, "upstream-1")
+    _error(_poll(setup, notauuid), "not_found", 404)
+
+
+def test_the_citation_route_compares_the_canonical_repository(setup):
+    class WithCitation(Fake):
+        async def citation(self, upstream_run_id, citation_id):
+            return UpstreamCitation(
+                repo_id=REPO,
+                generation_id=GEN,
+                path="app/auth.py",
+                start_line=1,
+                end_line=2,
+                text="x\n",
+                evidence_mode="live",
+            )
+
+    setup.backend = WithCitation()
+    run_id = _start(setup).json()["run_id"]
+    for spelling in SPELLINGS.values():
+        response = setup.client.get(f"{_url(spelling)}/{run_id}/citations/c1")
+        assert response.status_code == 200, (spelling, response.text)
+        assert response.json()["repo_id"] == REPO
+    _error(
+        setup.client.get(f"{_url(OTHER_REPO)}/{run_id}/citations/c1"), "not_found", 404
+    )
+
+
+# --- a first read that failed (spec 023, AC-39) ---
+
+
+def test_a_run_that_could_not_read_the_evidence_is_a_normal_result_with_no_findings(
+    setup,
+):
+    run_id = _start(setup).json()["run_id"]
+    setup.backend.run = _run(
+        completion="none", stop_reason="foundry_unavailable", findings=[], open_gaps=[]
+    )
+
+    response = _poll(setup, run_id)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "finished"
+    assert body["outcome"] == "none" and body["findings"] == []
+    assert body["stop_reason"] == "foundry_unavailable"
+    assert body["envelope"]["coverage"] == "unknown"

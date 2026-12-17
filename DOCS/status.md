@@ -1091,16 +1091,26 @@ steps and the steps that mutate or stop the stack were not run there, because th
 frontend port is bound to localhost. The run exposed a duplicate-line defect in the
 Orient limits (#453, fix in #454, not yet deployed).
 Investigate (#439) is built on Foundry's side and merged, and its HTTP adapter to
-the investigation service was added from the service's published OpenAPI artifact
-(0.3.0-draft, released by the owner): the mode is off by default and
+the investigation service follows its contract version 0.12.0-draft, the sole
+version it reads (owner decision 2026-12-15; correction R1 of spec 023, #439,
+offline only) (spec 023
+phase 1, #439: ended runs, refusal messages, repository checks, limitations and
+rejected citations): the mode is off by default and
 [how to enable it](/DOCS/notes/20261124-enabling-investigate.md) is documented.
-The adapter is verified against mock transports and a schema conformance test,
-not against the real service or a model.
+The adapter is verified against mock transports and contract tests, not against
+the real service or a model. Every submission selects the Foundry gateway (spec 023
+phase 2, tested offline only; the six integrated gates, from isolation to answer
+quality, are all open). The gate and preflight are implemented. Run settings,
+accounting and cancellation remain future [Spec 023](/specs/023-periagent-investigate-v1/spec.md)
+work. Windows and Linux completed precautionary rotation and retired affected
+container configurations on 2026-12-17. The owner accepted each result within
+its [local verification scope](/specs/023-periagent-investigate-v1/verification.md#t310-local-credential-remediation-2026-12-17).
+T310 remains open for gateway migration and operational checks.
 The [access enforcement review](/DOCS/notes/20261124-product-api-access-enforcement-review.md)
-(#438, proposed, owner decides) records that no authentication, caller identity or
-rate limit exists in the orchestrator or ingestion service and that all service
-ports are published on every interface; the owner decided on 2026-11-24 that the first release
-serves a single local user, so the frontend port binds to localhost by default.
+(#438, proposed, owner decides) recorded the lack of authentication, caller identity
+and rate limits in the orchestrator and ingestion service. At the time, service
+ports were published on every interface. The owner decided on 2026-11-24 that the first release
+serves a single local user, so the frontend port binds to localhost by default. Since spec 023 slice 1 every published port does, through `FOUNDRY_BIND_ADDRESS` (default `127.0.0.1`); reaching a host's ports from another machine needs SSH forwarding or that variable (see the [release guide](/DOCS/deployment/production-docker-compose.md)). The gateway's caller token lives in the named volume `foundry-gateway-token`. Slice 2 adds the opt-in investigation gate (profile `investigation`, network `foundry-investigation`; see the [release guide](/DOCS/deployment/production-docker-compose.md)), with named IPv4 interfaces and a deployment repository allowlist. After independent review the owner accepted corrected Slice 2 for local mock verification only (#519, #535). G1 through G6 remain open. Bounded adapter reads (#439, spec 023 T313) are accepted after independent review within local verification only; the runtime's corresponding limits are not yet checked. A read-only [preflight](/DOCS/deployment/production-docker-compose.md#investigation-preflight-spec-023-t306) for the deployment (spec 023 T306, #519, #535) is implemented and was accepted after independent review within its offline scope; it has run against no real deployment. Nothing is deployed.
 A trusted private network or external exposure is not approved.
 
 ## Evidence envelope (#406)

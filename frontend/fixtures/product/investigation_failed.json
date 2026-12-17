@@ -1,0 +1,25 @@
+{
+  "body": {
+    "completion_detail": null,
+    "envelope": null,
+    "evidence_mode": "live",
+    "failure_code": "llm_unavailable",
+    "findings": [],
+    "generation_id": "00000000-0000-4000-8000-000000000002",
+    "limitations": [],
+    "mode": "investigate",
+    "open_gaps": [],
+    "outcome": null,
+    "rejected_citations": [],
+    "repo_id": "00000000-0000-4000-8000-000000000001",
+    "run_id": "eyJ.example-signed-run-id",
+    "status": "failed",
+    "stop_reason": null
+  },
+  "description": "A run that ended without an answer, with its failure code.",
+  "request": {
+    "method": "GET",
+    "path": "/v1/product/repos/{repo_id}/investigations/{run_id}"
+  },
+  "status": 200
+}

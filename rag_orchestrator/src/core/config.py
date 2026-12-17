@@ -159,8 +159,9 @@ class Settings(BaseSettings):
     INVESTIGATE_DEADLINE_SECONDS: int = Field(default=120, gt=0, le=900)
     INVESTIGATION_SERVICE_URL: str = ""
     INVESTIGATION_SERVICE_TOKEN: str = ""
-    # The service requires a model alias on every run. The operator chooses it;
-    # there is deliberately no default (model profile is an owner decision).
+    # The name of the approved gateway connection every run uses (spec 023). It
+    # is not a model alias of the service's own. The operator chooses it; there is
+    # deliberately no default (model profile is an owner decision).
     INVESTIGATION_MODEL_ALIAS: str = ""
 
     model_config = SettingsConfigDict(

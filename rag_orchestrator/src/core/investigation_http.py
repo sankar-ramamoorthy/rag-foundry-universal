@@ -2,10 +2,10 @@
 """
 HTTP adapter from Foundry to the separate investigation service (issue #439).
 
-Built from the service's published OpenAPI artifact, version 0.3.0-draft, which
-the owner released for this work (SHA-256 as read
-2307417de0915653dfabefef5f9d8ece6be2d2b9ddd750dd629edbea79a0a95d). The artifact
-itself is not part of this repository.
+Written against the service's contract version 0.12.0-draft. The contract file
+is not part of this repository; tests/contracts/investigation_consumer.json is
+Foundry's own statement of what is sent and read, and pins the file's SHA-256
+for scripts/check_investigation_contract.py (spec 023).
 
 What the adapter guarantees:
 - the service address and bearer token are used only here. They never appear in
@@ -13,30 +13,35 @@ What the adapter guarantees:
   to the browser. (The httpx library itself logs each request URL at INFO, as it
   does for every service call in the orchestrator; the token is never in a URL.)
 - every run ID is checked to be a UUID before it is placed in a path;
-- a response larger than the service's documented limit is refused;
+- success and error bodies share a 512 KiB decoded limit and a total deadline;
 - unknown error codes, completion values and stop reasons are tolerated (the
   schema says clients must), while a malformed or unexpected body is refused;
 - the evidence a completed run returns is converted to Foundry's own types and
   scope-checked by the caller; nothing from the service is trusted for scope.
 """
 
+import asyncio
 import logging
-from typing import Literal, Optional
+import re
+import zlib
+from io import BytesIO
+from typing import Literal, NoReturn, Optional
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
+from src.core.config import get_settings
 from src.core.investigation import (
     BackendBusy,
     BackendRefused,
     BackendUnavailable,
     CitationNotFound,
-    RunFailed,
     UpstreamCitation,
     UpstreamEvidence,
     UpstreamFinding,
+    UpstreamRejection,
     UpstreamRun,
 )
 
@@ -48,6 +53,35 @@ MAX_RESPONSE_BYTES = 524_288
 REQUEST_TIMEOUT = httpx.Timeout(30.0)
 
 EvidenceMode = Literal["live", "fixture"]
+
+# Every submission selects the Foundry gateway (spec 023, FR-005). The service
+# treats an absent value as its own direct model aliases, so it is always sent,
+# and a refusal is never retried without it.
+LLM_ENDPOINT = "foundry"
+
+# Setting names Foundry knows. A `field` outside this set is never shown.
+_SETTINGS = frozenset(
+    {
+        "model_calls",
+        "tool_calls",
+        "model_bytes",
+        "max_total_tokens",
+        "planning_context_tokens",
+        "max_refusals",
+        "wall_seconds",
+        "action_mode",
+        "max_cost_usd",
+        "max_tokens",
+        "timeout_seconds",
+        "temperature",
+        "top_p",
+        "seed",
+        "reasoning",
+        "provider_context_tokens",
+    }
+)
+_DECIMAL = re.compile(r"[0-9]{1,12}(\.[0-9]{1,6})?")
+_CODE = re.compile(r"[a-z0-9_]{1,64}")
 
 
 # --- response shapes (extra fields are ignored; the service may add some) -----
@@ -78,6 +112,13 @@ class _Unsupported(BaseModel):
     reasons: list[str] = Field(default_factory=list)
 
 
+class _Rejected(BaseModel):
+    model_config = {"extra": "ignore"}
+
+    finding_statement: str
+    reason: str
+
+
 class _Answer(BaseModel):
     model_config = {"extra": "ignore"}
 
@@ -87,12 +128,13 @@ class _Answer(BaseModel):
     unresolved: list[str] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
     unsupported: list[_Unsupported] = Field(default_factory=list)
-    rejected_citations: list[dict] = Field(default_factory=list)
+    rejected_citations: list[_Rejected] = Field(default_factory=list)
 
 
 class _Provenance(BaseModel):
     model_config = {"extra": "ignore"}
 
+    repo_id: str
     generation_id: str
 
 
@@ -106,6 +148,7 @@ class _Run(BaseModel):
     model_config = {"extra": "ignore"}
 
     status: str
+    repo_id: str
     evidence_mode: EvidenceMode
     provenance: Optional[_Provenance] = None
     answer: Optional[_Answer] = None
@@ -133,14 +176,121 @@ def _uuid_or_unavailable(value: str) -> str:
         raise BackendUnavailable("run id is not a UUID") from exc
 
 
-def _error_code(response: httpx.Response) -> str:
-    """The service's `detail.code`, or an empty string. Never raises."""
+def _error_detail(response: httpx.Response) -> dict:
+    """The service's `detail` object, or an empty one. Never raises."""
     try:
         detail = response.json().get("detail")
-        code = detail.get("code") if isinstance(detail, dict) else None
-        return code if isinstance(code, str) else ""
     except (ValueError, AttributeError):
-        return ""
+        return {}
+    return detail if isinstance(detail, dict) else {}
+
+
+def _number(value) -> Optional[str]:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, str) and _DECIMAL.fullmatch(value):
+        return value
+    return None
+
+
+def _setting_refused(detail: dict) -> str:
+    """Foundry's sentence for a refused setting. Only a known field name and a
+    numeric limit or range are taken from the service."""
+    field = detail.get("field")
+    if not isinstance(field, str) or field not in _SETTINGS:
+        return "The investigation service refused a setting."
+    limit = detail.get("limit")
+    shown = _number(limit)
+    if isinstance(limit, list) and len(limit) == 2:
+        low, high = _number(limit[0]), _number(limit[1])
+        shown = f"{low} to {high}" if low and high else None
+    suffix = f" (limit: {shown})" if shown else ""
+    return f"The investigation service refused the setting {field}{suffix}."
+
+
+def _selection_refused(detail: dict) -> str:
+    field = detail.get("field")
+    if field == "model_alias":
+        return "The investigation service cannot use the configured model connection."
+    if field == "repo_id":
+        return (
+            "The investigation service is not configured to investigate this "
+            "repository."
+        )
+    if field == "llm_endpoint":
+        return "No model gateway is configured for the investigation service."
+    # No field, or one Foundry does not know: never inferred to be a repository.
+    return "The investigation service refused this selection."
+
+
+def _too_large() -> NoReturn:
+    logger.warning("investigation service response exceeded the size cap")
+    raise BackendUnavailable("the investigation response was too large")
+
+
+def _response_decoder(headers: httpx.Headers):
+    coding = headers.get("content-encoding", "identity").strip().lower()
+    if coding == "identity":
+        return None
+    if coding == "gzip":
+        return zlib.decompressobj(zlib.MAX_WBITS | 16)
+    if coding == "deflate":
+        return zlib.decompressobj()
+    raise httpx.DecodingError("unsupported content encoding")
+
+
+def _wire_length(headers: httpx.Headers, *, compressed: bool) -> int | None:
+    declared = headers.get("content-length")
+    if declared is None:
+        return None
+    if not re.fullmatch(r"[0-9]{1,20}", declared):
+        raise httpx.RemoteProtocolError("invalid response length")
+    length = int(declared)
+    if not compressed and length > MAX_RESPONSE_BYTES:
+        _too_large()
+    return length
+
+
+async def _read_body(response: httpx.Response, deadline: float) -> bytes:
+    """Read one bounded body. Content-Length describes encoded octets only."""
+    decoder = _response_decoder(response.headers)
+    expected = _wire_length(response.headers, compressed=decoder is not None)
+    if response.is_stream_consumed:
+        # In-memory transports can supply a response already decoded by HTTPX.
+        chunks = response.aiter_bytes()
+        if decoder is not None:
+            decoder = None
+            expected = None
+    else:
+        chunks = response.aiter_raw()
+
+    # aiter_bytes(chunk_size=...) can inflate an entire input block before
+    # splitting it. Limit zlib itself to the remaining budget plus one sentinel
+    # byte (max_length=0 would mean unlimited). Never flush unbounded output.
+    body = BytesIO()
+    received = 0
+    loop = asyncio.get_running_loop()
+    async for chunk in chunks:
+        # Buffered reads can complete synchronously without yielding to the timer.
+        if loop.time() >= deadline:
+            raise asyncio.TimeoutError
+        received += len(chunk)
+        remaining = MAX_RESPONSE_BYTES - body.tell()
+        if decoder is not None:
+            chunk = decoder.decompress(chunk, remaining + 1)
+            if decoder.unused_data:
+                raise httpx.DecodingError("trailing compressed data")
+        if len(chunk) > remaining:
+            _too_large()
+        body.write(chunk)
+
+    if expected is not None and received != expected:
+        raise httpx.RemoteProtocolError("response length mismatch")
+    if decoder is not None and not decoder.eof:
+        raise httpx.DecodingError("incomplete compressed response")
+    return body.getvalue()
 
 
 class HttpInvestigationBackend:
@@ -168,29 +318,42 @@ class HttpInvestigationBackend:
     async def _request(
         self, method: str, path: str, *, json: Optional[dict] = None, headers=None
     ) -> httpx.Response:
-        merged = {"Authorization": f"Bearer {self._token}", **(headers or {})}
-        try:
-            async with httpx.AsyncClient(
-                timeout=REQUEST_TIMEOUT, transport=self._transport
-            ) as client:
-                response = await client.request(
+        merged = {
+            "Authorization": f"Bearer {self._token}",
+            "Accept-Encoding": "identity",
+            **(headers or {}),
+        }
+        seconds = get_settings().INVESTIGATE_DEADLINE_SECONDS
+        deadline = asyncio.get_running_loop().time() + seconds
+
+        async def exchange() -> httpx.Response:
+            async with (
+                httpx.AsyncClient(
+                    timeout=REQUEST_TIMEOUT, transport=self._transport
+                ) as client,
+                client.stream(
                     method, f"{self._base}{path}", json=json, headers=merged
-                )
-        except httpx.HTTPError as exc:
+                ) as response,
+            ):
+                body = await _read_body(response, deadline)
+                # The parsers need only status and decoded JSON. Reusing wire
+                # headers would risk a second decompression.
+                return httpx.Response(response.status_code, content=body)
+
+        try:
+            return await asyncio.wait_for(exchange(), timeout=seconds)
+        except (httpx.HTTPError, asyncio.TimeoutError, zlib.error) as exc:
             # Only the exception type is logged: its text can hold the address.
             logger.warning("investigation service unreachable: %s", type(exc).__name__)
             raise BackendUnavailable(
                 "the investigation service is unreachable"
             ) from exc
-        if len(response.content) > MAX_RESPONSE_BYTES:
-            logger.warning("investigation service response exceeded the size cap")
-            raise BackendUnavailable("the investigation response was too large")
-        return response
 
     def _fail(self, response: httpx.Response, *, citation: bool = False):
         """Translate a non-success response into one of Foundry's exceptions."""
-        status, code = response.status_code, _error_code(response)
-        logger.warning("investigation service answered %s %s", status, code or "-")
+        status, detail = response.status_code, _error_detail(response)
+        code = detail.get("code") if isinstance(detail.get("code"), str) else ""
+        logger.warning("investigation service answered %s", status)
         if status == 401:
             # A rejected token is an operator problem; say nothing about it.
             raise BackendUnavailable("authorization to the service failed")
@@ -201,8 +364,26 @@ class HttpInvestigationBackend:
                 "This deployment has no further investigation runs available."
             )
         if status == 422 and code == "unavailable_selection":
+            raise BackendRefused(_selection_refused(detail))
+        if status == 422 and code in (
+            "invalid_setting",
+            "over_ceiling",
+            "unsupported_setting",
+        ):
+            raise BackendRefused(_setting_refused(detail))
+        if status == 503 and code == "llm_unavailable":
             raise BackendRefused(
-                "The investigation service cannot use the configured model."
+                "The model gateway is unavailable to the investigation service. "
+                "Try again later."
+            )
+        if status in (500, 503) and code == "ceilings_unavailable":
+            raise BackendRefused(
+                "The investigation service could not apply its limits. Try again."
+            )
+        if status == 409 and code == "idempotency_conflict":
+            raise BackendRefused(
+                "The investigation service already has a different submission "
+                "under this request."
             )
         if status == 404 and citation and code == "citation_not_found":
             raise CitationNotFound(code)
@@ -230,7 +411,9 @@ class HttpInvestigationBackend:
             json={
                 "repo_id": repo_id,
                 "question": question,
+                # The name of an approved gateway connection.
                 "model_alias": self._alias,
+                "llm_endpoint": LLM_ENDPOINT,
                 # The generation the user was shown: the service ends the run
                 # `stale_generation` before any model call if it differs.
                 "expected_generation_id": generation_id,
@@ -250,9 +433,25 @@ class HttpInvestigationBackend:
         run = self._parse(_Run, response)
 
         if run.status in ("queued", "running"):
-            return UpstreamRun(state="running", evidence_mode=run.evidence_mode)
+            return UpstreamRun(
+                state="running",
+                repo_id=run.repo_id,
+                evidence_mode=run.evidence_mode,
+            )
+        if run.status == "cancelled":
+            return UpstreamRun(
+                state="cancelled",
+                repo_id=run.repo_id,
+                evidence_mode=run.evidence_mode,
+            )
         if run.status == "failed":
-            raise RunFailed(run.failure.code if run.failure else "unknown")
+            code = run.failure.code if run.failure else ""
+            return UpstreamRun(
+                state="failed",
+                repo_id=run.repo_id,
+                failure_code=code if _CODE.fullmatch(code) else "unknown",
+                evidence_mode=run.evidence_mode,
+            )
         if run.status != "completed" or run.answer is None or run.provenance is None:
             raise BackendUnavailable("the investigation response was unexpected")
 
@@ -269,6 +468,12 @@ class HttpInvestigationBackend:
             )
         return UpstreamRun(
             state="finished",
+            repo_id=run.repo_id,
+            provenance_repo_id=run.provenance.repo_id,
+            rejected_citations=[
+                UpstreamRejection(statement=r.finding_statement, reason=r.reason)
+                for r in answer.rejected_citations
+            ],
             completion=answer.completion,
             stop_reason=answer.stop_reason,
             observed_generation_id=run.provenance.generation_id,

@@ -2,110 +2,52 @@
 """
 Issue #439: the HTTP adapter to the investigation service. The service is
 replaced by an httpx mock transport that answers with bodies shaped as the
-service's published schema (0.3.0-draft) describes. No network, no model.
+service's contract (see tests/contracts/investigation_consumer.json)
+describes. One connection cleanup test uses a disposable loopback server.
+No external service or model.
 """
 
 import asyncio
+import gzip
 import json
 import logging
 import re
+import zlib
 from types import SimpleNamespace
 from uuid import uuid4
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from investigation_bodies import (
+    ALIAS,
+    GEN,
+    OTHER,
+    REPO,
+    RUN,
+    active,
+    citation,
+    completed,
+    error,
+    rejected,
+)
 
 from src.api.v1 import product_investigate, product_routes
 from src.api.v1.main import app
-from src.core import config, investigation
+from src.core import config, investigation, investigation_http
 from src.core.investigation import (
     BackendBusy,
     BackendRefused,
     BackendUnavailable,
     CitationNotFound,
-    RunFailed,
 )
 from src.core.investigation_http import MAX_RESPONSE_BYTES, HttpInvestigationBackend
 
 pytestmark = pytest.mark.unit
 
-REPO = "00000000-0000-4000-8000-000000000001"
-GEN = "00000000-0000-4000-8000-000000000002"
-OTHER = "00000000-0000-4000-8000-000000000003"
-RUN = "11111111-1111-4111-8111-111111111111"
 TOKEN = "tok-SECRET-9f3a"
 HOST = "investigation.internal.example"
-ALIAS = "alias-one"
 SECRET = "run-secret"
-
-
-def citation(cid="c1", **over):
-    base = {
-        "id": cid,
-        "read": 0,
-        "repo_id": REPO,
-        "generation_id": GEN,
-        "commit_sha": None,
-        "path": "app/auth.py",
-        "start_line": 10,
-        "end_line": 14,
-        "text_sha256": "a" * 64,
-    }
-    base.update(over)
-    return base
-
-
-def completed(**over):
-    body = {
-        "run_id": RUN,
-        "status": "completed",
-        "created_at": "2026-11-24T20:00:00Z",
-        "updated_at": "2026-11-24T20:01:00Z",
-        "repo_id": REPO,
-        "model_alias": ALIAS,
-        "evidence_mode": "live",
-        "record_id": "r" * 16,
-        "provenance": {
-            "repo_id": REPO,
-            "generation_id": GEN,
-            "commit_sha": None,
-            "client_kind": "http",
-            "base_url_sha256": "b" * 64,
-        },
-        "stop_reason": "finished",
-        "answer": {
-            "completion": "partial",
-            "findings": [
-                {"statement": "Reset is in auth.py.", "citations": [citation()]}
-            ],
-            "unresolved": ["email template not read"],
-            "limitations": ["one file read"],
-            "unsupported": [],
-            "rejected_citations": [],
-            "stop_reason": "repeated_action",
-        },
-    }
-    body.update(over)
-    return body
-
-
-def active(status="running", **over):
-    base = {
-        "run_id": RUN,
-        "status": status,
-        "created_at": "2026-11-24T20:00:00Z",
-        "updated_at": "2026-11-24T20:00:05Z",
-        "repo_id": REPO,
-        "model_alias": ALIAS,
-        "evidence_mode": "live",
-    }
-    base.update(over)
-    return base
-
-
-def error(code, message="m"):
-    return {"detail": {"code": code, "message": message}}
 
 
 class Service:
@@ -168,6 +110,7 @@ def test_submit_sends_the_documented_request():
         "question": "Where is reset?",
         "model_alias": ALIAS,
         "expected_generation_id": GEN,
+        "llm_endpoint": "foundry",
     }
     assert request.url.path == "/v1/investigations"
 
@@ -266,17 +209,113 @@ def test_unsupported_statements_and_rejected_citations_are_not_hidden():
     assert any("1 citation(s) were rejected" in n for n in got.limitations)
 
 
-def test_failed_run_raises_with_its_failure_code():
+@pytest.mark.parametrize(
+    "body, state, code",
+    [
+        (
+            active("failed", failure={"code": "worker_timeout"}),
+            "failed",
+            "worker_timeout",
+        ),
+        (
+            active("failed", failure={"code": "llm_unavailable"}),
+            "failed",
+            "llm_unavailable",
+        ),
+        (active("failed", failure={"code": "<b>not a code</b>"}), "failed", "unknown"),
+        (active("cancelled"), "cancelled", None),
+    ],
+)
+def test_failed_and_cancelled_runs_are_states_not_errors(body, state, code):
     svc = Service()
-    svc.on(
-        "GET",
-        f"/v1/investigations/{RUN}",
-        200,
-        active("failed", failure={"code": "worker_timeout"}),
+    svc.on("GET", f"/v1/investigations/{RUN}", 200, body)
+    got = run(backend(svc).status(RUN))
+    assert (got.state, got.failure_code, got.repo_id) == (state, code, REPO)
+
+
+def test_rejected_citations_keep_their_statement_and_reason():
+    body = completed()
+    body["answer"]["rejected_citations"] = [rejected()]
+    svc = Service()
+    svc.on("GET", f"/v1/investigations/{RUN}", 200, body)
+    (item,) = run(backend(svc).status(RUN)).rejected_citations
+    assert item.statement == "Mail is sent by auth.py."
+    assert item.reason == "the cited lines were not read"
+
+
+def test_the_repository_of_the_run_and_of_its_provenance_are_reported():
+    body = completed()
+    body["provenance"]["repo_id"] = OTHER
+    svc = Service()
+    svc.on("GET", f"/v1/investigations/{RUN}", 200, body)
+    got = run(backend(svc).status(RUN))
+    assert (got.repo_id, got.provenance_repo_id) == (REPO, OTHER)
+
+
+# --- refusals ---
+
+
+def _refusal(status, code, **detail):
+    svc = Service()
+    svc.on("POST", "/v1/investigations", status, error(code, "THEIR TEXT", **detail))
+    with pytest.raises(BackendRefused) as caught:
+        run(backend(svc).submit(REPO, GEN, "q"))
+    assert "THEIR TEXT" not in caught.value.message
+    return caught.value.message
+
+
+@pytest.mark.parametrize(
+    "detail, says",
+    [
+        ({"field": "model_alias"}, "cannot use the configured model connection"),
+        ({"field": "repo_id"}, "not configured to investigate this repository"),
+        ({}, "refused this selection"),
+        ({"field": "llm_endpoint"}, "No model gateway is configured"),
+        ({"field": "something_new"}, "refused this selection"),
+        ({"field": 7}, "refused this selection"),
+    ],
+)
+def test_unavailable_selection_is_reported_by_its_field(detail, says):
+    assert says in _refusal(422, "unavailable_selection", **detail)
+
+
+def test_a_selection_refusal_with_no_field_is_never_called_a_repository_problem():
+    message = _refusal(422, "unavailable_selection")
+    assert "repository" not in message
+    assert "THEIR TEXT" not in message
+
+
+def test_the_gateway_message_is_foundrys_own_wording():
+    assert _refusal(422, "unavailable_selection", field="llm_endpoint") == (
+        "No model gateway is configured for the investigation service."
     )
-    with pytest.raises(RunFailed) as caught:
-        run(backend(svc).status(RUN))
-    assert caught.value.code == "worker_timeout"
+
+
+@pytest.mark.parametrize(
+    "code", ["invalid_setting", "over_ceiling", "unsupported_setting"]
+)
+def test_a_refused_setting_names_only_what_foundry_knows(code):
+    known = _refusal(422, code, field="wall_seconds", limit=300)
+    assert "wall_seconds" in known and "300" in known
+    assert "[10, 300]" not in known
+    assert "10 to 300" in _refusal(422, code, field="max_tokens", limit=[10, 300])
+    assert "1.5" in _refusal(422, code, field="max_cost_usd", limit="1.5")
+    unknown = _refusal(422, code, field="<script>", limit="<script>")
+    assert "<script>" not in unknown
+    assert "json" not in _refusal(422, code, field="action_mode", limit=["json"])
+
+
+@pytest.mark.parametrize(
+    "status, code, says",
+    [
+        (503, "llm_unavailable", "model gateway is unavailable"),
+        (503, "ceilings_unavailable", "could not apply its limits"),
+        (500, "ceilings_unavailable", "could not apply its limits"),
+        (409, "idempotency_conflict", "different submission"),
+    ],
+)
+def test_other_refusals_have_their_own_message(status, code, says):
+    assert says in _refusal(status, code)
 
 
 def test_unknown_values_are_tolerated():
@@ -370,6 +409,256 @@ def test_citation_errors(status, code, exc):
 # --- transport safety ---
 
 
+class ObservedStream(httpx.AsyncByteStream):
+    """A lazy body. A read past the stopping point fails the test immediately."""
+
+    def __init__(self, chunks, *, guard_tail=False):
+        self.chunks = chunks
+        self.guard_tail = guard_tail
+        self.delivered = 0
+        self.closes = 0
+        self.requests: list[httpx.Request] = []
+
+    async def __aiter__(self):
+        for chunk in self.chunks:
+            self.delivered += len(chunk)
+            yield chunk
+        if self.guard_tail:
+            pytest.fail("adapter continued reading after it should have stopped")
+
+    async def aclose(self):
+        await asyncio.sleep(0)
+        self.closes += 1
+
+    def client(self, status=202, headers=None):
+        def respond(request):
+            self.requests.append(request)
+            return httpx.Response(status, headers=headers, stream=self)
+
+        return backend(respond)
+
+    def assert_closed_once(self):
+        assert len(self.requests) == self.closes == 1
+
+
+SUBMITTED = json.dumps({"run_id": RUN}).encode()
+
+
+@pytest.mark.parametrize("size", [MAX_RESPONSE_BYTES - 1, MAX_RESPONSE_BYTES])
+def test_streamed_boundary_is_accepted(size):
+    stream = ObservedStream([SUBMITTED, b" " * (size - len(SUBMITTED))])
+    client = stream.client(headers={"Content-Length": str(size)})
+    assert run(client.submit(REPO, GEN, "q")) == RUN
+    assert stream.delivered == size
+    stream.assert_closed_once()
+    assert stream.requests[0].headers["accept-encoding"] == "identity"
+
+
+@pytest.mark.parametrize("status", [202, 409, 503])
+@pytest.mark.parametrize(
+    "headers", [{}, {"Transfer-Encoding": "chunked"}, {"Content-Length": "1"}]
+)
+def test_stream_stops_at_first_excess_byte(status, headers):
+    stream = ObservedStream([b"x" * 8192] * 64 + [b"!"], guard_tail=True)
+    with pytest.raises(BackendUnavailable, match="response was too large"):
+        run(stream.client(status, headers).submit(REPO, GEN, "q"))
+    assert stream.delivered == MAX_RESPONSE_BYTES + 1
+    stream.assert_closed_once()
+
+
+def test_declared_overflow_closes_before_reading():
+    stream = ObservedStream([], guard_tail=True)
+    headers = {"Content-Length": str(MAX_RESPONSE_BYTES + 1)}
+    with pytest.raises(BackendUnavailable, match="response was too large"):
+        run(stream.client(200, headers).status(RUN))
+    stream.assert_closed_once()
+    assert stream.delivered == 0
+
+
+@pytest.mark.parametrize("length", ["0", "900", "-1", "bad", "10, 20"])
+def test_wrong_framing_refuses_even_parseable_json(length):
+    stream = ObservedStream([SUBMITTED])
+    with pytest.raises(BackendUnavailable):
+        run(stream.client(headers={"Content-Length": length}).submit(REPO, GEN, "q"))
+    stream.assert_closed_once()
+
+
+@pytest.mark.parametrize(
+    "encoding,compress", [("gzip", gzip.compress), ("deflate", zlib.compress)]
+)
+def test_decoded_boundary_and_split_trailer(encoding, compress):
+    wire = compress(SUBMITTED.ljust(MAX_RESPONSE_BYTES))
+    stream = ObservedStream([wire[:1], wire[1:-4], wire[-4:]])
+    headers = {"Content-Encoding": encoding, "Content-Length": str(len(wire))}
+    assert run(stream.client(headers=headers).submit(REPO, GEN, "q")) == RUN
+    stream.assert_closed_once()
+
+
+def test_decompression_budget_limits_the_decoder_itself(monkeypatch):
+    # Eight MiB of expansion in one small wire chunk. Check the allocation
+    # limit passed into zlib, even if a later length check would also reject.
+    wire = gzip.compress(b"x" * (16 * MAX_RESPONSE_BYTES))
+    factory = zlib.decompressobj
+    observations = []
+
+    class DecoderProbe:
+        def __init__(self, *args, **kwargs):
+            self.inner = factory(*args, **kwargs)
+
+        def decompress(self, data, max_length=0):
+            assert 0 < max_length <= MAX_RESPONSE_BYTES + 1
+            output = self.inner.decompress(data, max_length)
+            observations.append((max_length, len(output)))
+            return output
+
+        def __getattr__(self, name):
+            return getattr(self.inner, name)
+
+    monkeypatch.setattr(zlib, "decompressobj", DecoderProbe)
+    stream = ObservedStream([wire], guard_tail=True)
+    headers = {"Content-Encoding": "gzip", "Content-Length": str(len(wire))}
+    with pytest.raises(BackendUnavailable, match="response was too large"):
+        run(stream.client(503, headers).submit(REPO, GEN, "q"))
+    assert observations == [(MAX_RESPONSE_BYTES + 1, MAX_RESPONSE_BYTES + 1)]
+    stream.assert_closed_once()
+
+
+def test_compression_overflow_after_exactly_full_buffer():
+    compressor = zlib.compressobj(wbits=zlib.MAX_WBITS | 16)
+    first = compressor.compress(SUBMITTED.ljust(MAX_RESPONSE_BYTES))
+    first += compressor.flush(zlib.Z_SYNC_FLUSH)
+    last = compressor.compress(b"!") + compressor.flush()
+    stream = ObservedStream([first, last], guard_tail=True)
+    with pytest.raises(BackendUnavailable, match="response was too large"):
+        run(stream.client(headers={"Content-Encoding": "gzip"}).submit(REPO, GEN, "q"))
+    stream.assert_closed_once()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        gzip.compress(SUBMITTED)[:-1],
+        gzip.compress(SUBMITTED) + b"junk",
+        gzip.compress(SUBMITTED) * 2,
+        b"invalid",
+    ],
+)
+def test_invalid_or_incomplete_gzip_is_never_parsed(body):
+    stream = ObservedStream([body])
+    with pytest.raises(BackendUnavailable):
+        run(stream.client(headers={"Content-Encoding": "gzip"}).submit(REPO, GEN, "q"))
+    stream.assert_closed_once()
+
+
+@pytest.mark.parametrize("coding", ["br", "gzip, deflate", "unknown"])
+def test_unsupported_content_encoding_fails_before_read(coding):
+    stream = ObservedStream([], guard_tail=True)
+    with pytest.raises(BackendUnavailable):
+        run(stream.client(headers={"Content-Encoding": coding}).submit(REPO, GEN, "q"))
+    stream.assert_closed_once()
+
+
+def test_streamed_error_keeps_translation_and_discards_private_details(caplog):
+    body = json.dumps(
+        {"detail": {"code": "run_in_progress", "message": TOKEN}}
+    ).encode()
+    stream = ObservedStream([gzip.compress(body)])
+    with pytest.raises(BackendBusy):
+        run(stream.client(409, {"Content-Encoding": "gzip"}).submit(REPO, GEN, "q"))
+    assert TOKEN not in _own_log(caplog)
+    stream.assert_closed_once()
+
+
+def test_premature_eof_after_valid_prefix_is_unavailable(caplog):
+    def interrupted():
+        yield SUBMITTED
+        raise httpx.RemoteProtocolError(f"incomplete response {HOST} {TOKEN}")
+
+    stream = ObservedStream(interrupted())
+    with pytest.raises(BackendUnavailable, match="unreachable") as caught:
+        run(stream.client().submit(REPO, GEN, "q"))
+    assert all(
+        secret not in str(caught.value) + _own_log(caplog) for secret in (HOST, TOKEN)
+    )
+    stream.assert_closed_once()
+
+
+class Trickle(ObservedStream):
+    def __init__(self):
+        super().__init__([])
+        self.started = asyncio.Event()
+
+    async def __aiter__(self):
+        self.started.set()
+        while True:
+            self.delivered += 1
+            yield b" "
+            await asyncio.sleep(0.005)
+
+
+def test_overall_deadline_interrupts_continuous_progress(monkeypatch):
+    monkeypatch.setattr(
+        investigation_http,
+        "get_settings",
+        lambda: SimpleNamespace(INVESTIGATE_DEADLINE_SECONDS=0.15),
+    )
+    stream = Trickle()
+    with pytest.raises(BackendUnavailable, match="unreachable"):
+        run(asyncio.wait_for(stream.client(200).status(RUN), timeout=2))
+    assert stream.delivered > 1
+    stream.assert_closed_once()
+
+
+def test_cancellation_propagates_after_stream_cleanup():
+    async def cancel():
+        stream = Trickle()
+        task = asyncio.create_task(stream.client(200).citation(RUN, "c1"))
+        await asyncio.wait_for(stream.started.wait(), timeout=2)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        stream.assert_closed_once()
+
+    run(cancel())
+
+
+def test_chunked_overflow_closes_the_connection_before_final_chunk():
+    """Exercise HTTP/1.1 framing and prove the peer sees EOF without draining."""
+
+    async def exercise():
+        connected = asyncio.get_running_loop().create_future()
+
+        def accept(reader, writer):
+            connected.set_result((reader, writer))
+
+        async with await asyncio.start_server(accept, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            client = HttpInvestigationBackend(
+                f"http://127.0.0.1:{port}",
+                TOKEN,
+                ALIAS,
+                transport=httpx.AsyncHTTPTransport(retries=0),
+            )
+            task = asyncio.create_task(client.status(RUN))
+            reader, writer = await connected
+            try:
+                await reader.readuntil(b"\r\n\r\n")
+                writer.write(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+                for _ in range(8):
+                    writer.write(b"10000\r\n" + b"x" * 65536 + b"\r\n")
+                writer.write(b"1\r\n!\r\n")
+                await writer.drain()
+                # Deliberately withhold the terminating zero-length chunk.
+                with pytest.raises(BackendUnavailable, match="response was too large"):
+                    await task
+                assert await reader.read(1) == b""
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+    run(asyncio.wait_for(exercise(), timeout=5))
+
+
 def test_unreachable_service_is_unavailable_and_leaks_nothing(caplog):
     def refuse(request):
         raise httpx.ConnectError(f"cannot reach https://{HOST} with {TOKEN}")
@@ -392,7 +681,7 @@ def test_non_success_responses_leak_nothing(caplog):
         "POST",
         "/v1/investigations",
         500,
-        {"detail": {"code": "x", "message": f"{HOST} {TOKEN}"}},
+        {"detail": {"code": TOKEN, "message": f"{HOST} {TOKEN}"}},
     )
     with caplog.at_level(logging.DEBUG):
         with pytest.raises(BackendUnavailable) as caught:
@@ -563,18 +852,64 @@ def test_service_reported_stale_generation_is_stale_with_the_observed_generation
     assert r.json()["error"]["details"]["current_generation_id"] == OTHER
 
 
-def test_a_failed_run_is_an_unavailable_error_with_its_code(product):
+@pytest.mark.parametrize(
+    "body, status, code",
+    [
+        (
+            active("failed", failure={"code": "worker_failed"}),
+            "failed",
+            "worker_failed",
+        ),
+        (active("cancelled"), "cancelled", None),
+    ],
+)
+def test_failed_and_cancelled_are_records_even_after_a_reindex(
+    product, body, status, code
+):
     run_id = _start(product)
-    product.service.on(
-        "GET",
-        f"/v1/investigations/{RUN}",
-        200,
-        active("failed", failure={"code": "worker_failed"}),
-    )
+    product.current = OTHER
+    product.service.on("GET", f"/v1/investigations/{RUN}", 200, body)
     r = _poll(product, run_id)
-    assert r.status_code == 503
-    assert r.json()["error"]["code"] == "unavailable"
-    assert r.json()["error"]["details"]["failure_code"] == "worker_failed"
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert (got["status"], got["failure_code"]) == (status, code)
+    assert got["findings"] == [] and got["outcome"] is None
+
+
+def test_a_finished_record_carries_limitations_and_rejected_citations(product):
+    run_id = _start(product)
+    body = completed()
+    body["answer"]["rejected_citations"] = [rejected()]
+    product.service.on("GET", f"/v1/investigations/{RUN}", 200, body)
+    got = _poll(product, run_id).json()
+    assert "one file read" in got["limitations"]
+    assert got["rejected_citations"] == [
+        {
+            "statement": "Mail is sent by auth.py.",
+            "reason": "the cited lines were not read",
+        }
+    ]
+
+
+def _wrong_repository():
+    by_run = completed(repo_id=OTHER)
+    by_provenance = completed()
+    by_provenance["provenance"]["repo_id"] = OTHER
+    return [
+        by_run,
+        by_provenance,
+        active("running", repo_id=OTHER),
+        active("failed", repo_id=OTHER, failure={"code": "worker_failed"}),
+        active("cancelled", repo_id=OTHER),
+    ]
+
+
+@pytest.mark.parametrize("body", _wrong_repository())
+def test_a_run_reported_for_another_repository_is_withheld(product, body):
+    run_id = _start(product)
+    product.service.on("GET", f"/v1/investigations/{RUN}", 200, body)
+    r = _poll(product, run_id)
+    assert r.status_code == 503 and "auth.py" not in r.text
 
 
 def test_one_run_at_a_time_is_reported_plainly(product):

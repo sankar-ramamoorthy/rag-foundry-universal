@@ -30,9 +30,14 @@ def _published_host_ports(service):
 def test_frontend_is_opt_in_so_plain_up_and_prod_refresh_do_not_include_it():
     # scripts/prod-refresh.sh runs a plain `compose build` / `up -d`; a profile
     # keeps the frontend out of the operator's release until it is chosen.
+    # Exactly two services are opt-in (the frontend, and the investigation gate
+    # of spec 023); every other service has no profile and so is always in.
+    opt_in = {"frontend": ["frontend"], "investigation_gate": ["investigation"]}
     assert COMPOSE["services"]["frontend"]["profiles"] == ["frontend"]
     for name, service in COMPOSE["services"].items():
-        if name != "frontend":
+        if name in opt_in:
+            assert service["profiles"] == opt_in[name], name
+        else:
             assert "profiles" not in service, name
 
 
@@ -114,4 +119,5 @@ def test_frontend_port_is_bound_to_localhost_by_default():
     # #438: no caller authentication exists, so the default must not expose the
     # product API on every interface. Widening it is an operator decision.
     ports = COMPOSE["services"]["frontend"]["ports"]
-    assert ports == ["127.0.0.1:8080:8080"]
+    # Loopback is the default of the operator variable (spec 023, FR-040).
+    assert ports == ["${FOUNDRY_BIND_ADDRESS:-127.0.0.1}:8080:8080"]

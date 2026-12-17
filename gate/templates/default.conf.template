@@ -1,0 +1,141 @@
+# Investigation gate (spec 023, FR-041, FR-045 to FR-049; T302, T308, T309, T305).
+#
+# One nginx, two listeners, one fixed list of method and path pairs for each:
+#
+#   8080  runtime to Foundry. Evidence reads go to the orchestrator; the
+#         gateway's limits, pin and completion routes go to the model service.
+#   8081  Foundry to the runtime. Only the runtime's own investigation routes.
+#   127.0.0.1:8082  the container's health check; unreachable from any network.
+#
+# A request is judged on the RAW request target as the client sent it
+# ($request_uri), never on nginx's decoded and normalized path. nginx matches
+# `location` on the normalized form and, without a URI part, forwards the raw
+# one, so the two can disagree (%2F, //, /./, /../). Here the raw string must
+# match an anchored pattern, or the request gets 404 and goes nowhere.
+#
+# The listener is part of the key ($server_port), so a request to one listener
+# can never match the other listener's routes, whichever network it came from.
+# The upstream is chosen from the route by the second map: no client-supplied
+# value (Host, a header, the request target) selects or alters it.
+#
+# Upper-case names in braces after a dollar sign are filled in at start from the
+# environment (defaults are set in the Dockerfile). Other `$` words are nginx
+# variables.
+
+resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
+
+# Route label only. No request target, query, header, body or credential.
+log_format gate 'ts=$time_iso8601 listener=$server_port route=$gate_route method=$request_method status=$status upstream_status=$upstream_status request_time=$request_time bytes_sent=$body_bytes_sent';
+
+# UUID: lowercase hexadecimal, as Foundry writes repository and run IDs.
+# Query (evidence routes only): any percent-encoded value; no whitespace or '#'.
+# Citation ID: unreserved characters, not starting with '.', so no dot segment.
+map "$server_port $request_method $request_uri" $gate_route {
+    default "denied";
+
+    "~^8080 GET /v1/repos/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/orient(?:\?[^\s#]*)?$"        "evidence.orient";
+    "~^8080 GET /v1/repos/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/source/files(?:\?[^\s#]*)?$"   "evidence.source_files";
+    "~^8080 GET /v1/repos/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/source/read(?:\?[^\s#]*)?$"    "evidence.source_read";
+    "~^8080 GET /v1/repos/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/locate(?:\?[^\s#]*)?$"         "evidence.locate";
+    "~^8080 GET /v1/gateway/limits$"        "gateway.limits";
+    "~^8080 POST /v1/gateway/pins$"         "gateway.pins";
+    "~^8080 POST /v1/chat/completions$"     "gateway.completions";
+
+    "~^8081 POST /v1/investigations$"       "runtime.submit";
+    "~^8081 GET /v1/investigations/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"                         "runtime.status";
+    "~^8081 POST /v1/investigations/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/cancel$"                 "runtime.cancel";
+    "~^8081 GET /v1/investigations/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/citations/[A-Za-z0-9_][A-Za-z0-9._~-]{0,127}$" "runtime.citation";
+    "~^8081 GET /v1/capabilities$"          "runtime.capabilities";
+}
+
+# IPv4 listeners only. No real-IP rewriting or trust in forwarding headers.
+geo $remote_addr $gate_peer {
+    default unknown;
+    include /etc/nginx/conf.d/peers.inc;
+}
+
+# Raw path only. The route map above independently requires the complete
+# lowercase canonical spelling and approved suffix before proxying.
+map $request_uri $gate_repository {
+    default "";
+    "~^/v1/repos/([0-9a-f-]+)/" $1;
+}
+map $gate_repository $gate_listed {
+    default 0;
+    include /etc/nginx/conf.d/repositories.inc;
+}
+map "$gate_peer:$gate_route:$gate_listed" $gate_allowed {
+    default 0;
+    "~^investigation:evidence\.[a-z_]+:1$" 1;
+    "~^investigation:gateway\.[a-z_]+:0$" 1;
+    "~^foundry:runtime\.[a-z_]+:0$" 1;
+}
+
+map $gate_route $gate_upstream {
+    default "";
+    "~^evidence\." "${ORCHESTRATOR_URL}";
+    "~^gateway\."  "${LLM_SERVICE_URL}";
+    "~^runtime\."  "${RUNTIME_URL}";
+}
+
+# Runtime to Foundry.
+server {
+    listen 8080;
+    server_name _;
+    access_log /var/log/nginx/access.log gate;
+
+    # The gateway refuses a request over 1 MiB (1,048,576 bytes) with its own
+    # error. This limit sits above that, so that error is what a caller between
+    # 1 MiB and the limit sees; only a larger body is refused here (413). The
+    # body buffer equals the limit so a body never spills to disk.
+    client_max_body_size ${GATE_RUNTIME_SIDE_MAX_BODY};
+    client_body_buffer_size ${GATE_RUNTIME_SIDE_MAX_BODY};
+    large_client_header_buffers 4 16k;
+
+    location / {
+        if ($gate_allowed = 0) {
+            return 404 "not found\n";
+        }
+        include /etc/nginx/snippets/proxy-common.conf;
+        # Idle time between two reads from the upstream, not a deadline for the
+        # whole call: a response that keeps arriving can take longer than this.
+        # A model call may take 305 s before its first byte.
+        proxy_read_timeout ${GATE_GATEWAY_READ_TIMEOUT};
+        proxy_pass $gate_upstream;
+    }
+}
+
+# Foundry to the runtime.
+server {
+    listen 8081;
+    server_name _;
+    access_log /var/log/nginx/access.log gate;
+
+    # The runtime refuses a request over 16 KiB with its own error; this sits
+    # above that. The body buffer equals the limit.
+    client_max_body_size ${GATE_FOUNDRY_SIDE_MAX_BODY};
+    client_body_buffer_size ${GATE_FOUNDRY_SIDE_MAX_BODY};
+    large_client_header_buffers 4 16k;
+
+    location / {
+        if ($gate_allowed = 0) {
+            return 404 "not found\n";
+        }
+        include /etc/nginx/snippets/proxy-common.conf;
+        proxy_read_timeout ${GATE_FOUNDRY_SIDE_READ_TIMEOUT};
+        proxy_pass $gate_upstream;
+    }
+}
+
+# The container's own health check. Bound to the container's loopback, so no
+# network reaches it.
+server {
+    listen 127.0.0.1:8082;
+    access_log off;
+    location = /healthz {
+        return 200 "ok\n";
+    }
+    location / {
+        return 404 "not found\n";
+    }
+}

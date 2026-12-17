@@ -31,6 +31,13 @@ Treat these as separate, not interchangeable:
    See the [issue #254 pinned replay](/DOCS/test_results/2026-10-11-issue-254-pinned-replay.md)
    for a worked example of comparing a local replay against a live
    deployed control over HTTP.
+   **Reachability change (spec 023, FR-040).** Once a release that binds
+   published ports to `127.0.0.1` by default is deployed, the Linux host's
+   services no longer answer on its network address, so this direct call
+   stops working until the operator forwards a port over SSH or sets
+   `FOUNDRY_BIND_ADDRESS` (see the
+   [release guide](/DOCS/deployment/production-docker-compose.md)). Verify the
+   host's binding before assuming a failed request means a failed service.
 3. **Production comparison** — reconciling a local result against a
    deployed result. Do not treat an undeployed local change as explaining
    deployed behavior, or a deployed symptom as proof of a local bug, until

@@ -49,15 +49,6 @@ class BackendRefused(BackendUnavailable):
         self.message = message
 
 
-class RunFailed(Exception):
-    """The run ended `failed` (no answer). `code` is the service's failure code;
-    it is a closed vocabulary of short identifiers and is safe to show."""
-
-    def __init__(self, code: str):
-        super().__init__(code)
-        self.code = code
-
-
 class CitationNotFound(Exception):
     """The service has no such citation for that run."""
 
@@ -78,8 +69,23 @@ class UpstreamFinding(BaseModel):
     evidence: list[UpstreamEvidence] = Field(default_factory=list)
 
 
+class UpstreamRejection(BaseModel):
+    """A citation the service's verification refused, and why."""
+
+    statement: str
+    reason: str
+
+
 class UpstreamRun(BaseModel):
-    state: Literal["running", "finished"]
+    # "finished" is a run with an answer. "failed" and "cancelled" are ended
+    # runs without one; neither is a service failure.
+    state: Literal["running", "finished", "failed", "cancelled"]
+    # The repository the service says the run, and its evidence, belong to.
+    # Checked by the caller against the run's own repository.
+    repo_id: Optional[str] = None
+    provenance_repo_id: Optional[str] = None
+    failure_code: Optional[str] = None
+    rejected_citations: list[UpstreamRejection] = Field(default_factory=list)
     # Open strings on purpose: the service may add completion and stop-reason
     # values within a version, and an unknown value must not break Foundry.
     completion: str = "none"
@@ -109,8 +115,8 @@ class InvestigationBackend(Protocol):
         """Start a run pinned to `generation_id`; return the service's run ID."""
 
     async def status(self, upstream_run_id: str) -> UpstreamRun:
-        """Current state of a run. Raises BackendUnavailable on failure and
-        RunFailed when the run ended without an answer."""
+        """Current state of a run, including `failed` and `cancelled`. Raises
+        BackendUnavailable when the service cannot be read."""
 
     async def citation(
         self, upstream_run_id: str, citation_id: str
