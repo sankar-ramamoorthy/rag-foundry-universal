@@ -18,7 +18,9 @@ and is done offline. The owner accepted corrected Phase 3 slice 2 after independ
 review within its local mock verification scope. G1 through G6 remain open.
 The owner authorized T313 (#439) for offline implementation and review only, and
 accepted it after independent review within its local verification scope.
-Slice 3 and later, deployment, live requests,
+The owner then authorized T306 (Phase 3 slice 3) for offline implementation
+only, and accepted it after independent review within its documented offline
+scope (it has run against no real deployment). T307, T310, Phase 4 and later, deployment, live requests,
 credential rotation or provider spending are not authorized.
 
 **Tracking issues** (Phase 6): #439 (adapter, product API and UI), #519 (exposure
@@ -315,6 +317,9 @@ is not implemented now.
 - **FR-053** Before live integration the Foundry adapter MUST bound response
   reads to 524,288 decoded bytes, bound decompression and total elapsed time,
   close on overflow, error or cancellation and preserve error translation.
+  The runtime's corresponding response limits need implementation and
+  verification evidence before T401; a statement is not enough (owner,
+  2026-12-16).
 
 ### Conformance
 

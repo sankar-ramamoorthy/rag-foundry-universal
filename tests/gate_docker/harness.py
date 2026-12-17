@@ -157,9 +157,19 @@ class Lab:
         return name
 
     def gate(
-        self, short, env, alias, *, policy=REPO, healthy=True, interface="invest0"
+        self,
+        short,
+        env,
+        alias,
+        *,
+        policy=REPO,
+        healthy=True,
+        interface="invest0",
+        labels=(),
     ):
         args = ["--cap-drop", "ALL", "--security-opt", "no-new-privileges:true"]
+        for label in labels:
+            args += ["--label", label]
         if policy is not None:
             args += ["-e", f"GATE_PERMITTED_REPO_IDS={policy}"]
         for key, value in env.items():

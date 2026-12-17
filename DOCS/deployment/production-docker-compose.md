@@ -142,12 +142,9 @@ verification before use.
   as `GATE_PERMITTED_REPO_IDS`. Use 1-100 distinct lowercase hyphenated UUIDs
   separated by commas without spaces. Invalid lists prevent startup. An absent
   or empty list denies all four evidence reads. Other routes keep their rules.
-- Before enabling integration, Slice 3 preflight must refuse missing, empty,
-  unreadable or divergent policy. Check both effective container environments,
-  generated keys, and authenticated capabilities (`permitted_repo_ids` as an
-  exact set and `per_request_repository` true) against the validated external
-  source. Capabilities never grant gate access. Never log environment dumps.
-  Verify the Docker network-to-interface mapping and recreate on topology changes.
+- Before enabling integration, the [preflight](#investigation-preflight-spec-023-t306)
+  must pass its integrated stage. Capabilities never grant gate access. Never log
+  environment dumps. Recreate the gate on topology changes.
 - For policy changes, block submissions, drain active runs, take the integration
   path offline, update the one file, recreate both containers and repeat preflight
   before reopening. A restart can retain the old environment. An interrupted
@@ -170,8 +167,170 @@ verification before use.
   log is `crit`: no request line, query, header, body or credential is logged.
   Do not raise the error level to debug it; nginx's `error` level writes the
   request line, query string included.
-- Checking the image label of a gate built with the profile is not part of
-  `prod-refresh.sh`; it is part of the operator verification step of slice 3.
+- `prod-refresh.sh` does not build or label-check the gate. Rebuild it at every
+  release while investigation is integrated, with the
+  [release metadata](#required-release-metadata) exported; the preflight refuses
+  a gate from another release:
+
+  ```bash
+  compose_gate="docker compose -f docker-compose.yml -f docker-compose.prod.yml \
+    -f docker-compose.investigation.yml --profile investigation \
+    --env-file .env --env-file <operator env file>"
+  $compose_gate build investigation_gate
+  $compose_gate up -d investigation_gate
+  ```
+
+## Investigation preflight (spec 023, T306)
+
+`scripts/investigation_preflight.py` checks a deployment's configuration before
+investigation is enabled. Run it on the Docker host, from the release checkout.
+It needs Python 3.8 or later and no packages.
+
+```bash
+python3 scripts/investigation_preflight.py --stage infrastructure --policy-file <operator env file>
+python3 scripts/investigation_preflight.py --stage integrated --policy-file <operator env file>
+```
+
+| Stage | When | Exit 0 | Exit 3 | Exit 1 |
+| --- | --- | --- | --- | --- |
+| `infrastructure` | gate up, **no runtime attached** | never | its checks passed | any failed or could not run |
+| `integrated` | runtime attached, before enabling | **the integrated preflight passed** | never | any failed or could not run |
+
+Exit 2 is a wrong command line. Only exit 0 is a preflight pass. An
+infrastructure success is **not** one: it prints `NOT RUN` for every check that
+needs the runtime. Never treat a nonzero exit as permission to enable.
+
+The script reads only: `docker compose version`, `docker version`, container and
+network inspection, `docker ps`, and `docker exec` to read two generated gate
+files, check gate health, compare credentials and make one
+`GET /v1/capabilities` from inside the orchestrator, so the token never leaves
+it. It creates, restarts and changes nothing. It prints check names and fixed
+reasons, never a credential, environment value, repository ID or container
+output. Credentials are compared as keyed digests with a key used once.
+
+Re-run it after any recreate, release, network change or policy change. A pass
+describes the moment it ran.
+
+### Checks and manual equivalents
+
+Never print a whole container environment. These commands read one variable:
+
+```bash
+one_env() { docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$1" | grep "^$2=" ; }
+```
+
+`<orch>`, `<llm>` and `<runtime>` are container names. Infrastructure stage runs
+all checks above the line; the integrated stage runs all of them.
+
+| Check | Passes when | By hand |
+| --- | --- | --- |
+| `compose_version` | Compose 2.36 or later | `docker compose version --short` |
+| `engine_version` | Engine 28 or later | `docker version -f '{{.Server.Version}}'` |
+| `gate_running` | gate running and healthy | `docker exec investigation-gate wget -q -O /dev/null http://127.0.0.1:8082/healthz && echo healthy` |
+| `investigation_network` | internal bridge network, no IPv6 | `docker network inspect -f '{{.Internal}} {{.Driver}} {{.EnableIPv6}}' foundry-investigation` |
+| `membership` | gate only (infrastructure) or gate and runtime, counting stopped containers | `docker ps -a --filter network=foundry-investigation --format '{{.Names}}'` |
+| `gate_networks` | gate on that network and the general one; orchestrator and model service on the general one and **not** on the investigation network (their other networks are not restricted) | `docker inspect -f '{{range $n, $_ := .NetworkSettings.Networks}}{{$n}} {{end}}' investigation-gate <orch> <llm>` |
+| `gate_peers` | the two networks' subnets do not overlap, and the gate's peers file is exactly `<investigation subnet> investigation;` then `<general subnet> foundry;`, nothing else | `docker exec investigation-gate cat /etc/nginx/conf.d/peers.inc`, against `docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}' <network>` |
+| `gate_upstreams` | the three default upstreams | `one_env investigation-gate ORCHESTRATOR_URL`, then `LLM_SERVICE_URL`, `RUNTIME_URL` |
+| `published_ports` | every port of the Compose project is on loopback, none on the gate, no host networking | `docker ps --filter label=com.docker.compose.project=<project> --format '{{.Names}} {{.Ports}}'`: every `->` follows a loopback address and the gate shows none (a bare `8080-8081/tcp` is exposed, not published) |
+| `release_identity` | gate and orchestrator labelled with the same full SHA | `docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' investigation-gate <orch>` |
+| `token_volume` | token volume mounted **writable** by the model service (it writes the token), no token supplied | `docker exec <llm> sh -c 'test -n "$LLM_GATEWAY_TOKEN" && echo SET; test -f /app/llm_service/.env && echo ENVFILE'` prints nothing (exit status 1 is expected: the last `test -f` fails when there is no file); `docker inspect -f '{{range .Mounts}}{{.Type}} {{.Name}} {{.Destination}} rw={{.RW}}{{println}}{{end}}' <llm>` |
+| `capture_off` | `LLM_PROVIDER_CAPTURE_DIR` unset (FR-044) | `docker exec <llm> sh -c 'test -n "$LLM_PROVIDER_CAPTURE_DIR" && echo ON; test -f /app/llm_service/.env && echo ENVFILE'` prints nothing |
+| `distinct_credentials` | runtime token, gateway caller token and admin secret all present and different (FR-044) | compare the three digests below; do not save or share them |
+| `policy_file` | exactly one `PERIAGENT_REPO_IDS`, 1 to 100 distinct lowercase UUIDs; `PERIAGENT_MEALIE_REPO_ID` unset or empty | read the file |
+| `policy_gate_environment` | same set as the file | `one_env investigation-gate GATE_PERMITTED_REPO_IDS` |
+| `policy_gate_keys` | the generated file is exactly its header and one `<id> 1;` line per entry of the gate's policy, in order, nothing else (indented or not); same set as the file | `docker exec investigation-gate cat /etc/nginx/conf.d/repositories.inc` |
+| | **integrated stage only** | |
+| `policy_runtime_environment` | same set as the file | `one_env <runtime> PERIAGENT_REPO_IDS` |
+| `policy_capabilities` | `permitted_repo_ids` is the same set and `features.per_request_repository` is true | the capabilities command below |
+| `orchestrator_url` | `http://investigation-gate:8081` | `one_env <orch> INVESTIGATION_SERVICE_URL` |
+| `runtime_network` | only on the investigation network, alias `periagent`, no published port | `docker inspect -f '{{json .NetworkSettings.Networks}} {{json .NetworkSettings.Ports}}' <runtime>` |
+| `runtime_token_mount` | token volume read-only at `/gateway-token`, `LLM_GATEWAY_TOKEN_DIR` set to it, `LLM_GATEWAY_TOKEN` empty | `docker inspect -f '{{range .Mounts}}{{.Name}} {{.Destination}} rw={{.RW}}{{println}}{{end}}' <runtime>`, then `one_env <runtime> LLM_GATEWAY_TOKEN_DIR` |
+
+Credential digests (the last is the generated admin secret when
+`LLM_ADMIN_SECRET` is unset):
+
+```bash
+docker exec <orch> sh -c 'printf %s "$INVESTIGATION_SERVICE_TOKEN" | sha256sum'
+docker exec <llm>  sh -c 'tr -d "\n" < /gateway-token/caller-token | sha256sum'
+docker exec <llm>  sh -c 'printf %s "${LLM_ADMIN_SECRET:-$(cat /runtime/gateway/admin-secret)}" | sha256sum'
+```
+
+Capabilities. This is the script's own probe, verbatim (a test keeps the two
+identical), so it keeps its safeguards: the token is read inside the container
+and never printed or quoted in an error, a redirect is refused, no proxy is
+used, the answer is read to at most 256 KiB, the call ends after 30 s, and only
+the repository IDs, the per-request flag or a fixed error code is printed.
+Do not replace it with `curl` or a shorter script:
+
+```bash
+docker exec <orch> python -B -c '
+import json, os, re, signal, sys, urllib.error, urllib.request
+
+LIMIT = 256 * 1024
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+def read(url):
+    token = os.environ.get("INVESTIGATION_SERVICE_TOKEN", "")
+    if not token.strip():
+        return {"error": "no-token"}
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
+    request = urllib.request.Request(url, headers={
+        "Authorization": "Bearer " + token, "Accept-Encoding": "identity"})
+    try:
+        with opener.open(request, timeout=10) as response:
+            if response.status != 200:
+                return {"error": "refused"}
+            body = response.read(LIMIT + 1)
+    except urllib.error.HTTPError as exc:
+        return {"error": "unauthorized" if exc.code in (401, 403) else "refused"}
+    if len(body) > LIMIT:
+        return {"error": "too-large"}
+    data = json.loads(body.decode("utf-8"))
+    ids = data["permitted_repo_ids"]
+    uuid = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+    if not isinstance(ids, list) or len(ids) > 100 or not all(
+            isinstance(i, str) and re.fullmatch(uuid, i) for i in ids):
+        return {"error": "bad-shape"}
+    per_request = data["features"].get("per_request_repository") is True
+    return {"ids": ids, "per_request": per_request}
+
+try:
+    if hasattr(signal, "alarm"):
+        signal.alarm(30)
+    print(json.dumps(read(sys.argv[1])))
+except Exception:
+    print(json.dumps({"error": "unreadable"}))
+' http://investigation-gate:8081/v1/capabilities
+```
+
+### What it does not prove
+
+- No traffic is sent from the runtime's side. AC-11 (b) to (d) are T307's probes.
+- Ports are read from configuration on this host. AC-10 needs a second host.
+- Only the gate's Compose project is checked for published ports.
+- `release_identity` shows the two images agree, not that they are the approved
+  release. Compare the SHA with the release record.
+- The runtime's response limits, any model call, cancellation and accounting are
+  outside it. A pass closes no integrated gate (G1 to G6) by itself.
+
+### What the runtime's deployment must provide
+
+The integrated stage checks these; Foundry's files do not set them.
+
+- Attach only to the external network `foundry-investigation`, with the alias
+  `periagent`, and publish no port.
+- Mount the external volume `foundry-gateway-token` read-only at
+  `/gateway-token`, with `LLM_GATEWAY_TOKEN_DIR=/gateway-token` and
+  `LLM_GATEWAY_TOKEN` empty.
+- Take `PERIAGENT_REPO_IDS` from the same operator file as the gate.
+
+The gate restricts the runtime only. Processes on the host and containers on
+Foundry's general network can still reach model-running routes without
+authentication, `/generate` included (#519, open).
 
 ## Required release metadata
 

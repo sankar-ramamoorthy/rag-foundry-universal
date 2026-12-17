@@ -779,3 +779,219 @@ configuration, lockfile and root virtual environment (uv 0.12.7, CPython
 produced **635 errors and zero warnings**. Matching relative path, severity,
 rule and full message after normalizing export roots, including duplicate
 counts, found **zero new and zero removed diagnostics**.
+
+## T306 — investigation preflight (#519, #535, FR-044, FR-052), 2026-12-16
+
+The owner authorized T306 for offline implementation against
+`f97b5dba79dec6744be2e76c6ecc4754664f8e0a`. The result is **uncommitted and
+awaits independent review**. G1 through G6 remain open. T307, T310 and Phase 4
+are not authorized. No production host, credential rotation, PeriAgent change,
+`prod-refresh.sh` change, push, merge or deployment was involved. Docker
+Desktop ran disposable stacks only, each with unique names and synthetic
+credentials.
+
+### What was built
+
+`scripts/investigation_preflight.py` (standard library, read-only), its tests,
+and the documentation corrections. Checks, exit codes and manual equivalents
+are in the [release guide](../../DOCS/deployment/production-docker-compose.md#investigation-preflight-spec-023-t306);
+the decisions are in the [plan](plan.md#slice-3-preflight-t306-owner-decisions-of-2026-12-16).
+
+- Two stages. Infrastructure success exits 3 and prints that it is not an
+  integrated pass. Only the integrated stage exits 0. 21 checks; five need the
+  runtime and print `NOT RUN` in the infrastructure stage.
+- Credentials are resolved by the model service's own `credentials` module
+  inside its container (supplied variable, else generated file) and compared as
+  keyed digests with a one-run key. A library the service imports can load a
+  `.env` file that `docker inspect` does not show, so capture and a supplied
+  token are also read from inside the service.
+- The capabilities read runs inside the orchestrator container, refuses
+  redirects and proxies, bounds the answer to 256 KiB and 30 s, and reports
+  fixed error codes only.
+- Contract: `GET /v1/capabilities` and a `Capabilities` definition (the two
+  members read) joined Foundry's consumer definitions. The pinned file check
+  still exits 0 (`OK: compatible with 0.12.0-draft`, SHA-256 `57fce3a6…`).
+- The malformed-policy cases moved into `tests/gate_docker/matrix.py`, so the
+  gate's startup hook and the preflight are held to one list.
+
+### Results
+
+Windows, Docker Desktop (Compose 5.5.1, Engine 29.7.2), CPython 3.12 root
+interpreter, run one suite at a time.
+
+| Check | Result |
+| --- | --- |
+| `tests/test_investigation_preflight.py` | 126 passed: 69 single-fault refusals (every check has at least one, enforced by a test), 27 policy-file and policy-rule cases (including the 12 malformed cases shared with the gate), 16 runs of the in-container programs for real against the model service's credential module and a local HTTP server, and 14 on the stages, command line, read-only commands and failure paths |
+| `tests/gate_docker/test_preflight.py` (real engine) | 7 passed, twice with no leftover Docker objects: infrastructure exit 3, integrated without runtime exit 1, integrated exit 0 with containers unchanged (ID, start time, file changes), and three divergent runtimes refused by the named check |
+| Full `tests/gate_docker` | 107 passed (pytest reported 2:26:59 wall time; the cause was not established). No containers, networks, volumes or images left |
+| Root `pytest tests/` | 588 passed |
+| `rag_orchestrator` `pytest` | 890 passed, 1 skipped (live A/B harness) |
+| Pinned contract check on the private 0.12.0-draft file | exit 0 |
+| Ruff lint and format check on all changed Python, private-address scan, `git diff --check` | Passed |
+| Hook-equivalent Pyright 1.1.407 | 615 baseline and 618 candidate files, **635 errors and zero warnings on each side, zero added and zero removed** (same environment, configuration, lockfile and the 18 ignored Python inputs; candidate is the working tree including the 3 new files). A first run found one added diagnostic in the new test helper, which was fixed. No exception applied |
+
+Secret canaries: every credential, environment value and repository ID in the
+fake world is a canary. All 69 refusals, the unexpected-error path, three
+`docker` failure modes and each probe's failure path assert that none appears
+in the output. A rejected token is not echoed (`http.client` quotes it in its
+exception, so the probe prints a fixed code). No command line carries a secret.
+The probe key travels on standard input.
+
+Real-engine findings: `docker ps --filter network=` and `docker inspect` shapes
+matched what the fake assumed. `docker diff` lists files in no fixed order, so
+the unchanged-state comparison sorts them. The manual equivalents in the guide
+were each run, as written, against a disposable deployment (Git Bash on Windows).
+
+### Interpretations to confirm in review
+
+- Infrastructure success uses exit 3, not 0, so a caller testing for success
+  cannot mistake it for a preflight pass.
+- A generated admin secret counts as present, as the service resolves it. A
+  missing admin secret or caller token fails.
+- `--gate`, `--network` and `--volume` exist so disposable stacks can be
+  checked. The names used are printed.
+- Published ports are checked for the gate's Compose project only.
+
+### Not verified
+
+- The probes inside the real orchestrator and model-service images: that
+  `python` is on `PATH`, and that importing the gateway there is quiet and fast.
+  The credential module is the real one, run from the root environment.
+- Native Linux, a second host (AC-10), remote CI, a real runtime, the real
+  capabilities answer, the manual equivalents in a native Linux shell.
+- The runtime's response limits (T401 now requires implementation and
+  verification evidence, not a statement).
+- Anything integrated. A pass of the script describes configuration at one
+  moment and closes no gate.
+
+### Working-tree fingerprint for independent review
+
+Relative to `f97b5dba79dec6744be2e76c6ecc4754664f8e0a`. SHA-256 of 15 sorted
+manifest entries (12 modified, 3 new), excluding this record to avoid
+self-reference, in the format of the Slice 2 fingerprint:
+
+`7eb67c7ba00bc05081e744a2fc01994bc6a7b315f2b7fb7163b99451b8639f77`
+
+```text
+DOCS/deployment/production-docker-compose.md
+DOCS/notes/20261124-enabling-investigate.md
+DOCS/status.md
+rag_orchestrator/tests/contracts/investigation_consumer.json
+rag_orchestrator/tests/test_investigation_contract.py
+scripts/investigation_preflight.py
+specs/023-periagent-investigate-v1/plan.md
+specs/023-periagent-investigate-v1/spec.md
+specs/023-periagent-investigate-v1/tasks.md
+tests/gate_docker/harness.py
+tests/gate_docker/matrix.py
+tests/gate_docker/mock_upstream.py
+tests/gate_docker/test_preflight.py
+tests/gate_docker/test_repository_policy.py
+tests/test_investigation_preflight.py
+```
+
+## T306 — review corrections, 2026-12-16
+
+Independent review of the T306 bundle (SHA-256 `7c2e8ae9…cdf`) reproduced five
+false passes against the supplied fixture. The earlier T306 section above is
+**preserved unchanged**; its working-tree fingerprint (`7eb67c7b…f77`) and its
+126-test and Pyright results describe the reviewed state, not this one. Still
+offline and uncommitted, against `f97b5dba79dec6744be2e76c6ecc4754664f8e0a`.
+G1 to G6 remain open. The gate, PeriAgent, production and `prod-refresh.sh`
+were not touched. No exception was requested.
+
+### Findings and corrections
+
+| Finding | Correction |
+| --- | --- |
+| Extra repository directives were ignored when indented or spaced differently (regex search) | `policy_gate_keys` compares `repositories.inc` **whole** with the header plus one `<id> 1;` line per entry of the gate's own validated policy, in order. Any other line, indented or not, comment, blank line, carriage return or missing newline refuses |
+| Extra indented peer directives were ignored | `gate_peers` compares `peers.inc` whole with the two expected lines |
+| Overlapping subnets matched their own generated entries | `gate_peers` now requires exactly one IPv4 subnet per network and that the two do **not** overlap, before comparing the file |
+| A read-only model-service token volume passed | `token_volume` requires the model service's mount to be writable (`RW`), since it writes the caller token |
+| An orchestrator on an extra network passed, against the documented assertion | **Documentation reconciled, behaviour kept.** The accepted topology requires both services on the general network and off the investigation network; it does not restrict their other networks. The guide and a pinning test now say so |
+| The manual capabilities procedure lacked the probe's safeguards | The guide now carries the script's own probe verbatim (token read inside the container and never printed, no redirect, no proxy, 256 KiB, 30 s, fixed error codes). A test extracts the command from the guide and requires it to equal the script's probe, and runs it against a redirecting server and with a proxy set |
+
+The script also now reads `docker` output as bytes, so a stray carriage return
+is not translated away before the exact comparison (test added). A guide note
+says the documented `.env` probe exits 1 by design when there is no file.
+
+### Evidence
+
+| Check | Result |
+| --- | --- |
+| `tests/test_investigation_preflight.py` | **152 passed** (126 before; 26 added: 21 false-pass refusals, 2 for other orchestrator and model-service networks, 1 for exact docker output, 2 for the documented command) |
+| New tests against the **reviewed** script (taken from the review archive, SHA-256 `82a59e94…`) | **15 fail, 6 pass.** The 15 are the confirmed false passes (indented or spaced directives, comments, blank lines, missing header, order, missing newline, overlapping and identical subnets, read-only mount). The 6 were already refused and stay as guards. The corrected script was then restored and its hash checked |
+| `tests/gate_docker/test_preflight.py`, real engine, disposable stack | 7 passed, no leftover containers. Includes the healthy integrated pass, so the exact-file comparison matches what the real gate generates |
+| Manual equivalents (guide) on a disposable deployment | digests, capabilities (the embedded probe), peers, keys, token mount with `rw=true`: all worked |
+| Root `pytest tests/` (Docker-gated suites skipped) | 614 passed |
+| Ruff lint, format check, private-address scan, `git diff --check` | Passed |
+| Hook-equivalent Pyright 1.1.407, same 18 ignored inputs, `f97b5db` baseline vs working tree with 3 untracked files | 615 and 618 files, **635 errors on each side, 0 added, 0 removed**. No exception |
+
+Credential canaries: unchanged and still asserted over every refusal, including
+the 21 new ones; none of the new reasons names a value.
+
+### Verification scope: what was not rerun, and why
+
+- **The full `tests/gate_docker` suite was not rerun.** This round changed
+  `scripts/investigation_preflight.py`, its unit tests and documentation only.
+  `harness.py`, `matrix.py`, `mock_upstream.py`, `test_repository_policy.py` and
+  the gate itself are byte-identical to the state the suite last passed on
+  (107 passed, reported 2:26:59, cause of the duration still not established).
+  The only suite that exercises the changed script against a real engine is
+  `test_preflight.py`, and it was rerun. The suite remains the check for the
+  gate; it was not a check on this change.
+- The orchestrator suite was not rerun: no orchestrator or contract file changed.
+- Not verified, unchanged: the real orchestrator and model-service images,
+  native Linux, a second host (AC-10), remote CI, a real runtime, the runtime's
+  response limits.
+
+### Working-tree fingerprint after corrections
+
+15 sorted entries (`sha256  path`), excluding this file, same method as above:
+
+`57733bbdaeff47eb681161558836011a3fb7c13ac0f1e28e808815a0ce0dcdb9`
+
+## T306 — acceptance, 2026-12-16
+
+After the corrections above, the owner's independent review of the corrected
+bundle (`2026-12-16-t306-corrected-review.zip`, SHA-256 `7c8745ac…092d`)
+verified archive and manifest integrity and found every earlier finding
+resolved. **T306 is accepted within its documented offline scope**: a read-only
+preflight, tested against fake and disposable environments only. It has run
+against no real deployment, and a pass closes no gate. G1 to G6 remain open.
+T307, T310 and Phase 4 are not authorized.
+
+The reviewer ran the supplied unit-test file independently: 150 passed and 2
+failed. Both failures are attributable to the unchanged `llm_service` directory
+being absent from the review bundle (two tests import the model service's real
+credential module); they are not defects in the implementation. The recorded
+152 passed with the full tree.
+
+### Reviewed implementation versus the commit
+
+The 12 files other than the four status documents below are byte-identical to
+the reviewed archive (checked by SHA-256 against its manifest), including
+`scripts/investigation_preflight.py` and all three test files. The reviewed
+fingerprint `57733bbd…db9` therefore describes the implementation, not the
+final tree: the acceptance records edited `spec.md`, `plan.md`, `tasks.md` and
+`DOCS/status.md` (status wording only: T306 now accepted, T306 checked off in
+the task list) and this file. No code, test or guide text changed after review.
+
+### Commit and the one-time Pyright exception (#520)
+
+Committed against `f97b5dba79dec6744be2e76c6ecc4754664f8e0a` on branch
+`docs/439-investigate-v1-spec`, no attribution trailer, nothing pushed, merged
+or deployed. The commit SHA is in `git log`; a record inside the commit cannot
+name its own SHA.
+
+The Pyright hook blocked the first attempt with 635 errors. The hook-equivalent
+comparison (Pyright 1.1.407; the same configuration, lockfile and 18 ignored
+Python inputs, digest `a64867e6…`; `f97b5db` against the staged content) gave
+615 and 618 files, **635 errors on each side, 0 added and 0 removed**. The
+errors are the repository's existing Pyright state, which #520 tracks; none
+comes from T306.
+
+The owner then authorized `SKIP=pyright` **for this T306 commit only**. It was
+applied to this one commit command. Ruff, the tailnet-address scan, trailing
+whitespace and the end-of-file fixer ran and passed. No persistent bypass was
+configured, and no exception carries to any later commit.

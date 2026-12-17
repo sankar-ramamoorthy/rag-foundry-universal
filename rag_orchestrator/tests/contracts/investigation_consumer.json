@@ -9,7 +9,8 @@
     ["post", "/v1/investigations"],
     ["get", "/v1/investigations/{run_id}"],
     ["get", "/v1/investigations/{run_id}/citations/{citation_id}"],
-    ["post", "/v1/investigations/{run_id}/cancel"]
+    ["post", "/v1/investigations/{run_id}/cancel"],
+    ["get", "/v1/capabilities"]
   ],
   "statuses": ["queued", "running", "completed", "failed", "cancelled"],
   "stop_reasons": [
@@ -46,6 +47,17 @@
     "ceilings_unavailable"
   ],
   "definitions": {
+    "Capabilities": {
+      "type": "object",
+      "required": ["permitted_repo_ids", "features"],
+      "properties": {
+        "permitted_repo_ids": {"type": "array", "items": {"type": "string"}},
+        "features": {
+          "type": "object",
+          "properties": {"per_request_repository": {"type": "boolean"}}
+        }
+      }
+    },
     "SubmitRequest": {
       "type": "object",
       "additionalProperties": false,

@@ -57,9 +57,10 @@ run is not retried another way.
   lists the approved connections. `INVESTIGATION_MODEL_ALIAS` must be one of
   those names.
 - **The service needs the gateway too.** It must be configured with the
-  gateway's address and caller token. Provisioning that for a deployment,
-  including network access, is not built yet
-  ([spec 023](/specs/023-periagent-investigate-v1/spec.md), phase 3, #535).
+  gateway's address and caller token. The token volume, the isolated network and
+  a [preflight](/DOCS/deployment/production-docker-compose.md#investigation-preflight-spec-023-t306)
+  are built ([spec 023](/specs/023-periagent-investigate-v1/spec.md), phase 3,
+  #535) and verified only offline; none of it is deployed.
 
 ### Moving from a direct model alias
 
@@ -68,13 +69,15 @@ model aliases has every new run refused once it runs this version. Ask is not
 affected. In this order:
 
 1. Configure the service with the gateway's address and caller token. It needs a
-   network path to the gateway. (The deployment setup for this, with the token
-   volume and the isolated network, is Phase 3 of spec 023 and is not built;
-   it needs `LLM_GATEWAY_TOKEN` unset in Foundry.)
+   network path to the gateway: the
+   [investigation gate](/DOCS/deployment/production-docker-compose.md#the-investigation-gate-spec-023-opt-in),
+   which needs `LLM_GATEWAY_TOKEN` unset in Foundry.
 2. Approve the connection (above), unless it is a standard local Ollama alias.
 3. Confirm its name in `GET /v1/gateway/limits`.
 4. Set `INVESTIGATION_MODEL_ALIAS` to that name.
-5. Deploy this version and restart the orchestrator.
+5. Deploy this version and **recreate** the orchestrator. A restart keeps the
+   old environment.
+6. Run the preflight. Enable only after its integrated stage exits 0.
 
 ## Before any deployment: rotate two secrets
 

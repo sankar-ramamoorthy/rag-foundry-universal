@@ -138,6 +138,16 @@ def _drop_cancel_route(spec):
     del spec["paths"]["/v1/investigations/{run_id}/cancel"]
 
 
+def _drop_capabilities_route(spec):
+    del spec["paths"]["/v1/capabilities"]
+
+
+def _drop_permitted_list(spec):
+    del spec["components"]["schemas"]["Capabilities"]["properties"][
+        "permitted_repo_ids"
+    ]
+
+
 def _drop_member(spec):
     del spec["components"]["schemas"]["Citation"]["properties"]["path"]
 
@@ -168,6 +178,8 @@ def _drop_gateway_value(spec):
     [
         _drop_route,
         _drop_cancel_route,
+        _drop_capabilities_route,
+        _drop_permitted_list,
         _drop_member,
         _loosen_required,
         _require_more,

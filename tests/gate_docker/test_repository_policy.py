@@ -5,11 +5,16 @@ from uuid import UUID
 import pytest
 
 from harness import docker
-from matrix import REPO, ROUTES
+from matrix import (
+    HUNDRED,
+    MALFORMED_POLICIES,
+    MALFORMED_POLICY_IDS,
+    REPO,
+    ROUTES,
+    SECOND,
+)
 
-SECOND = str(UUID(int=2))
 OUTSIDE = str(UUID(int=3))
-HUNDRED = [str(UUID(int=i)) for i in range(1, 101)]
 
 
 def check_reads(lab, host, repo, permitted):
@@ -75,37 +80,7 @@ def assert_invalid(lab, policy, interface="invest0"):
         lab.remove("bad")
 
 
-@pytest.mark.parametrize(
-    "policy",
-    [
-        REPO.upper(),
-        REPO.replace("-", ""),
-        " " + REPO,
-        REPO + " ",
-        REPO + ",",
-        "," + REPO,
-        REPO + ",," + SECOND,
-        REPO + "," + REPO,
-        REPO + ",bad",
-        REPO + ";CANARY",
-        REPO + "\nCANARY",
-        ",".join(HUNDRED + [REPO]),
-    ],
-    ids=[
-        "uppercase",
-        "compact",
-        "leading-space",
-        "trailing-space",
-        "trailing-comma",
-        "leading-comma",
-        "empty-entry",
-        "duplicate",
-        "partial",
-        "syntax",
-        "newline",
-        "101",
-    ],
-)
+@pytest.mark.parametrize("policy", MALFORMED_POLICIES, ids=MALFORMED_POLICY_IDS)
 def test_malformed_policy_prevents_startup(lab, policy):
     assert_invalid(lab, policy)
 

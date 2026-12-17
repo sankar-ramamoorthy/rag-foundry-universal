@@ -7,7 +7,9 @@ Phase 3 slice 1 (T301, T303, static T304, done offline). The owner also
 accepted corrected Slice 2 after independent review of local mock evidence.
 T313 (#439), authorized for offline implementation and review only, is accepted
 after independent review within its local verification scope.
-Slice 3, signed tickets and live integration remain unauthorized.
+T306 (slice 3), authorized for offline implementation only, is accepted after
+independent review within its documented offline scope. Operator tasks,
+signed tickets and live integration remain unauthorized.
 
 ## Reconciliation against 0.12.0-draft (accepted 2026-12-15)
 
@@ -104,7 +106,7 @@ on `run_in_progress`, a lookup by idempotency key.
 | --- | --- | --- | --- |
 | 1. Contract and adapter compatibility | 0.11.0 states and errors handled; reproducible conformance | #439 | **authorized** |
 | 2. Minimum gateway investigation | submissions go through the gateway; offline proof | #439 | **authorized**, phase 1 |
-| 3. Secure deployment configuration | loopback ports, dedicated network with gate, token volume | #519, #535 | phase 1; operator verification. Slice 1 (ports, token volume) done offline; corrected slice 2 accepted locally, slice 3 **not authorized** |
+| 3. Secure deployment configuration | loopback ports, dedicated network with gate, token volume | #519, #535 | phase 1; operator verification. Slice 1 (ports, token volume) done offline; corrected slice 2 accepted locally; slice 3 (T306) accepted within its offline scope |
 | 4. First unpriced end-to-end run | first integrated checkpoint | #535, #440 | phases 2 and 3, **separate authorization** |
 | 5. Product controls | 5a cancel, 5b recovery and retention, 5c settings and eligibility, 5d accounting, 5e partial findings | #439 | phase 4; 5c reads the 0.12.0 capabilities |
 | 6. Final acceptance | AC-01 to AC-42 recorded | #440 | phase 5; priced and quality runs **separately authorized** |
@@ -309,7 +311,7 @@ The twelve decisions are in the specification. Their consequences for the build:
 | --- | --- | --- |
 | 1 | T301, T303 and their static tests (T304, part) | done offline 2026-12-15 ([verification.md](verification.md)) |
 | 2 | T302, T308, T309, T305 and their tests (T304, rest) | T311 and T312 included, accepted for local mock coverage only ([verification.md](verification.md)) |
-| 3 | T306 note and operator script | not authorized |
+| 3 | T306 note and operator script | accepted after independent review, offline scope only ([verification.md](verification.md)) |
 | Operator | T310, T307a (probe container, no runtime), T307b (real runtime) | not authorized |
 
 **Slice 2 originally made two intentional test updates** (not made in slice 1):
@@ -417,6 +419,29 @@ The accepted architecture is unchanged. What was decided inside it:
   `tests/test_investigation_gate_config.py` (static), and
   `rag_orchestrator/tests/test_evidence_routes_make_no_model_calls.py` (AC-34).
 
+### Slice 3 preflight (T306, owner decisions of 2026-12-16)
+
+One read-only script, `scripts/investigation_preflight.py`, with its checks,
+exit codes and manual equivalents in the
+[release guide](../../DOCS/deployment/production-docker-compose.md#investigation-preflight-spec-023-t306).
+
+1. **Two stages.** The infrastructure stage (no runtime) cannot satisfy FR-052
+   and can never exit 0: its success is exit 3 and says it is not an integrated
+   pass. Only the integrated stage exits 0, and only when every check passed.
+2. **Capabilities** are read from inside the orchestrator container, so the
+   token never leaves it.
+3. **FR-044** is checked: capture off, and three distinct credentials resolved
+   as the services resolve them.
+4. **Release identity:** the gate image must carry the orchestrator's revision,
+   so the gate is rebuilt at each release while integrated.
+5. **AC-13 is split.** T307 records the route refusals. Disconnect, size and
+   timeout behaviour through the gate stays mock evidence until G4.
+6. **Runtime response limits** need implementation and verification evidence
+   before T401.
+
+The capabilities members the script reads are part of Foundry's consumer
+definitions, so the pinned contract check covers them.
+
 ## Integration parameters stated by the runtime side (Phase 3 and 4 inputs)
 
 Information from the runtime's interface summary and example capabilities,
@@ -432,8 +457,8 @@ project name prefixes them and the runtime will not find them. The network is
 port 8088), and publishes no port. The runtime must never be attached to
 Foundry's general network, not even to fix a connection problem.
 
-**Start order.** Foundry's stack first (network and volume exist and the
-volume holds `caller-token`), then the runtime. Drain runs before changing the operator policy.
+**Start order.** Foundry's stack first (the volume holds `caller-token`), then
+the gate, whose first start creates the network, then the runtime. Drain runs before changing the operator policy.
 Recreate both the runtime and the gate and recheck policy agreement before use.
 
 **Token file.** `caller-token` in the volume, mounted read-only at
@@ -465,6 +490,9 @@ runtime's worker and connection end (G4).
 
 **Phase 4 preflight (T401).**
 
+- The integrated preflight exits 0 for the deployment as it will run.
+- The runtime's response limits (4,000,000 B gateway, 2,000,000 B evidence) are
+  implemented and verified, with the evidence recorded.
 - Gateway ceilings are at or above the runtime's defaults. A default above a
   gateway ceiling is not lowered by the runtime: a submission that omits the
   setting is refused at the pin. Owner decision 4: this is an operator
@@ -500,7 +528,8 @@ runtime's worker and connection end (G4).
 
 - Offline in CI: adapter and route tests on mock transports, Vitest, contract
   tests, compose assertions (bind addresses, network membership, gate allowlist).
-- Operator, phase 3: AC-10, AC-11 and AC-13 on the Linux host.
+- Operator, phase 3: AC-10, AC-11 and the route refusals of AC-13 on the Linux
+  host. AC-13's disconnect, size and timeout behaviour stays open until G4.
 - Phase 4: one owner-authorized run.
 - Phase 6: the remaining criteria, including two repositories, cancel, gateway
   unavailable, restarts, replay, priced and quality assessment.

@@ -8,8 +8,10 @@ T302, T308, T309, T305 and the rest of T304, initially tested against mock upstr
 disposable Docker containers; no deployment, no live service). The owner
 accepted the corrected gate under #519 and #535 after independent review.
 T313 alone was then authorized for offline implementation and review, and is
-accepted within its local verification scope. Phase 3
-slice 3 and later phases are not authorized, including the parts whose architecture is
+accepted within its local verification scope. T306
+(slice 3) was then authorized for offline implementation only and is accepted
+after independent review within its documented offline scope. The operator
+tasks and later phases are not authorized, including the parts whose architecture is
 accepted in principle. Tests are written before or with each
 change.
 
@@ -60,8 +62,9 @@ change.
 
 The gate is accepted in principle (plan, C4). The owner's Phase 3 decisions of
 2026-12-15 are in the specification and the plan. **Slice 1 (T301, T303 and
-their static tests) is done offline. Corrected Slice 2 is accepted for local mock coverage only** ([verification.md](verification.md)). Slice 3, the operator tasks and
-every live step are **not authorized**. Slice 2 intentionally updated two
+their static tests) is done offline. Corrected Slice 2 is accepted for local mock coverage only** ([verification.md](verification.md)). Slice 3 (T306) is accepted
+within its offline scope. The operator tasks and every live step are **not
+authorized**. Slice 2 intentionally updated two
 Slice 1 test assumptions (the frontend-only profile in
 `tests/test_frontend_packaging.py`, the `ragnet`-only network in
 `tests/test_compose_exposure.py`), keeping their security and Ask-only guarantees.
@@ -107,11 +110,15 @@ Slice 1 test assumptions (the frontend-only profile in
   run (FR-053, AC-42). Stream bounded responses in investigation_http.py,
   including error bodies. Verify cleanup and limits in test_investigation_http.py.
   Check the runtime's corresponding limits separately before live use.
-- [ ] T306 Slice 3. Fail preflight on missing or divergent repository policy
-  (AC-41) and verify network identities against Docker attachments. Deployment note: SSH forwarding, operator steps, runtime
-  network and read-only mount, `/generate` residual for local callers; and a
-  small non-destructive operator verification script with documented manual
-  equivalents (prints no secret, changes nothing)
+- [x] T306 Slice 3 (#519, #535), **accepted within its offline scope after
+  independent review** (generated files compared whole, disjoint subnets,
+  writable model-service token mount; see verification.md). It has run against
+  no real deployment, and a pass closes no gate.
+  `scripts/investigation_preflight.py`: fail on missing or divergent
+  repository policy across its five sources (AC-41, FR-052), FR-044, release
+  identity, Compose and Engine compatibility, network identities against Docker
+  attachments, and the runtime's network and read-only mount. Read-only, prints
+  no credential. Deployment note and manual equivalents in the release guide
 - [ ] T310 **Operator, mandatory before deployment and a gate before any live
   integration (T402 included)**: rotate the investigation service token and
   `INVESTIGATE_RUN_SECRET`; move from a direct model alias to an approved
@@ -123,13 +130,19 @@ Slice 1 test assumptions (the frontend-only profile in
   with a throwaway probe container on the internal network and no runtime; **b**
   the real runtime. Deploy and record AC-10 and AC-11 (membership,
   connections to known container addresses and to published ports from the
-  runtime, gate routes), capture off and distinct tokens (FR-043, FR-044)
+  runtime, gate routes), capture off and distinct tokens (FR-043, FR-044).
+  Run the preflight's infrastructure stage in **a** (with the probe removed) and
+  its integrated stage in **b**. Record AC-13's route refusals; its disconnect,
+  size and timeout behaviour stays open until G4. Probes send no credential on
+  POST routes, so none can run a model
 
 ## Phase 4: first unpriced end-to-end run (#535, #440)
 
 Blocked on phases 2 and 3 and a separate authorization.
 
-- [ ] T401 Preflight: T313 and policy agreement required; isolation recorded; T310 done; connection approved; local
+- [ ] T401 Preflight: T313 accepted; the integrated preflight exits 0; the
+  runtime's response limits implemented and verified, with evidence (a statement
+  is not enough); isolation recorded; T310 done; connection approved; local
   model; no money budget, and no monetary ceiling set in PeriAgent (its
   `max_cost_usd` ceiling makes the runtime refuse unpriced connections); gateway ceilings at or above the runtime's defaults (owner
   decision 4); repository listed as permitted by the runtime and Foundry has a

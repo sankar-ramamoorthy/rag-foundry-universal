@@ -9,6 +9,28 @@ over the same list.
 REPO = "0123abcd-0123-4abc-8def-0123456789ab"
 RUN = "fedc4321-4321-4fed-9cba-ba9876543210"
 
+SECOND = "00000000-0000-0000-0000-000000000002"
+HUNDRED = [f"00000000-0000-0000-0000-{i:012x}" for i in range(1, 101)]
+
+# Repository policies that must be refused, by the gate at startup and by the
+# preflight (spec 023, FR-052). Empty is not here: the gate reads it as deny-all.
+MALFORMED_POLICY_CASES = [
+    ("uppercase", REPO.upper()),
+    ("compact", REPO.replace("-", "")),
+    ("leading-space", " " + REPO),
+    ("trailing-space", REPO + " "),
+    ("trailing-comma", REPO + ","),
+    ("leading-comma", "," + REPO),
+    ("empty-entry", REPO + ",," + SECOND),
+    ("duplicate", REPO + "," + REPO),
+    ("partial", REPO + ",bad"),
+    ("syntax", REPO + ";CANARY"),
+    ("newline", REPO + "\nCANARY"),
+    ("101", ",".join(HUNDRED + [REPO])),
+]
+MALFORMED_POLICY_IDS = [name for name, _ in MALFORMED_POLICY_CASES]
+MALFORMED_POLICIES = [value for _, value in MALFORMED_POLICY_CASES]
+
 CALLER = {8080: "c-inv", 8081: "c-rag"}
 RUNTIME_SIDE = 8080  # runtime -> Foundry
 FOUNDRY_SIDE = 8081  # Foundry -> runtime

@@ -12,6 +12,8 @@ request by the `X-Mock-Mode` header, which the gate passes through unchanged:
   big:<bytes>      answer with that many bytes
   trickle:<n>:<s>  answer in n chunks, one every s seconds
 
+If MOCK_CAPABILITIES is set it is the body of `GET /v1/capabilities`.
+
 If MOCK_TOKEN is set the mock behaves like an authenticated service: a request
 without `Authorization: Bearer <MOCK_TOKEN>` gets 401 (the gate never supplies
 or replaces a credential, so this is what a missing one looks like). Everything
@@ -32,6 +34,7 @@ NAME = os.environ.get("MOCK_NAME", "mock")
 PORT = int(os.environ.get("MOCK_PORT", "8000"))
 TOKEN = os.environ.get("MOCK_TOKEN", "")
 SOURCE_CANARY = os.environ.get("MOCK_BODY_CANARY", "")
+CAPABILITIES = os.environ.get("MOCK_CAPABILITIES", "")
 
 
 def emit(**event):
@@ -89,6 +92,9 @@ class Handler(BaseHTTPRequestHandler):
         if mode.startswith("trickle:"):
             _, count, interval = mode.split(":")
             return self._trickle(int(count), float(interval))
+
+        if CAPABILITIES and self.path == "/v1/capabilities":
+            return self._send(200, CAPABILITIES.encode())
 
         payload = {"mock": NAME, "target": self.path, "method": self.command}
         if SOURCE_CANARY:
