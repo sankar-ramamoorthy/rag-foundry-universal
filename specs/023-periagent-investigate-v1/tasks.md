@@ -10,9 +10,9 @@ accepted the corrected gate under #519 and #535 after independent review.
 T313 alone was then authorized for offline implementation and review, and is
 accepted within its local verification scope. T306
 (slice 3) was then authorized for offline implementation only and is accepted
-after independent review within its documented offline scope. The operator
-tasks and later phases are not authorized, including the parts whose architecture is
-accepted in principle. Tests are written before or with each
+after independent review within its documented offline scope. The owner
+accepted the local credential portion of T310 on 2026-12-17. Remaining operator
+tasks and later phases are unauthorized. Tests are written before or with each
 change.
 
 ## Phase 1: contract and adapter compatibility (#439)
@@ -119,13 +119,18 @@ Slice 1 test assumptions (the frontend-only profile in
   identity, Compose and Engine compatibility, network identities against Docker
   attachments, and the runtime's network and read-only mount. Read-only, prints
   no credential. Deployment note and manual equivalents in the release guide
-- [ ] T310 **Operator, mandatory before deployment and a gate before any live
-  integration (T402 included)**: rotate the investigation service token and
-  `INVESTIGATE_RUN_SECRET`; move from a direct model alias to an approved
-  gateway connection (enabling note). Every environment where the exposed values
-  were used or copied; the runtime's matching credential is changed by the
-  operator. Recreate, not restart, the orchestrator. Record dates only. On Linux,
-  confirm `LLM_GATEWAY_TOKEN` is unset first. **Nothing is rotated yet**
+- [ ] T310 **Operator, partially open. Required before deployment and any live
+  integration (including T402).**
+  - [x] On 2026-12-17 Windows and Linux independently rotated the investigation
+    service token and run-signing secret, updated the matching runtime token
+    and retired affected container configurations. The owner accepted both
+    [local results](verification.md#t310-local-credential-remediation-2026-12-17).
+  - [ ] Confirm `LLM_GATEWAY_TOKEN` is unset on Linux before cutover. Migrate
+    from the direct model alias to an approved gateway connection as described
+    in the [enabling note](/DOCS/notes/20261124-enabling-investigate.md).
+  - [ ] Under separate authorization, recreate the orchestrator with the updated
+    configuration. A restart is insufficient. Verify the effective gateway and
+    runtime credential configuration. Record dates only. G1 through G6 remain open.
 - [ ] T307 **Operator**, in two parts: **a** the gate and network up, checked
   with a throwaway probe container on the internal network and no runtime; **b**
   the real runtime. Deploy and record AC-10 and AC-11 (membership,

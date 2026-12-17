@@ -8,8 +8,9 @@ accepted corrected Slice 2 after independent review of local mock evidence.
 T313 (#439), authorized for offline implementation and review only, is accepted
 after independent review within its local verification scope.
 T306 (slice 3), authorized for offline implementation only, is accepted after
-independent review within its documented offline scope. Operator tasks,
-signed tickets and live integration remain unauthorized.
+independent review within its documented offline scope. The owner accepted
+local T310 credential remediation on Windows and Linux on 2026-12-17. Remaining
+operator work, signed tickets and live integration remain unauthorized.
 
 ## Reconciliation against 0.12.0-draft (accepted 2026-12-15)
 
@@ -312,7 +313,8 @@ The twelve decisions are in the specification. Their consequences for the build:
 | 1 | T301, T303 and their static tests (T304, part) | done offline 2026-12-15 ([verification.md](verification.md)) |
 | 2 | T302, T308, T309, T305 and their tests (T304, rest) | T311 and T312 included, accepted for local mock coverage only ([verification.md](verification.md)) |
 | 3 | T306 note and operator script | accepted after independent review, offline scope only ([verification.md](verification.md)) |
-| Operator | T310, T307a (probe container, no runtime), T307b (real runtime) | not authorized |
+| Operator | T310 | Local rotation and container retirement accepted. Gateway migration and operational verification remain open. |
+| Operator | T307a (probe container, no runtime), T307b (real runtime) | not authorized |
 
 **Slice 2 originally made two intentional test updates** (not made in slice 1):
 
@@ -507,8 +509,10 @@ runtime's worker and connection end (G4).
   connection that has no declared price. Set a token ceiling there only if
   token figures are wanted.
 - `LLM_GATEWAY_TOKEN` is unset in Foundry; the volume holds the token file.
-- T310 (secret rotation) is done. It gates **any live integration**, not just
-  deployment.
+- T310 must be complete before **any live integration**. Local rotation is
+  complete. The operator must still migrate from the direct model alias to
+  an approved gateway connection and verify the effective configuration
+  ([tasks.md](tasks.md)).
 
 ## Contract conformance (accepted: option B)
 

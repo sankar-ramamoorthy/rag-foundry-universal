@@ -2,6 +2,10 @@
 
 Spec: [spec.md](spec.md). Tasks: [tasks.md](tasks.md).
 
+The entries below record the scope and authorizations at the time of each
+check. For the later decision on rotation, see
+[T310 local credential remediation](#t310-local-credential-remediation-2026-12-17).
+
 ## Phase 1 (T101 to T105), 2026-12-14
 
 Offline only. No service, model or deployment was contacted and nothing was
@@ -995,3 +999,28 @@ The owner then authorized `SKIP=pyright` **for this T306 commit only**. It was
 applied to this one commit command. Ruff, the tailnet-address scan, trailing
 whitespace and the end-of-file fixer ran and passed. No persistent bypass was
 configured, and no exception carries to any later commit.
+
+## T310 local credential remediation, 2026-12-17
+
+Suspected credential exposure prompted precautionary rotation. The evidence
+did not establish unauthorized disclosure. The owner accepted the Windows and
+Linux results separately, each within its verified local scope.
+
+Both environments independently rotated the investigation service token and
+run-signing secret, aligned the local runtime token with Foundry and retired
+the affected container configurations. No credentials were transferred between
+environments.
+
+On Windows, six stopped containers were retired. Local checks verified the
+updated files and access controls, absence of the retired credentials from
+remaining container environments, and preservation of the inventoried bind
+mounts, run records and spend ledger. Named volumes were compared by inventory
+and metadata only. Their contents were not independently checksummed. Historical
+records containing retired values were retained. The Windows checks do not
+establish the extent of historical copying or independently verify Linux.
+
+**T310 remains partially open.** Local checks did not demonstrate live
+authentication or gateway routing. Migration to an approved gateway connection,
+the Linux override check, orchestrator recreation and operational verification
+still require separate authorization. T307 remains pending. G1 through G6
+remain open.

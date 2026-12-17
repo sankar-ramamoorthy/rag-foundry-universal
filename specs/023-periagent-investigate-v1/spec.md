@@ -20,8 +20,12 @@ The owner authorized T313 (#439) for offline implementation and review only, and
 accepted it after independent review within its local verification scope.
 The owner then authorized T306 (Phase 3 slice 3) for offline implementation
 only, and accepted it after independent review within its documented offline
-scope (it has run against no real deployment). T307, T310, Phase 4 and later, deployment, live requests,
-credential rotation or provider spending are not authorized.
+scope (it has run against no real deployment). On 2026-12-17 the owner accepted
+the Windows and Linux credential remediation within each verified local scope
+([verification.md](verification.md#t310-local-credential-remediation-2026-12-17)).
+**T310 remains partially open.** The remaining gateway migration and operational
+checks, T307, Phase 4 and later, deployment, live requests and provider spending
+remain unauthorized.
 
 **Tracking issues** (Phase 6): #439 (adapter, product API and UI), #519 (exposure
 and isolation), #535 (credential provisioning and gateway integration), #440
@@ -109,9 +113,11 @@ is not implemented now.
    root suite.
 9. A small, non-destructive operator verification script, with documented manual
    equivalents. It prints no secret and changes nothing.
-10. The investigation token and run secret are rotated in every environment where
-    the exposed values were used or copied. The matching runtime credential is
-    changed by the operator with Linux-side assistance. Nothing is rotated yet.
+10. Suspected credential exposure prompted precautionary rotation. Unauthorized
+    disclosure was never confirmed. Rotate the investigation service token and
+    run-signing secret wherever the affected values were used or copied, keeping
+    the runtime token consistent with Foundry in each environment. Windows and
+    Linux completed this work independently on 2026-12-17.
 11. The one-time regeneration of the gateway caller token at cutover is accepted,
     after confirming that it does not unintentionally break existing gateway
     consumers.
