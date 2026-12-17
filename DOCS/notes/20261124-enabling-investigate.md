@@ -79,11 +79,15 @@ affected. In this order:
    old environment.
 6. Run the preflight. Enable only after its integrated stage exits 0.
 
-## Before any deployment: rotate two secrets
+## Credential checks before deployment (T310)
 
-**Mandatory.** Replace `INVESTIGATION_SERVICE_TOKEN` (and the matching value in
-the service) and `INVESTIGATE_RUN_SECRET`; treat the current values as
-potentially exposed. A new run secret makes earlier run IDs unreadable.
+Windows and Linux each completed precautionary rotation on 2026-12-17 after
+suspected exposure. See the [local verification limits](/specs/023-periagent-investigate-v1/verification.md#t310-local-credential-remediation-2026-12-17).
+Before deployment, ensure any other environment that used the affected values
+has also rotated them. Verify that `INVESTIGATION_SERVICE_TOKEN` matches the
+runtime token within that environment and that Foundry uses the replacement
+`INVESTIGATE_RUN_SECRET`. A new run secret makes earlier run IDs unreadable.
+T310 remains open for gateway migration and operational verification.
 
 ## Trying the screens without the service
 
