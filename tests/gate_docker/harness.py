@@ -71,7 +71,16 @@ class Lab:
             "build", "-q", "-t", self.image, "--label", self.label, str(GATE_CONTEXT)
         )
         docker("network", "create", "--label", self.label, self.rag)
-        docker("network", "create", "--internal", "--label", self.label, self.inv)
+        docker(
+            "network",
+            "create",
+            "--internal",
+            "-o",
+            "com.docker.network.bridge.gateway_mode_ipv4=isolated",
+            "--label",
+            self.label,
+            self.inv,
+        )
         self.mock(
             "orch",
             self.rag,

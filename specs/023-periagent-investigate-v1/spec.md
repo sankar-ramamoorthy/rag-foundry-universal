@@ -27,6 +27,12 @@ the Windows and Linux credential remediation within each verified local scope
 checks, T307, Phase 4 and later, deployment, live requests and provider spending
 remain unauthorized.
 
+On 2026-12-18 the owner accepted [T314 networking](verification.md#t314-acceptance)
+and [T315 runtime mount validation](verification.md#t315-acceptance)
+under #519 and #535 within their local, disposable verification scope.
+Host firewall changes, deployment and live inference remain outside that
+authorization. AC-43 still requires operational verification.
+
 **Tracking issues** (Phase 6): #439 (adapter, product API and UI), #519 (exposure
 and isolation), #535 (credential provisioning and gateway integration), #440
 (acceptance).
@@ -353,6 +359,7 @@ accepted by the owner.
 | AC-09 | After switching repository and after a reload, an active run is listed and can be read and cancelled | FR-032 |
 | AC-10 | From another host, every Foundry port refuses connections in the default configuration | FR-040 |
 | AC-11 | Network isolation, shown four ways: (a) Docker reports that the dedicated network holds only the runtime and the gate, and the runtime container is not on the general network; (b) from the runtime, connections to the general-network addresses of the database, ingestion, vector, model and orchestrator containers fail; (c) from the runtime, connections to every published port through the host gateway address and every host address fail; (d) through the gate only approved source, listener, method, raw path and repository combinations succeed | FR-041, FR-043, FR-045, FR-049, FR-052 |
+| AC-43 | On native Linux only ingestion, orchestration and the model service join the local Ollama client bridge. Each reaches the native version and tags endpoints under the approved host policy. A general-only probe cannot. The unprivileged runtime has no raw sockets, gateway, additional network or non-loopback IPv6. Host services, direct Ollama and controlled off-network provider connections fail while authorized controls work. | FR-041, FR-045, FR-048 |
 | AC-12 | CI reports zero skipped contract tests; the authoritative check exits non-zero with the file absent or altered | FR-050, FR-051 |
 | AC-13 | Ask and ingestion behaviour are unchanged (existing tests pass unchanged); from the runtime, `/generate`, summarize, `/v1/rag`, `/v1/rag/simple`, unapproved evidence, Ask and gateway admin routes are refused; a disconnect, size refusal and timeout behave through the gate as they do directly; any `llm_service` change is a separately reviewed access control only | FR-045 |
 | AC-33 | Encoded, double-encoded, dot-segment, duplicate-slash, case and trailing-slash variants, and other methods on allowed paths, are refused and never reach an unlisted route | FR-046 |

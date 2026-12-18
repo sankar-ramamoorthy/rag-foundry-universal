@@ -431,6 +431,8 @@ def test_rendered_investigation_profile_adds_only_the_gate(tmp_path, files):
     assert not gate.get("volumes") and not gate.get("env_file")
     assert set(gate["networks"]) == {"ragnet", "foundry-investigation"}
     assert config["networks"]["foundry-investigation"]["internal"] is True
+    options = config["networks"]["foundry-investigation"]["driver_opts"]
+    assert options["com.docker.network.bridge.gateway_mode_ipv4"] == "isolated"
     assert (
         config["networks"]["foundry-investigation"]["name"] == "foundry-investigation"
     )

@@ -1,0 +1,23 @@
+# Optional native Linux overlay. Check host routes, bridge and firewall first.
+# Keep host.docker.internal consistent with the portable model registry.
+x-ollama-client: &ollama-client
+  networks:
+    - ollama-clients
+  extra_hosts:
+    - "host.docker.internal=${FOUNDRY_OLLAMA_GATEWAY:?check the native Linux bridge gateway}"
+
+services:
+  ingestion_service: *ollama-client
+  rag_orchestrator: *ollama-client
+  llm_service: *ollama-client
+
+networks:
+  ollama-clients:
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.name: br-fdy-ollama
+    ipam:
+      config:
+        - subnet: ${FOUNDRY_OLLAMA_SUBNET:?check host routes first}
+          gateway: ${FOUNDRY_OLLAMA_GATEWAY:?check the native Linux bridge gateway}

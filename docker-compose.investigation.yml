@@ -9,3 +9,9 @@ services:
         interface_name: invest0
     environment:
       GATE_PERMITTED_REPO_IDS: "${PERIAGENT_REPO_IDS:-}"
+
+# An ordinary internal bridge can still reach wildcard host listeners.
+networks:
+  foundry-investigation:
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated

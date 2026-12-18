@@ -32,6 +32,7 @@ FILES = {
         "docker-compose.prod.yml",
         "docker-compose.test.yml",
         "docker-compose.investigation.yml",
+        "docker-compose.linux.yml",
         "docker-compose.document-eval.yml",
     )
 }
@@ -416,3 +417,41 @@ def test_rendered_output_in_this_test_contains_no_credential_value(tmp_path):
     environment = config["services"]["llm_service"].get("environment", {})
     assert "LLM_GATEWAY_TOKEN" not in environment
     assert "caller-token" not in text  # the rendering used an empty .env
+
+
+@needs_docker
+@pytest.mark.parametrize("prod", [False, True])
+@pytest.mark.parametrize("investigate", [False, True])
+def test_linux_clients(tmp_path, prod, investigate):
+    files = ["docker-compose.yml"]
+    if prod:
+        files.append("docker-compose.prod.yml")
+    if investigate:
+        files.append("docker-compose.investigation.yml")
+    files.append("docker-compose.linux.yml")
+    config = _render(
+        tmp_path,
+        files,
+        profiles=["investigation"] if investigate else [],
+        env={
+            "FOUNDRY_OLLAMA_SUBNET": "172.30.219.0/29",
+            "FOUNDRY_OLLAMA_GATEWAY": "172.30.219.1",
+        },
+    )
+    clients = {"ingestion_service", "llm_service", "rag_orchestrator"}
+    bridge = config["networks"]["ollama-clients"]
+    assert bridge["internal"]
+    assert bridge["driver_opts"]["com.docker.network.bridge.name"] == "br-fdy-ollama"
+    assert bridge["ipam"]["config"] == [
+        {"subnet": "172.30.219.0/29", "gateway": "172.30.219.1"}
+    ]
+    assert set(config["services"]) == DEFAULT_SERVICES | (
+        {"investigation_gate"} if investigate else set()
+    )
+    for name, service in config["services"].items():
+        assert ("ollama-clients" in service["networks"]) == (name in clients)
+        if name in clients:
+            assert set(service["networks"]) == {"ragnet", "ollama-clients"}
+            assert service["extra_hosts"] == ["host.docker.internal=172.30.219.1"]
+        else:
+            assert not service.get("extra_hosts")

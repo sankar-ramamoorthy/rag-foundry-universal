@@ -119,6 +119,15 @@ Slice 1 test assumptions (the frontend-only profile in
   identity, Compose and Engine compatibility, network identities against Docker
   attachments, and the runtime's network and read-only mount. Read-only, prints
   no credential. Deployment note and manual equivalents in the release guide
+- [x] T314 (#519 Phase 6 O and #535 Phase 6 A). Implement isolated
+  investigation networking, optional native Linux client bridge and read-only
+  checks. [Disposable verification](verification.md#t314-native-linux-networking)
+  accepted by the owner on 2026-12-18. AC-43 on the deployed stack
+  remains with T307.
+- [x] T315 (#519 and #535). Check the complete PeriAgent mount set against
+  independently approved sources and access modes. [Local verification](verification.md#t315-runtime-mount-validation)
+  was accepted by the owner on 2026-12-18. Real runtime verification
+  stays with T307.
 - [ ] T310 **Operator, partially open. Required before deployment and any live
   integration (including T402).**
   - [x] On 2026-12-17 Windows and Linux independently rotated the investigation
