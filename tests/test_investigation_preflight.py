@@ -76,15 +76,21 @@ def _container(ident, service, env=(), nets=(), mounts=(), ports=None, project="
             },
             "Ports": ports or {},
         },
-        "HostConfig": {"NetworkMode": "bridge", "PortBindings": {}},
+        "HostConfig": {
+            "NetworkMode": "bridge",
+            "PortBindings": {},
+            "Privileged": False,
+            "CapDrop": ["NET_RAW"],
+        },
         "Mounts": list(mounts),
     }
 
 
-def _mount(rw=True, **over):
+def _mount(rw=True, *, name=VOLUME, **over):
     return {
         "Type": "volume",
-        "Name": VOLUME,
+        "Name": name,
+        "Source": f"/volumes/{name}/_data",
         "Destination": "/gateway-token",
         "RW": rw,
         **over,
@@ -98,6 +104,7 @@ class World:
         self.compose_version = "2.36.0\n"
         self.engine_version = "28.0.0\n"
         self.gate_healthy = True
+        self.inet6 = "00000000000000000000000000000001 01 80 10 80 lo\n"
         self.containers = {
             "gate": _container(
                 "gate",
@@ -138,12 +145,26 @@ class World:
                     f"PERIAGENT_API_TOKEN={RUNTIME_TOKEN}",
                 ],
                 nets=[(NET, ["periagent"])],
-                mounts=[_mount(rw=False)],
+                mounts=[
+                    _mount(rw=False),
+                    _mount(name="periagent_state", Destination="/state"),
+                    _mount(name="periagent_config", Destination="/config", rw=False),
+                ],
             ),
+        }
+        self.volumes = {
+            name: {
+                "Name": name,
+                "Mountpoint": f"/volumes/{name}/_data",
+                "Driver": "local",
+                "Options": None,
+            }
+            for name in (VOLUME, "periagent_state", "periagent_config")
         }
         self.networks = {
             NET: {
                 "Internal": True,
+                "Options": {"com.docker.network.bridge.gateway_mode_ipv4": "isolated"},
                 "Driver": "bridge",
                 "EnableIPv6": False,
                 "IPAM": {"Config": [{"Subnet": "192.0.2.0/24"}]},
@@ -194,6 +215,8 @@ class World:
             if any(n not in self.containers for n in names):
                 raise P.CheckFailed("docker container failed")
             return json.dumps([self.containers[n] for n in names])
+        if args[:2] == ["volume", "inspect"]:
+            return json.dumps([self.volumes[name] for name in args[2:]])
         if args[:2] == ["network", "inspect"]:
             return json.dumps([self.networks[args[2]]])
         if args[0] == "ps":
@@ -218,6 +241,11 @@ class World:
             if not self.gate_healthy:
                 raise P.CheckFailed("docker exec failed")
             return ""
+        if command == ["cat", "/proc/net/if_inet6"]:
+            assert ident == "runtime"
+            if self.inet6 is None:
+                raise P.CheckFailed("docker exec failed")
+            return self.inet6
         if command[0] == "cat":
             return self.peers if command[1].endswith("peers.inc") else self.keys
         assert command[:3] == ["python", "-B", "-c"], command
@@ -257,9 +285,11 @@ def _policy(tmp_path, text=f"# operator\nPERIAGENT_REPO_IDS={REPO},{SECOND}\n"):
     return path
 
 
-def _run(world, policy, stage="integrated"):
+def _run(world, policy, stage="integrated", **options):
     lines: list[str] = []
-    code = P.run(P.Preflight(stage, policy, docker=world.docker), lines.append)
+    code = P.run(
+        P.Preflight(stage, policy, docker=world.docker, **options), lines.append
+    )
     output = "\n".join(lines)
     assert CANARY not in output, "a secret or environment value was printed"
     assert REPO not in output, "a policy value was printed"
@@ -363,6 +393,18 @@ REFUSALS: list[tuple[str, str, Any]] = [
         "gate_running",
         "stopped",
         lambda w: w.containers["gate"]["State"].update(Running=False),
+    ),
+    (
+        "investigation_network",
+        "default-gateway",
+        lambda w: w.networks[NET].pop("Options"),
+    ),
+    (
+        "investigation_network",
+        "nat",
+        lambda w: w.networks[NET].update(
+            Options={"com.docker.network.bridge.gateway_mode_ipv4": "nat"}
+        ),
     ),
     (
         "investigation_network",
@@ -563,13 +605,54 @@ REFUSALS: list[tuple[str, str, Any]] = [
         "direct",
         lambda w: w.set_env("orch", "INVESTIGATION_SERVICE_URL", f"http://{CANARY}"),
     ),
+    (
+        "runtime_network",
+        "raw",
+        lambda w: w.containers["runtime"]["HostConfig"].update(CapDrop=None),
+    ),
+    (
+        "runtime_network",
+        "privileged",
+        lambda w: w.containers["runtime"]["HostConfig"].update(Privileged=True),
+    ),
+    (
+        "runtime_network",
+        "net-admin",
+        lambda w: w.containers["runtime"]["HostConfig"].update(CapAdd=["NET_ADMIN"]),
+    ),
+    (
+        "runtime_network",
+        "gateway",
+        lambda w: P.networks(w.containers["runtime"])[NET].update(Gateway="192.0.2.1"),
+    ),
+    (
+        "runtime_network",
+        "endpoint-sysctls",
+        lambda w: P.networks(w.containers["runtime"])[NET].update(
+            DriverOpts={
+                "com.docker.network.endpoint.sysctls": (
+                    "net.ipv6.conf.IFNAME.disable_ipv6=0"
+                )
+            }
+        ),
+    ),
+    (
+        "runtime_network",
+        "link-local-without-inspect-hint",
+        lambda w: setattr(
+            w, "inet6", w.inet6 + "fe800000000000000000000000000001 02 40 20 80 eth0\n"
+        ),
+    ),
+    ("runtime_network", "unreadable", lambda w: setattr(w, "inet6", None)),
+    ("runtime_network", "empty", lambda w: setattr(w, "inet6", "")),
+    ("runtime_network", "malformed", lambda w: setattr(w, "inet6", "bad lo")),
     ("runtime_network", "second", lambda w: w.attach("runtime", GENERAL)),
     ("runtime_network", "no-alias", lambda w: w.attach("runtime", NET, ["other"])),
     ("runtime_network", "publishes", lambda w: _ports(w, "runtime", "127.0.0.1")),
     (
         "runtime_token_mount",
         "writable",
-        lambda w: w.containers["runtime"].update(Mounts=[_mount(rw=True)]),
+        lambda w: w.containers["runtime"]["Mounts"][0].update(RW=True),
     ),
     (
         "runtime_token_mount",
@@ -579,9 +662,7 @@ REFUSALS: list[tuple[str, str, Any]] = [
     (
         "runtime_token_mount",
         "other-volume",
-        lambda w: w.containers["runtime"].update(
-            Mounts=[_mount(rw=False, Name="other")]
-        ),
+        lambda w: w.containers["runtime"]["Mounts"][0].update(Name="other"),
     ),
     (
         "runtime_token_mount",
@@ -759,6 +840,78 @@ def test_other_networks_of_the_orchestrator_and_model_service_are_allowed(
     assert "their other networks are not restricted" in guide
 
 
+@pytest.mark.parametrize("rw", [True, False])
+def test_socket_mount_never_passes(tmp_path, rw):
+    world = World()
+    runtime = world.containers["runtime"]
+    runtime["Config"]["User"] = "0"
+    runtime["Mounts"].append(
+        {
+            "Type": "bind",
+            "Source": "/var/run/docker.sock",
+            "Destination": "/control",
+            "RW": rw,
+        }
+    )
+    code, output = _run(world, _policy(tmp_path))
+    assert code == 1 and _status(output)["runtime_token_mount"] == "FAIL"
+    assert "docker.sock" not in output
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda m: m.pop(1),
+        lambda m: m.pop(2),
+        lambda m: m.append(m[1]),
+        lambda m: m[1].update(Destination="/config"),
+        lambda m: m[1].update(RW=False),
+        lambda m: m[2].update(RW=True),
+        lambda m: m[1].update(Name="other_state"),
+        lambda m: m[2].update(Name="other_config"),
+        lambda m: m[2].update(Source="/var/run"),
+        lambda m: m[0].update(Type="bind", Source="/var/run"),
+        lambda m: m[1].update(Type="bind", Source="/var/run"),
+        lambda m: m[2].update(Type="bind", Source="/var/run"),
+    ],
+)
+def test_runtime_mount_substitution(tmp_path, change):
+    world = World()
+    change(world.containers["runtime"]["Mounts"])
+    code, output = _run(world, _policy(tmp_path))
+    assert code == 1 and _status(output)["runtime_token_mount"] == "FAIL"
+
+
+@pytest.mark.parametrize("name", [VOLUME, "periagent_state", "periagent_config"])
+def test_local_volume_cannot_alias_host_directory(tmp_path, name):
+    world = World()
+    world.volumes[name]["Options"] = {"type": "none", "o": "bind", "device": "/var/run"}
+    code, output = _run(world, _policy(tmp_path))
+    assert code == 1 and _status(output)["runtime_token_mount"] == "FAIL"
+
+
+def test_config_bind_requires_independent_exact_source_and_read_only(tmp_path):
+    world = World()
+    config = tmp_path.resolve() / CANARY
+    config.mkdir()
+    mounts = world.containers["runtime"]["Mounts"]
+    mounts[2] = {
+        "Type": "bind",
+        "Source": str(config),
+        "Destination": "/config",
+        "RW": False,
+    }
+    mounts.reverse()
+    policy = _policy(tmp_path)
+    assert _run(world, policy)[0] == 1
+    assert _run(world, policy, runtime_config_dir=config)[0] == 0
+    for change in ({"Source": "/var/run"}, {"RW": True}, {"Type": "volume"}):
+        original = mounts[0].copy()
+        mounts[0].update(change)
+        assert _run(world, policy, runtime_config_dir=config)[0] == 1
+        mounts[0] = original
+
+
 def test_every_check_has_a_refusal_test():
     covered = {check for check, _, _ in REFUSALS} | {"policy_file"}
     assert set(ALL_CHECKS) == covered
@@ -888,8 +1041,15 @@ def test_only_reading_commands_are_issued(tmp_path, stage):
         if args[0] == "exec":
             assert _exec_parts(args)[1][0] in ("cat", "wget", "python"), args[:6]
         else:
-            assert args[0] in ("compose", "version", "container", "network", "ps")
-            if args[0] in ("container", "network"):
+            assert args[0] in (
+                "compose",
+                "version",
+                "container",
+                "network",
+                "volume",
+                "ps",
+            )
+            if args[0] in ("container", "network", "volume"):
                 assert args[1] == "inspect"
             if args[0] == "compose":
                 assert args[1] == "version"

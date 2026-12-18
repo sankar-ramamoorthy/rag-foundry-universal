@@ -180,6 +180,99 @@ verification before use.
   $compose_gate up -d investigation_gate
   ```
 
+## Native Linux Ollama access
+
+Use [the Linux override](/docker-compose.linux.yml) only with native Linux
+Engine on the local host. Leave it out on Docker Desktop. The ordinary base
+and production files do not select it. The investigation override independently
+requires [isolated IPv4 gateway mode](https://docs.docker.com/engine/network/port-publishing/#gateway-modes)
+on its internal network. An ordinary internal bridge still has a host address
+and can reach wildcard listeners. An existing non-isolated investigation network
+must be retired and recreated by the operator with its peers stopped and
+detached before use. Never fall back to an ordinary bridge for investigation.
+
+### Before creation
+
+Use the local Docker context. Pick an unused private /29 and its first usable
+address. The following example passed a point-in-time conflict check on one
+host. Recheck with VPNs connected. The bridge name is fixed, so only one
+such project can run on a host.
+
+```bash
+export FOUNDRY_OLLAMA_SUBNET=172.30.219.0/29
+export FOUNDRY_OLLAMA_GATEWAY=172.30.219.1
+python3 scripts/check_linux_ollama.py
+docker compose -f docker-compose.yml -f docker-compose.linux.yml config --quiet
+```
+
+The script checks host interfaces, non-default IPv4 routes across all tables
+and Docker IPAM pools and bridge names. A conflict stops setup. Pick another
+range for a collision and review any existing interface before continuing.
+Append `-f docker-compose.linux.yml` **last** to the same approved Compose
+file set for rendering, creation and subsequent updates, including when using
+the production and investigation overrides. Persist both exported values in the operator’s release environment for every
+recreation. Keep `OLLAMA_BASE_URL` at
+`http://host.docker.internal:11434`. Only ingestion, the orchestrator and
+the model service receive that host mapping and the internal client bridge.
+Their existing general network provides ordinary outbound connectivity.
+The gate never joins the client bridge. Do not rely on `prod-refresh.sh` for
+this extra file. Its current file set omits the overlay and can undo it on
+recreation. Operator release integration remains pending.
+
+### Host policy and verification
+
+A separate operator decision is required before changing the firewall.
+Review effective IPv4 and IPv6 input policies, earlier rules, listener bindings
+and Docker forwarding. Require default denial of other inbound Ollama paths
+except intended local use. On a UFW-managed host, preview the proposed inbound
+rule using the exported values verified above. This is host input, so use
+[UFW allow in](https://manpages.ubuntu.com/manpages/noble/man8/ufw.8.html)
+on the client bridge. The example only renders the proposed change.
+
+```bash
+sudo ufw --dry-run allow in on br-fdy-ollama proto tcp \
+  from "$FOUNDRY_OLLAMA_SUBNET" to "$FOUNDRY_OLLAMA_GATEWAY" port 11434
+```
+
+Only after separate approval may an operator omit `--dry-run`. Check rule
+ordering first. An earlier matching deny can shadow an appended allow.
+An accept in an independent nftables base chain cannot override a subsequent
+UFW drop. The disposable nftables simulation did not include UFW. Confirm
+effective behavior with the positive and negative controls below. For rollback
+use `ufw delete allow in` with the exact same interface, protocol, addresses
+and port while the original values are still available.
+
+Never allow the general bridge,
+docker0, LAN, VPN or arbitrary Docker subnets. Do not publish Ollama through
+Docker or rely on UFW input policy to guard [published container ports](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw).
+This rule trusts bridge membership. Protect Docker control access and check
+for unexpected attachments after every recreate. No runtime may have access
+to the Docker socket, privileged host mounts or a forwarding proxy.
+
+After authorized startup, with the same exported variables, run
+`python3 scripts/check_linux_ollama.py --project PROJECT_NAME` using the actual
+Compose project name. It checks the client bridge, membership, aliases and
+local endpoint configuration. Neither this nor investigation preflight proves
+firewall enforcement or reachability. For T307 follow AC-11 and AC-43.
+
+1. Confirm host `GET /api/version` and `GET /api/tags` return 200. Repeat
+   from each authorized client through the alias with proxies disabled.
+   Do not log tag contents. Test another listener as a denied port control.
+2. From a general-only probe require failure to reach the same Ollama IP.
+   From a runtime-equivalent probe verify no non-loopback IPv6 address or
+   default route. Require failure to connect to all host addresses, including
+   bridge gateways, every published port, known general service IPs, and a
+   controlled off-network TCP listener on 443. First prove the listeners work
+   from authorized peers. DNS failure alone is insufficient. Verify gate
+   positives and refusals with mock upstreams. Never probe live inference.
+3. Remove probes before infrastructure preflight. Repeat checks with the
+   actual runtime under separate authorization. Stop on any unexpected path.
+
+For rollback revoke the specific exception first, detach the client peers by
+operator recreation without the Linux overlay and remove only the unused
+client network. Recheck denial and expect native Ollama access to stop.
+Keep investigation disabled if isolated networking cannot be verified.
+
 ## Investigation preflight (spec 023, T306)
 
 `scripts/investigation_preflight.py` checks a deployment's configuration before
@@ -201,8 +294,8 @@ infrastructure success is **not** one: it prints `NOT RUN` for every check that
 needs the runtime. Never treat a nonzero exit as permission to enable.
 
 The script reads only: `docker compose version`, `docker version`, container and
-network inspection, `docker ps`, and `docker exec` to read two generated gate
-files, check gate health, compare credentials and make one
+network inspection, `docker volume inspect`, `docker ps`, and `docker exec` to read two generated gate
+files and the runtime's `/proc/net/if_inet6`, check gate health, compare credentials and make one
 `GET /v1/capabilities` from inside the orchestrator, so the token never leaves
 it. It creates, restarts and changes nothing. It prints check names and fixed
 reasons, never a credential, environment value, repository ID or container
@@ -227,7 +320,7 @@ all checks above the line; the integrated stage runs all of them.
 | `compose_version` | Compose 2.36 or later | `docker compose version --short` |
 | `engine_version` | Engine 28 or later | `docker version -f '{{.Server.Version}}'` |
 | `gate_running` | gate running and healthy | `docker exec investigation-gate wget -q -O /dev/null http://127.0.0.1:8082/healthz && echo healthy` |
-| `investigation_network` | internal bridge network, no IPv6 | `docker network inspect -f '{{.Internal}} {{.Driver}} {{.EnableIPv6}}' foundry-investigation` |
+| `investigation_network` | internal bridge network, isolated IPv4 gateway mode, no IPv6 | `docker network inspect -f '{{.Internal}} {{.Driver}} {{.EnableIPv6}} {{json .Options}}' foundry-investigation` |
 | `membership` | gate only (infrastructure) or gate and runtime, counting stopped containers | `docker ps -a --filter network=foundry-investigation --format '{{.Names}}'` |
 | `gate_networks` | gate on that network and the general one; orchestrator and model service on the general one and **not** on the investigation network (their other networks are not restricted) | `docker inspect -f '{{range $n, $_ := .NetworkSettings.Networks}}{{$n}} {{end}}' investigation-gate <orch> <llm>` |
 | `gate_peers` | the two networks' subnets do not overlap, and the gate's peers file is exactly `<investigation subnet> investigation;` then `<general subnet> foundry;`, nothing else | `docker exec investigation-gate cat /etc/nginx/conf.d/peers.inc`, against `docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}' <network>` |
@@ -244,8 +337,8 @@ all checks above the line; the integrated stage runs all of them.
 | `policy_runtime_environment` | same set as the file | `one_env <runtime> PERIAGENT_REPO_IDS` |
 | `policy_capabilities` | `permitted_repo_ids` is the same set and `features.per_request_repository` is true | the capabilities command below |
 | `orchestrator_url` | `http://investigation-gate:8081` | `one_env <orch> INVESTIGATION_SERVICE_URL` |
-| `runtime_network` | only on the investigation network, alias `periagent`, no published port | `docker inspect -f '{{json .NetworkSettings.Networks}} {{json .NetworkSettings.Ports}}' <runtime>` |
-| `runtime_token_mount` | token volume read-only at `/gateway-token`, `LLM_GATEWAY_TOKEN_DIR` set to it, `LLM_GATEWAY_TOKEN` empty | `docker inspect -f '{{range .Mounts}}{{.Name}} {{.Destination}} rw={{.RW}}{{println}}{{end}}' <runtime>`, then `one_env <runtime> LLM_GATEWAY_TOKEN_DIR` |
+| `runtime_network` | only on the investigation network, alias `periagent`, no endpoint sysctls, gateway, non-loopback IPv6 or published port, capability restrictions below | `docker inspect -f '{{.HostConfig.Privileged}} {{json .HostConfig.CapAdd}} {{json .HostConfig.CapDrop}} {{json .NetworkSettings.Networks}} {{json .NetworkSettings.Ports}}' <runtime>` and `docker exec <runtime> cat /proc/net/if_inet6` |
+| `runtime_token_mount` | exactly the three mounts below with matching volume metadata, token environment as below | `docker inspect -f '{{range .Mounts}}{{.Type}} {{.Name}} {{.Source}} {{.Destination}} rw={{.RW}}{{println}}{{end}}' <runtime>`, then `one_env <runtime> LLM_GATEWAY_TOKEN_DIR` |
 
 Credential digests (the last is the generated admin secret when
 `LLM_ADMIN_SECRET` is unset):
@@ -321,12 +414,41 @@ except Exception:
 
 The integrated stage checks these; Foundry's files do not set them.
 
+- Run unprivileged with no added capabilities and explicit `cap_drop: [NET_RAW]`
+  or `[ALL]`. Raw sockets would invalidate assumptions based on IP routes.
+  Require no endpoint gateway or global IPv6 address. Reject
+  `com.docker.network.endpoint.sysctls` in endpoint `DriverOpts` even when
+  `HostConfig.Sysctls` is empty. Link-local IPv6 can reach the host bridge.
+  Integrated preflight requires `cat` in the runtime and a readable, nonempty
+  `/proc/net/if_inet6` containing only valid rows for `lo`.
 - Attach only to the external network `foundry-investigation`, with the alias
   `periagent`, and publish no port.
-- Mount the external volume `foundry-gateway-token` read-only at
-  `/gateway-token`, with `LLM_GATEWAY_TOKEN_DIR=/gateway-token` and
-  `LLM_GATEWAY_TOKEN` empty.
+- Mount exactly the following three sources. The integrated check retains
+  its original name `runtime_token_mount` and checks the whole list. Leave
+  `LLM_GATEWAY_TOKEN` empty and set `LLM_GATEWAY_TOKEN_DIR=/gateway-token`.
 - Take `PERIAGENT_REPO_IDS` from the same operator file as the gate.
+
+| Destination | Expected source | Access |
+| --- | --- | --- |
+| `/gateway-token` | External named volume `foundry-gateway-token` | Read-only |
+| `/state` | Project volume `periagent_state` | Read-write |
+| `/config` | Project volume `periagent_config` or approved directory bind | Read-only |
+
+Use the expected PeriAgent project name from the release record. For a
+nondefault project pass `--runtime-project NAME` to integrated preflight.
+This changes the prefixes of the state and config volumes only. Compare
+each named source to `docker volume inspect NAME`. Require the local driver,
+no driver options and an exact match between its mountpoint and the
+container mount source. A local volume configured to bind a host directory
+does not qualify.
+
+If the operator selected a dedicated directory via `PERIAGENT_CONFIG_SOURCE`,
+pass its independently approved canonical absolute path as
+`--runtime-config-dir PATH`. Otherwise omit the option to require the named
+config volume. The directory must be visible at that same path to preflight
+and the daemon. Review its contents and any nested mounts separately. Never
+derive expected paths or project names from the container under test. Extra
+mounts fail even when read-only. Do not expose host sockets to run probes.
 
 The gate restricts the runtime only. Processes on the host and containers on
 Foundry's general network can still reach model-running routes without

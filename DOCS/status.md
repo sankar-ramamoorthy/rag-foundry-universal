@@ -26,6 +26,17 @@ This is where ADR/issue/PR-numbered detail belongs — `README.md` links
 here rather than embedding it, so the README stays a stable reference
 document.
 
+## Native Linux networking (2026-12-18)
+
+The owner accepted [T314 networking](/specs/023-periagent-investigate-v1/verification.md#t314-acceptance)
+and [T315 runtime mount validation](/specs/023-periagent-investigate-v1/verification.md#t315-acceptance)
+under #519 and #535 within their local, disposable verification scope.
+Both issues remain open. The host still blocks container access to Ollama.
+Before live integration, complete the runtime capability change, Linux release
+configuration, [host policy and connectivity checks](/DOCS/deployment/production-docker-compose.md#native-linux-ollama-access),
+T307, remaining T310 and real integrated preflight. G1–G6 remain open.
+Nothing was deployed.
+
 ## Phase 6 ingestion correctness
 
 The [OpenWorker ingestion defect #459](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/459) affects repositories with overlapping FastAPI routes under one directory. The fix scopes each route to its handler. A local graph replay found 68,580 distinct IDs for 68,580 OpenWorker nodes, and a PostgreSQL regression covers two successive builds. [Incident analysis and interview account](/DOCS/notes/2026-11-29-openworker-route-collision.md)

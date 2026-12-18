@@ -160,8 +160,6 @@ def test_from_the_runtime_network_foundry_services_cannot_be_reached_directly(la
                 ("llm_service", 8000),
                 (orch_ip, 8000),
                 (llm_ip, 8000),
-                ("192.0.2.1", 80),
-                ("example.com", 80),
             ]
         )
     ]
@@ -228,3 +226,43 @@ def test_gate_does_not_forward_the_health_path_to_any_service(lab, client):
         ],
     )
     assert all(not v for v in lab.seen_since(mark).values())
+
+
+def test_runtime_has_no_off_link_path(lab):
+    """Require a routing failure, not a failed DNS lookup or a silent HTTP server."""
+    from harness import docker
+
+    _, inv = lab.network_members(lab.inv)
+    assert inv["Options"]["com.docker.network.bridge.gateway_mode_ipv4"] == "isolated"
+    assert not inv["EnableIPv6"]
+    _, rag = lab.network_members(lab.rag)
+    host = rag["IPAM"]["Config"][0]["Gateway"]
+    probe = """
+import errno, socket, sys
+with socket.socket() as s:
+    s.settimeout(3)
+    result = s.connect_ex((sys.argv[1], int(sys.argv[2])))
+    print("blocked" if result == errno.ENETUNREACH else result)
+"""
+
+    def connect(client, address, port):
+        return docker(
+            "exec", lab._name(client), "python", "-c", probe, address, str(port)
+        ).stdout.strip()
+
+    ipv6 = lab.exec(
+        "runtime",
+        "sh",
+        "-c",
+        "if [ -e /proc/net/if_inet6 ]; then cat /proc/net/if_inet6; fi",
+        check=True,
+    ).stdout
+    assert all(line.split()[-1] == "lo" for line in ipv6.splitlines())
+    # Same client can reach the gate, and both mock upstreams really listen.
+    assert connect("runtime", lab.ip("gate", lab.inv), 8080) == "0"
+    for short in ("llm", "orch"):
+        address = lab.ip(short, lab.rag)
+        assert connect("c-rag", address, 8000) == "0"
+        assert connect("runtime", address, 8000) == "blocked"
+    for port in (11434, 8001, 8002, 8003, 8004, 7860, 5434, 8080):
+        assert connect("runtime", host, port) == "blocked"

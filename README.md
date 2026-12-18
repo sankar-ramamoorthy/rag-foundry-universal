@@ -148,6 +148,10 @@ for embedding and generation. Use a local GPU or configure remote inference
 endpoints; a CPU-only laptop is not the intended setup. Memory requirements
 depend on model choice and repository size; no universal minimum is claimed here.
 
+On native Linux, review the [Ollama bridge and host firewall requirements](DOCS/deployment/production-docker-compose.md#native-linux-ollama-access)
+before using local Ollama. If using the optional Linux override, select it
+explicitly for each Compose command.
+
 The example below uses local Ollama accessible from the containers at
 `http://host.docker.internal:11434`. Commands use Bash. Review
 [the environment template](.env.example) for local or remote host configuration.

@@ -42,6 +42,11 @@ class Deployment:
         self.lab = harness.Lab()
         self.project = f"fgt-{self.lab.id}"
         self.volume = f"fgt-{self.lab.id}-token"
+        self.runtime_project = f"runtime-{self.lab.id}"
+        self.state_volume = f"{self.runtime_project}_state"
+        self.config_volume = f"{self.runtime_project}_config"
+        self.config_dir = tmp.resolve() / "config"
+        self.config_dir.mkdir()
         self.tmp = tmp
         self.policy = tmp / "policy.env"
         self.policy.write_text(f"PERIAGENT_REPO_IDS={POLICY}\n", encoding="utf-8")
@@ -60,8 +65,18 @@ class Deployment:
             str(harness.GATE_CONTEXT),
         )
         docker("network", "create", "--label", lab.label, lab.rag)
-        docker("network", "create", "--internal", "--label", lab.label, lab.inv)
-        docker("volume", "create", "--label", lab.label, self.volume)
+        docker(
+            "network",
+            "create",
+            "--internal",
+            "-o",
+            "com.docker.network.bridge.gateway_mode_ipv4=isolated",
+            "--label",
+            lab.label,
+            lab.inv,
+        )
+        for volume in (self.volume, self.state_volume, self.config_volume):
+            docker("volume", "create", "--label", lab.label, volume)
         self._orchestrator()
         self._model_service()
         lab.gate(
@@ -74,7 +89,8 @@ class Deployment:
 
     def stop(self):
         self.lab.stop()
-        docker("volume", "rm", "-f", self.volume, check=False)
+        for volume in (self.volume, self.state_volume, self.config_volume):
+            docker("volume", "rm", "-f", volume, check=False)
 
     def _service(self, short, service, alias, extra):
         args = []
@@ -147,7 +163,16 @@ class Deployment:
         docker("cp", str(token), f"{name}:/gateway-token/caller-token")
         docker("start", name)
 
-    def runtime(self, *, policy=POLICY, permitted=(REPO, SECOND), mode="ro"):
+    def runtime(
+        self,
+        *,
+        policy=POLICY,
+        permitted=(REPO, SECOND),
+        mode="ro",
+        ipv6=False,
+        bind=False,
+        extra=False,
+    ):
         self.lab.remove("runtime")
         capabilities = {
             "permitted_repo_ids": list(permitted),
@@ -161,16 +186,35 @@ class Deployment:
             "PERIAGENT_REPO_IDS": policy,
             "LLM_GATEWAY_TOKEN_DIR": "/gateway-token",
             "LLM_GATEWAY_TOKEN": "",
-            # The mock's own imports must not count as a change. The script runs
-            # no program in this container.
+            # The mock's own imports must not count as a change.
             "PYTHONDONTWRITEBYTECODE": "1",
         }
-        args = ["-v", f"{self.volume}:/gateway-token:{mode}"]
+        network = self.lab.inv
+        if ipv6:
+            network = (
+                f"name={network},driver-opt=com.docker.network.endpoint.sysctls="
+                "net.ipv6.conf.IFNAME.disable_ipv6=0"
+            )
+        args = [
+            "--cap-drop",
+            "ALL",
+            "--user",
+            "65534:65534",
+            "-v",
+            f"{self.volume}:/gateway-token:{mode}",
+            "-v",
+            f"{self.state_volume}:/state",
+            "-v",
+            f"{self.config_dir if bind else self.config_volume}:/config:ro",
+        ]
+        if extra:
+            # Never expose a live Docker socket to a test container.
+            args += ["-v", f"{self.config_dir}:/unexpected:ro"]
         for key, value in env.items():
             args += ["-e", f"{key}={value}"]
         name = self.lab._create(
             "runtime",
-            self.lab.inv,
+            network,
             [*args, PYTHON_IMAGE],
             ["python", "-u", "/mock_upstream.py"],
             "periagent",
@@ -179,7 +223,7 @@ class Deployment:
         docker("start", name)
         assert self.lab.wait_for_event("runtime", "listening", 1)
 
-    def preflight(self, stage):
+    def preflight(self, stage, *, bind=False):
         done = subprocess.run(
             [
                 sys.executable,
@@ -194,6 +238,9 @@ class Deployment:
                 self.lab.inv,
                 "--volume",
                 self.volume,
+                "--runtime-project",
+                self.runtime_project,
+                *(["--runtime-config-dir", str(self.config_dir)] if bind else []),
             ],
             capture_output=True,
             text=True,
@@ -264,10 +311,30 @@ def test_infrastructure_stage_refuses_the_attached_runtime(deployment):
         ({"policy": REPO}, "policy_runtime_environment"),
         ({"permitted": (REPO,)}, "policy_capabilities"),
         ({"mode": "rw"}, "runtime_token_mount"),
+        ({"extra": True}, "runtime_token_mount"),
     ],
-    ids=["runtime-environment", "capabilities", "writable-token"],
+    ids=["runtime-environment", "capabilities", "writable-token", "extra-bind"],
 )
 def test_integrated_stage_refuses_a_divergent_runtime(deployment, change, check):
     deployment.runtime(**change)
     result = deployment.preflight("integrated")
     assert (result.code, result.failed) == (1, [check]), result.output
+
+
+def test_integrated_stage_refuses_endpoint_sysctls(deployment):
+    deployment.runtime(ipv6=True)
+    lab = deployment.lab
+    runtime = lab.inspect("runtime")
+    assert not runtime["HostConfig"].get("Sysctls")
+    endpoint = runtime["NetworkSettings"]["Networks"][lab.inv]
+    assert "com.docker.network.endpoint.sysctls" in endpoint["DriverOpts"]
+    result = deployment.preflight("integrated")
+    assert (result.code, result.failed) == (1, ["runtime_network"]), result.output
+
+
+def test_config_directory_requires_operator_approval(deployment):
+    deployment.runtime(bind=True)
+    result = deployment.preflight("integrated")
+    assert (result.code, result.failed) == (1, ["runtime_token_mount"]), result.output
+    result = deployment.preflight("integrated", bind=True)
+    assert (result.code, result.failed) == (0, []), result.output

@@ -285,10 +285,14 @@ class Preflight:
         gate: str = "investigation-gate",
         network: str = "foundry-investigation",
         volume: str = "foundry-gateway-token",
+        runtime_project: str = "periagent",
+        runtime_config_dir: Path | None = None,
         docker: Callable[..., str] = run_docker,
     ):
         self.stage, self.policy_file = stage, policy_file
         self.gate_name, self.network_name, self.volume = gate, network, volume
+        self.runtime_project = runtime_project
+        self.runtime_config_dir = runtime_config_dir
         self.docker = docker
 
     # --- what is read -----------------------------------------------------
@@ -406,6 +410,13 @@ class Preflight:
         require(data.get("Internal") is True, "the network is not internal")
         require(data.get("Driver") == "bridge", "the network is not a bridge network")
         require(not data.get("EnableIPv6"), "the network has IPv6 enabled")
+        require(
+            (data.get("Options") or {}).get(
+                "com.docker.network.bridge.gateway_mode_ipv4"
+            )
+            == "isolated",
+            "the investigation bridge lacks isolated IPv4 gateway mode",
+        )
 
     def check_membership(self):
         if self.stage == INTEGRATED:
@@ -630,25 +641,93 @@ class Preflight:
             set(attached) == {self.network_name},
             "the runtime is attached to another network",
         )
+        # Route checks assume ordinary sockets. Raw frames can bypass IP routing.
+        host = self.runtime["HostConfig"]
+        dropped = {c.upper().removeprefix("CAP_") for c in host.get("CapDrop") or []}
+        require(
+            host.get("Privileged") is False
+            and not host.get("CapAdd")
+            and bool(dropped.intersection({"ALL", "NET_RAW"})),
+            "runtime must drop NET_RAW, be unprivileged and add no capabilities",
+        )
         endpoint = attached[self.network_name]
+        require(
+            not any(
+                endpoint.get(k) for k in ("Gateway", "IPv6Gateway", "GlobalIPv6Address")
+            ),
+            "unexpected runtime gateway or IPv6 address",
+        )
+        # Endpoint sysctls can enable link-local IPv6 without a global
+        # address or a HostConfig.Sysctls entry. Check effective state too.
+        require(
+            "com.docker.network.endpoint.sysctls"
+            not in (endpoint.get("DriverOpts") or {}),
+            "the runtime endpoint overrides sysctls",
+        )
+        rows = self.docker(
+            ["exec", self.runtime["Id"], "cat", "/proc/net/if_inet6"]
+        ).splitlines()
+        require(
+            rows
+            and all(
+                re.fullmatch(r"[0-9a-f]{32}(?:\s+[0-9a-f]+){4}\s+lo", row)
+                for row in rows
+            ),
+            "cannot confirm loopback-only IPv6 in the runtime",
+        )
         names = (endpoint.get("Aliases") or []) + (endpoint.get("DNSNames") or [])
         require(RUNTIME_ALIAS in names, f"the runtime has no {RUNTIME_ALIAS} alias")
         require(not published(self.runtime), "the runtime publishes a port")
 
     def check_runtime_token_mount(self):
-        mounts = [
-            m
-            for m in self.runtime.get("Mounts") or []
-            if m.get("Name") == self.volume or m.get("Destination") == TOKEN_MOUNT
-        ]
+        # Pin sources independently of runtime labels and environment.
+        mounts = self.runtime.get("Mounts") or []
+        by_target = {m.get("Destination"): m for m in mounts}
         require(
-            len(mounts) == 1
-            and mounts[0].get("Type") == "volume"
-            and mounts[0].get("Name") == self.volume
-            and mounts[0].get("Destination") == TOKEN_MOUNT,
-            f"the runtime does not mount the token volume at {TOKEN_MOUNT}",
+            len(mounts) == 3
+            and set(by_target) == {TOKEN_MOUNT, "/state", "/config"}
+            and not self.runtime["HostConfig"].get("Tmpfs"),
+            "expected exactly the runtime token, state and config mounts",
         )
-        require(mounts[0].get("RW") is False, "the token volume is not read-only")
+        sources = {
+            TOKEN_MOUNT: self.volume,
+            "/state": f"{self.runtime_project}_state",
+        }
+        directory = self.runtime_config_dir
+        if directory is None:
+            sources["/config"] = f"{self.runtime_project}_config"
+        else:
+            config = by_target["/config"]
+            require(
+                config.get("Type") == "bind"
+                and config.get("RW") is False
+                and directory.is_absolute()
+                and directory.resolve(strict=True) == directory
+                and directory.is_dir()
+                and directory != Path(directory.anchor)
+                and directory != Path("/run")
+                and not (directory / "docker.sock").exists()
+                and config.get("Source") == str(directory),
+                "expected the approved read-only config directory",
+            )
+
+        # A local volume can itself be a bind via driver options.
+        require(len(set(sources.values())) == len(sources), "runtime volumes alias")
+        volumes = json.loads(self.docker(["volume", "inspect", *sources.values()]))
+        metadata = {v["Name"]: v for v in volumes}
+        for target, name in sources.items():
+            mount = by_target[target]
+            volume = metadata.get(name, {})
+            require(
+                mount.get("Type") == "volume"
+                and mount.get("Name") == name
+                and mount.get("RW") is (target == "/state")
+                and volume.get("Driver") == "local"
+                and volume.get("Options") in (None, {})
+                and bool(volume.get("Mountpoint"))
+                and mount.get("Source") == volume["Mountpoint"],
+                f"unexpected volume source, type or access at {target}",
+            )
         env = environment(self.runtime)
         require(
             env.get("LLM_GATEWAY_TOKEN_DIR") == TOKEN_MOUNT
@@ -664,7 +743,7 @@ CHECKS: tuple[tuple[str, str, bool], ...] = (
     ("gate_running", "the gate is running and healthy", False),
     (
         "investigation_network",
-        "the investigation network is internal, IPv4 bridge",
+        "internal IPv4 bridge with isolated gateway mode",
         False,
     ),
     ("membership", "only the expected containers are on that network", False),
@@ -683,7 +762,11 @@ CHECKS: tuple[tuple[str, str, bool], ...] = (
     ("policy_capabilities", "runtime capabilities agree with the policy", True),
     ("orchestrator_url", "the orchestrator reaches the runtime through the gate", True),
     ("runtime_network", "the runtime is only on the investigation network", True),
-    ("runtime_token_mount", "the runtime reads the caller token read-only", True),
+    (
+        "runtime_token_mount",
+        "only approved runtime token, state and config mounts",
+        True,
+    ),
 )
 
 
@@ -739,6 +822,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--gate", default="investigation-gate")
     parser.add_argument("--network", default="foundry-investigation")
     parser.add_argument("--volume", default="foundry-gateway-token")
+    parser.add_argument(
+        "--runtime-project",
+        default="periagent",
+        help="expected PeriAgent Compose project for state and config",
+    )
+    parser.add_argument(
+        "--runtime-config-dir",
+        type=Path,
+        help="approved absolute directory instead of the config volume",
+    )
     args = parser.parse_args(argv)
     return run(
         Preflight(
@@ -747,6 +840,8 @@ def main(argv: list[str] | None = None) -> int:
             gate=args.gate,
             network=args.network,
             volume=args.volume,
+            runtime_project=args.runtime_project,
+            runtime_config_dir=args.runtime_config_dir,
         )
     )
 

@@ -1024,3 +1024,146 @@ authentication or gateway routing. Migration to an approved gateway connection,
 the Linux override check, orchestrator recreation and operational verification
 still require separate authorization. T307 remains pending. G1 through G6
 remain open.
+
+## T314 native Linux networking
+
+2026-12-18, working tree based on `a071424708ea37a3b1089890539766668ec4396b`.
+GitHub returned no milestones. #519 and #535 remain open and unmilestoned
+like #439 and merged PR #536. Retain Phase 6 O and A respectively. No
+remote tracking changes. Acceptance covers local verification only.
+
+**Client evidence.** [Ingestion](/ingestion_service/src/core/embedders/factory.py)
+constructs the Ollama embedder. [Code Ask](/rag_orchestrator/src/core/service.py)
+and [document Ask](/rag_orchestrator/src/core/simple_service.py) pass the
+endpoint for query embeddings. The [model registry](/llm_service/src/core/model_registry.py)
+resolves local Ollama aliases against that URL. The vector service declares
+settings but has no corresponding caller in its source. Remote aliases do
+not require this bridge.
+
+**Disposable observations.** Native Engine 29.10.2, Compose 5.8.1. No
+application stack, live inference, external provider calls or operator firewall
+changes. See [the procedure](/DOCS/deployment/production-docker-compose.md#native-linux-ollama-access).
+
+- The Linux checker found no conflict for `br-fdy-ollama` and
+  `172.30.219.0/29` before and after cleanup. A temporary Compose project
+  merged the real Linux overlay with three Python Alpine stand-ins under
+  the client service names, a general-only outsider, a TCP listener on 443
+  and an isolated runtime stand-in. The attachment check passed. The clients
+  resolved the alias to the bridge gateway. All four general peers reached
+  the listener. The runtime got ENETUNREACH for that same IP and for the
+  host Ollama gateway, with only loopback in its IPv6 address list. The host
+  investigation bridge had IPv6 link-local but no IPv4 address.
+- Localhost Ollama version returned 200. The three clients and outsider all
+  timed out to the gateway on 11434 under existing host policy. No successful
+  native container-to-Ollama connection is claimed.
+- In fresh user and network namespaces, a simulated host used two veth
+  links and disposable listeners on 11434 and 11435. Both ports and the
+  second address were reachable before filtering. With default-deny input
+  and the documented nftables match, the client reached 11434. The wrong
+  port, second interface/address and second address via the approved
+  interface were rejected. This checks rule semantics independently of UFW.
+
+**Regression evidence.** Root Python 3.12 environment. Run pytest from
+the repository root unless a service directory is named.
+
+- `tests/test_{compose_exposure,investigation_gate_config,investigation_preflight,frontend_packaging,linux_ollama}.py`
+  passed 233 tests, including portable and Linux dev/production renders.
+- `FOUNDRY_GATE_DOCKER_TESTS=1 .venv/bin/pytest tests/gate_docker` passed
+  108 tests on isolated bridges, including named interface classification,
+  listener/route and repository policies, cancellation and mock preflight.
+  After adding runtime capability checks and IPv6 inspection, the isolation
+  and preflight files passed all 22 tests on rerun (overlapping coverage).
+- In `rag_orchestrator`, `tests/test_{investigation*,product_ask,product_investigate,run_rag_model_override}.py`
+  passed 257 tests. In `ingestion_service`, `pytest -m unit` passed 827,
+  skipped four (one database and three live Ollama), deselected 162 and
+  reported three warnings. Missing Java, Rust and Python tree-sitter packages
+  were supplied via a temporary import path at root lockfile versions.
+
+**Pending.** Approval of the actual firewall configuration, client success
+and outsider denial under that policy, real host and remote exposure checks,
+Windows execution, operator release integration, real runtime capabilities
+and mounts, T307, remaining T310, integrated preflight and G1–G6.
+A mock pass closes none of these.
+
+### T314 review corrections (2026-12-18)
+
+Independent review found an ICMPv6 reply from the bridge
+when an endpoint sysctl enabled IPv6. TCP to the review listener timed out.
+The earlier default-only probe did not cover this configuration.
+
+- Integrated preflight now rejects endpoint sysctls and reads the runtime's
+  `/proc/net/if_inet6` to require only loopback. It fails closed if the
+  file is missing, unreadable, empty or malformed. A mocked link-local address
+  fails independently of inspection metadata.
+- The five root test files listed above passed 238 tests. The disposable
+  isolation file passed 15 tests. The first new Docker regression assumed a
+  null host sysctls key. Engine omitted it, so the test now handles either
+  representation. All eight Docker preflight tests passed on rerun. The
+  non-root mock with all capabilities dropped passed with default networking.
+  The endpoint override failed only `runtime_network`. Cleanup checks found
+  no labeled test containers, networks or volumes.
+- Pyright 1.1.407 with the root virtual environment explicitly selected in
+  scratch copies reported 610 errors on both the accepted baseline and the
+  revised Python files. Comparing file, message and rule found no additions
+  or removals. Ruff passed on changed Python files.
+- The local UFW parser resolved the documented dry-run example to an IPv4
+  input allow on the client bridge, source /29, gateway destination and
+  TCP 11434. No firewall action was taken. The namespace experiment above
+  did not include UFW. Container access to native Ollama remains unproven.
+
+Before release the external runtime configuration needs the capability drop
+reported missing in review. The release process must retain the Linux override
+and both IPAM values. Recreate any existing non-isolated investigation network
+under operator control. The remaining operational checks above still apply.
+
+### T314 acceptance
+
+On 2026-12-18 the owner accepted T314 within its disposable scope following
+independent verification of the IPv6, Pyright and UFW corrections. Live host
+policy, deployment and the T307 and T310 prerequisites remain open.
+
+## T315 runtime mount validation
+
+2026-12-18, #519 and #535, separate follow-up to the accepted networking work.
+Independent review demonstrated a false pass with a host Docker socket
+added to an otherwise valid mock runtime. The previous check selected only
+the token mount.
+
+**Contract.** Rendered the PeriAgent base and Foundry Compose combination
+on 2026-12-18 using an empty environment
+file and synthetic configuration sources. Both variants require the external
+read-only token volume and writable project state volume. Config is either
+the read-only project volume or a read-only directory. The
+[deployment guide](/DOCS/deployment/production-docker-compose.md#what-the-runtimes-deployment-must-provide)
+records how to supply the independent project and directory expectations.
+Integrated preflight verifies the entire mount set, volume driver, options
+and mountpoints. Infrastructure preflight still requires no runtime.
+
+**Local results.** The five root files listed under T314 passed 256 tests.
+Mocked inspections refused a root runtime with a read-write socket bind,
+a read-only socket, substituted sources including `/var/run`, wrong types
+and modes, missing or duplicate mounts and disguised volume binds.
+With `FOUNDRY_GATE_DOCKER_TESTS=1`, all ten tests in
+`tests/gate_docker/test_preflight.py` passed. Disposable Docker peers used
+both permitted config forms, an unapproved config bind and a harmless extra
+bind. No host socket was mounted. No labeled containers, networks or volumes
+remained. Pyright 1.1.407 with the same explicit virtual environment as the
+T314 comparison reported the same 610 baseline errors and no diagnostic
+changes. Ruff passed on changed Python files. The private-address check passed.
+
+**Limits.** This checks declared mounts and Docker metadata at inspection
+time. The operator owns the approved directory and its contents. Real
+PeriAgent, deployment, host policy and model access were outside this test.
+
+### T315 acceptance
+
+On 2026-12-18 the owner accepted T315 within its local mock and disposable
+Docker scope. The mount check runs only in integrated preflight. It does
+not establish the safety of directory contents or replace operator review.
+
+Both #519 and #535 remain open. Before real integration, drop the runtime's
+raw socket capability, persist both Linux IPAM values and include the Linux
+override on recreation, and replace any non-isolated investigation network.
+Host firewall approval and positive client-to-Ollama evidence are pending.
+Complete T307 and remaining T310, then verify the real integrated deployment.
+G1–G6 remain open. Neither acceptance authorizes deployment or inference.

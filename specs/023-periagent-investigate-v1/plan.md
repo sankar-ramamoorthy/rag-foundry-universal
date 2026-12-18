@@ -239,9 +239,14 @@ This replaces the previously approved network membership (the orchestrator and
 model service are no longer joined to the network). The owner accepted that in
 principle on 2026-12-14.
 
-**Also recommended:** make the network `internal`, with the runtime attached
-only to it. It then has no route to host ports, a host Ollama or the internet.
-This depends on the runtime needing no direct model (to be agreed).
+**Native Linux correction (T314, 2026-12-18).** An internal bridge alone
+can reach host listeners. Require isolated IPv4 gateway mode on the internal
+investigation network, no IPv6 and a single unprivileged runtime attachment
+without raw sockets. Retain the existing named gate interfaces. A separate
+Linux override gives only the three local Ollama consumers an ordinary
+internal client bridge. Access depends on a separately approved host input
+rule. See [operator checks](/DOCS/deployment/production-docker-compose.md#native-linux-ollama-access)
+and [disposable results](verification.md#t314-native-linux-networking).
 
 Residual either way: processes on the host and containers on the general network
 can still reach unauthenticated model-running routes, `/generate` included. The
