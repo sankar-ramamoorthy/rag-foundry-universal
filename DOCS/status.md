@@ -31,11 +31,11 @@ document.
 The owner accepted [T314 networking](/specs/023-periagent-investigate-v1/verification.md#t314-acceptance)
 and [T315 runtime mount validation](/specs/023-periagent-investigate-v1/verification.md#t315-acceptance)
 under #519 and #535 within their local, disposable verification scope.
-Both issues remain open. The host still blocks container access to Ollama.
-Before live integration, complete the runtime capability change, Linux release
-configuration, [host policy and connectivity checks](/DOCS/deployment/production-docker-compose.md#native-linux-ollama-access),
-T307, remaining T310 and real integrated preflight. G1–G6 remain open.
-Nothing was deployed.
+T316 adds [persistent Linux release settings](/DOCS/deployment/production-docker-compose.md#persistent-linux-refresh)
+and a model-free refresh option. Both issues remain open. The external
+runtime capability and response limits have separate offline evidence.
+Host policy, actual connectivity, deployment, T307, remaining T310 and
+integrated verification are still operational prerequisites. G1–G6 remain open.
 
 ## Phase 6 ingestion correctness
 

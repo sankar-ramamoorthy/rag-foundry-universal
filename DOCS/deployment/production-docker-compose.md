@@ -215,9 +215,45 @@ recreation. Keep `OLLAMA_BASE_URL` at
 `http://host.docker.internal:11434`. Only ingestion, the orchestrator and
 the model service receive that host mapping and the internal client bridge.
 Their existing general network provides ordinary outbound connectivity.
-The gate never joins the client bridge. Do not rely on `prod-refresh.sh` for
-this extra file. Its current file set omits the overlay and can undo it on
-recreation. Operator release integration remains pending.
+The gate never joins the client bridge.
+
+### Persistent Linux refresh
+
+From the physical checkout root, after the initial conflict check, create
+the operator file once. Keep it outside Git and Docker build contexts.
+
+```bash
+settings="$(pwd -P).linux.env"
+( set -C; umask 077; printf '%s\n' \
+    "FOUNDRY_OLLAMA_SUBNET=$FOUNDRY_OLLAMA_SUBNET" \
+    "FOUNDRY_OLLAMA_GATEWAY=$FOUNDRY_OLLAMA_GATEWAY" > "$settings" )
+```
+
+Use exactly those two unquoted lines. The release script automatically reads
+the file on every invocation, rejects conflicting shell values and appends
+the Linux override last. Always pass `--linux` to require the file even on
+first creation or after moving the checkout. Without settings or a project
+client network, the default remains portable. A retained project client
+network without settings blocks refresh. Before build, a new network must
+pass conflict checks. An existing one must already have the expected three
+running clients. After startup the script verifies membership again. Repair
+partial attachments only after checking ownership and ruling out foreign peers.
+For stopped verified clients, start them with the same Compose files and
+settings. For a verified empty project client bridge, remove only that bridge,
+then retry. Neither check establishes firewall behavior.
+
+```bash
+bash scripts/prod-refresh.sh --ref "$sha" --release "$label" --linux --no-model --repo-id "$repo_id" --check
+# Only after deployment authorization
+bash scripts/prod-refresh.sh --ref "$sha" --release "$label" --linux --no-model --repo-id "$repo_id" --deploy
+```
+
+For manual recreations and the separate gate commands above, use a clean
+shell without IPAM overrides and append both `--env-file "$settings"` after
+the other env files and `-f docker-compose.linux.yml` after the other files,
+before the Compose subcommand. Keep the shared policy file limited to
+`PERIAGENT_REPO_IDS`. Rebuild the gate at the deployed revision, recheck
+client membership and repeat both preflight stages in order.
 
 ### Host policy and verification
 
@@ -270,7 +306,9 @@ firewall enforcement or reachability. For T307 follow AC-11 and AC-43.
 
 For rollback revoke the specific exception first, detach the client peers by
 operator recreation without the Linux overlay and remove only the unused
-client network. Recheck denial and expect native Ollama access to stop.
+client network. Archive the sibling settings file and unset both IPAM variables
+before a portable refresh. For a revision rollback retaining Linux access,
+use a compatible release with the same settings and flags. Recheck denial and expect native Ollama access to stop.
 Keep investigation disabled if isolated networking cannot be verified.
 
 ## Investigation preflight (spec 023, T306)
@@ -590,11 +628,13 @@ The steps in "Deployment sequence" and "Validation" above are also available as 
 the production host:
 
 ```bash
-scripts/prod-refresh.sh --ref <sha-or-tag> --release <label> --check    # validate only, no deploy
-scripts/prod-refresh.sh --ref <sha-or-tag> --release <label> --deploy   # full refresh
+bash scripts/prod-refresh.sh --ref <sha-or-tag> --release <label> --check    # validate only, no deploy
+bash scripts/prod-refresh.sh --ref <sha-or-tag> --release <label> --deploy   # full refresh
 ```
 
-`--check` runs every step through image build and provenance verification but stops before
+Both modes fetch and check out the target detached. Use `--no-model` to suppress
+the RAG query while still verifying a nonempty repo ID. By default the query
+runs on deploy. `--check` runs every step through image build and provenance verification but stops before
 `up -d`. `--deploy` performs the full refresh: build, deploy, post-deploy provenance/mount/health
 verification, an optional corpus + RAG smoke check, and a release record capturing pre-deploy
 image/revision state (for rollback) plus the new deployment's provenance.

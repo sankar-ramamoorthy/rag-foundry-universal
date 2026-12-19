@@ -128,6 +128,9 @@ Slice 1 test assumptions (the frontend-only profile in
   independently approved sources and access modes. [Local verification](verification.md#t315-runtime-mount-validation)
   was accepted by the owner on 2026-12-18. Real runtime verification
   stays with T307.
+- [x] T316 (#519 and #535). Preserve native Linux Ollama networking through
+  production refresh, verify membership and support a model-free corpus check.
+  Keep gate deployment separate. Live checks remain with T307.
 - [ ] T310 **Operator, partially open. Required before deployment and any live
   integration (including T402).**
   - [x] On 2026-12-17 Windows and Linux independently rotated the investigation
