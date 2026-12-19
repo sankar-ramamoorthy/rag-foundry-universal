@@ -15,6 +15,8 @@ related:
 
 # 🗺️ Roadmap — Sequenced Delivery Plan
 
+See the [four-horizon strategic index](/DOCS/strategic-index.md) for the December 19 reconciliation of Investigate, portability, external agents and longer-term goals.
+
 > [!abstract] How to read this
 > Five phases, each shippable and independently valuable. Every item references a fully specified work package (WP) in the plan documents — hand the WP section directly to Codex (GPT-5.5) or Claude Sonnet 5 as the task brief, together with the ground rules from [[00-Audit-Overview#📐 How the work packages are written|the overview]]. Checkboxes are Obsidian tasks — track progress here.
 

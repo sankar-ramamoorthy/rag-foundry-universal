@@ -8,6 +8,8 @@ governed.
 
 ## 2026-12-19
 
+Added the [strategic index](/DOCS/strategic-index.md), [preservation review](/DOCS/audit/2026-12-19-strategic-preservation-review.md) and [December 12 MCP discussion](/DOCS/notes/2026-12-12-mcp-strategic-discussion.md). The index maps the existing 24 items without changing delivery order or acceptance.
+
 Published [ADR-059](/DOCS/adr/ADR-059-product-api-is-the-supported-interface-for-external-agents.md) separately from [PR #482](https://github.com/sankar-ramamoorthy/rag-foundry-universal/pull/482). The December 4 acceptance stands. A dated note identifies the remaining difference between the product API and the investigation gate.
 
 ## 2026-12-11
