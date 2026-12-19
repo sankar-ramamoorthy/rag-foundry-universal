@@ -1195,3 +1195,18 @@ opt-in. The model-free switch leaves corpus verification enabled.
 - Hosted CI belongs to the PR. Windows, production release, firewall efficacy,
   actual client connectivity, T307, remaining T310 and G1–G6 are pending.
   No inference was requested.
+
+## T317 production database image selection, 2026-12-18
+
+A network-disabled copy of an existing PG15 cluster showed a collation
+mismatch with the floating image (2.36 stored, 2.41 available). The
+0.8.1-pg15-bookworm image matched both collation and vector extension
+versions. A vector operation succeeded and the copied schema matched the
+Alembic head. No original cluster was started, upgraded or modified.
+
+Production now accepts a tested tag and digest in the operator environment.
+The default remains pg15. Four Compose cases cover portable and production
+rendering with and without a selection. Focused independent review found no
+material issue. Ruff passed for the changed test. Pyright reported 610 errors
+on both trees, with no diagnostics added or removed. No exception changed.
+Verify the digest, cold backup and actual running image at deployment.

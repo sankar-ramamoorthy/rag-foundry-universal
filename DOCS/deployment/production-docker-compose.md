@@ -622,6 +622,25 @@ record must agree.
 Run one known graph-aware RAG smoke query against a complete repository and
 record pass/fail plus sources.
 
+### Existing PostgreSQL 15 data
+
+The default remains `pgvector/pgvector:pg15`. Before a refresh with a
+physical cluster, take a verified cold backup and test a copy isolated from
+the network. Compare the stored and actual database collation versions,
+installed and available vector extension versions, schema head and current
+repository generations. Stop on mismatch. A floating tag can change its
+base distribution. Do not acknowledge a new collation version just to
+silence a warning.
+
+For production only, persist `FOUNDRY_PGVECTOR_TAG` in the checkout's
+ignored `.env` as the tested PG15 tag and digest, for example
+`0.8.1-pg15-bookworm@sha256:<verified digest>`. Keep it out of the shell
+and policy file to avoid overrides. Always verify the resolved Postgres
+image before deployment and the running image ID afterwards. Use the same
+selection on gate recreation and application rollback. Do not switch major
+versions or upgrade the extension in this process. If storage has changed,
+stop and restore the matching backup under operator approval.
+
 ## Automated mechanics: `scripts/prod-refresh.sh`
 
 The steps in "Deployment sequence" and "Validation" above are also available as a script, run on

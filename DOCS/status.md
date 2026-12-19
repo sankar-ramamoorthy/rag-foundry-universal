@@ -32,8 +32,9 @@ The owner accepted [T314 networking](/specs/023-periagent-investigate-v1/verific
 and [T315 runtime mount validation](/specs/023-periagent-investigate-v1/verification.md#t315-acceptance)
 under #519 and #535 within their local, disposable verification scope.
 T316 adds [persistent Linux release settings](/DOCS/deployment/production-docker-compose.md#persistent-linux-refresh)
-and a model-free refresh option. Both issues remain open. The external
-runtime capability and response limits have separate offline evidence.
+and a model-free refresh option. Both issues remain open.
+T317 supports selecting a compatible production PG15 image for an existing cluster.
+The external runtime capability and response limits have separate offline evidence.
 Host policy, actual connectivity, deployment, T307, remaining T310 and
 integrated verification are still operational prerequisites. G1–G6 remain open.
 
