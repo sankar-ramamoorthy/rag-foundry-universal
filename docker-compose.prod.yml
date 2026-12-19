@@ -14,6 +14,10 @@ x-prod-build-args: &prod-build-args
   RELEASE_VERSION: ${RELEASE_VERSION:-prod-local}
 
 services:
+  postgres:
+    # Keep PG15 storage compatible with the operator-verified collation and extension.
+    image: pgvector/pgvector:${FOUNDRY_PGVECTOR_TAG:-pg15}
+
   ingestion_service:
     build:
       args: *prod-build-args

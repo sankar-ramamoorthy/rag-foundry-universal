@@ -29,6 +29,8 @@
 #                     the RAG smoke query against. Defaults to this repo's
 #                     own self-ingested repo_id (the one used for every
 #                     prior release's smoke check). Pass "" to skip both.
+#   --linux          Require <checkout>.linux.env (auto-loaded if present).
+#   --no-model       Skip the RAG query while retaining the corpus check.
 #   --smoke-query Q  Optional. Overrides the default RAG smoke query text.
 #   --record-dir DIR Optional. Where to write the release-record file.
 #                     Defaults to a sibling directory of the repo
@@ -96,6 +98,9 @@ HEALTH_ENDPOINTS=(
 HEALTH_TIMEOUT_SECONDS=180
 HEALTH_POLL_INTERVAL_SECONDS=5
 
+REQUIRE_LINUX=0
+LINUX_ENABLED=0
+NO_MODEL=0
 DEFAULT_REPO_ID="f7641840-ba13-5f9d-9ae6-87e1f924709d"
 DEFAULT_SMOKE_QUERY="What service handles RAG queries, and what downstream services does it call?"
 
@@ -131,7 +136,7 @@ log()  { printf '[prod-refresh] %s\n' "$*"; }
 fail() { printf '[prod-refresh] FAIL: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  sed -n '2,63p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,65p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
@@ -142,6 +147,8 @@ parse_args() {
       --release) RELEASE_LABEL="$2"; shift 2 ;;
       --check) MODE="check"; shift ;;
       --deploy) MODE="deploy"; shift ;;
+      --linux) REQUIRE_LINUX=1; shift ;;
+      --no-model) NO_MODEL=1; shift ;;
       --repo-id) REPO_ID="$2"; shift 2 ;;
       --smoke-query) SMOKE_QUERY="$2"; shift 2 ;;
       --record-dir) RECORD_DIR="$2"; shift 2 ;;
@@ -154,6 +161,50 @@ parse_args() {
   [[ -n "$RELEASE_LABEL" ]] || fail "--release is required"
   [[ -n "$MODE" ]] || fail "one of --check or --deploy is required"
   [[ -n "$RECORD_DIR" ]] || RECORD_DIR="$(dirname "$REPO_ROOT")/rag-foundry-release-records"
+}
+
+# Operator-owned, outside the checkout. Never source or eval the file.
+configure_linux() {
+  local file="${REPO_ROOT}.linux.env" line subnet="" gateway=""
+  if [[ ! -e "$file" && ! -L "$file" ]]; then
+    [[ "$REQUIRE_LINUX" == 0 && -z "${FOUNDRY_OLLAMA_SUBNET:-}${FOUNDRY_OLLAMA_GATEWAY:-}" ]] \
+      || fail "Linux release settings file missing"
+    return 0
+  fi
+  [[ -f "$file" && -r "$file" ]] || fail "cannot read Linux release settings"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" =~ ^FOUNDRY_OLLAMA_SUBNET=([0-9.]+/29)$ && -z "$subnet" ]]; then
+      subnet="${BASH_REMATCH[1]}"
+    elif [[ "$line" =~ ^FOUNDRY_OLLAMA_GATEWAY=([0-9.]+)$ && -z "$gateway" ]]; then
+      gateway="${BASH_REMATCH[1]}"
+    else
+      fail "invalid or duplicate Linux release setting"
+    fi
+  done < "$file"
+  [[ -n "$subnet" && -n "$gateway" ]] || fail "incomplete Linux release settings"
+  [[ "${FOUNDRY_OLLAMA_SUBNET-$subnet}" == "$subnet" && "${FOUNDRY_OLLAMA_GATEWAY-$gateway}" == "$gateway" ]] \
+    || fail "shell conflicts with Linux release settings"
+  export FOUNDRY_OLLAMA_SUBNET="$subnet" FOUNDRY_OLLAMA_GATEWAY="$gateway"
+  COMPOSE_FILES+=(-f docker-compose.linux.yml)
+  LINUX_ENABLED=1
+}
+
+check_client_network() {
+  local project names
+  project="$(get_project_name)" || fail "cannot resolve Compose project"
+  names="$(docker network ls --format '{{.Name}}')" || fail "cannot inspect networks"
+  if grep -Fxq -- "${project}_ollama-clients" <<< "$names"; then
+    [[ "$LINUX_ENABLED" == 1 ]] || fail "existing client bridge requires Linux release settings"
+    verify_clients "$project"
+  elif [[ "$LINUX_ENABLED" == 1 ]]; then
+    python3 "$REPO_ROOT/scripts/check_linux_ollama.py" || fail "Linux bridge conflict"
+  fi
+}
+
+verify_clients() {
+  [[ -n "$1" ]] || fail "missing Compose project name"
+  python3 "$REPO_ROOT/scripts/check_linux_ollama.py" --project "$1" \
+    || fail "Linux client bridge or membership mismatch"
 }
 
 compose() {
@@ -484,6 +535,11 @@ print("not_found")
 
 # --- Step 16: RAG smoke query -------------------------------------------------
 run_smoke_query() {
+  if [[ "$NO_MODEL" == 1 ]]; then
+    SMOKE_RESULT="skipped (--no-model)"
+    log "$SMOKE_RESULT"
+    return 0
+  fi
   [[ -n "$REPO_ID" ]] || { log "no --repo-id given, skipping RAG smoke query"; SMOKE_RESULT="skipped (no repo-id)"; return; }
   log "running RAG smoke query against repo_id=$REPO_ID"
   local payload response
@@ -552,6 +608,7 @@ even if a later step like a health-check timing race fails, so evidence is never
 ## Identity
 
 - Release: ${RELEASE_LABEL}
+- Native Linux overlay (1 enabled, 0 disabled): ${LINUX_ENABLED}
 - Approved runtime SHA: ${GIT_SHA}
 - Approved tag/ref: ${REF}
 - Build date: ${BUILD_DATE}
@@ -611,7 +668,9 @@ main() {
   capture_pre_deploy_state
   resolve_and_checkout_ref
   set_release_metadata
+  configure_linux
   render_and_check_config
+  check_client_network
   build_images
   verify_built_image_labels
 
@@ -625,6 +684,9 @@ main() {
   # safe deploy" (build, image provenance) have already passed.
   DEPLOY_STARTED=1
   deploy
+  if [[ "$LINUX_ENABLED" == 1 ]]; then
+    verify_clients "$(get_project_name)"
+  fi
   verify_running_image_labels
   verify_no_running_source_mounts
   health_check_all

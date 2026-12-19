@@ -1167,3 +1167,46 @@ override on recreation, and replace any non-isolated investigation network.
 Host firewall approval and positive client-to-Ollama evidence are pending.
 Complete T307 and remaining T310, then verify the real integrated deployment.
 G1–G6 remain open. Neither acceptance authorizes deployment or inference.
+
+## T316 production refresh support, 2026-12-18
+
+Refs #519 and #535. The operator file selects the Linux overlay for the
+entire refresh. A missing file with an existing project bridge, conflicting
+settings or unexpected attachments stops refresh. The explicit Linux flag
+also requires settings on first setup. The separate gate procedure remains
+opt-in. The model-free switch leaves corpus verification enabled.
+
+- Local checks passed for 27 release script cases and 256 focused Compose,
+  gate configuration, preflight, frontend packaging and Linux checker tests.
+  No Python source, type configuration or Pyright exception changed.
+- Docker passed 111 gate tests. With disposable Python peers and the actual
+  Linux overlay, the release functions validated a fresh bridge, reread the
+  settings in a new shell and verified all three clients after force-recreating
+  one. The general peers reached a controlled listener on 443. The isolated
+  peer had only loopback IPv6 and no route to that listener or host Ollama.
+  The host version endpoint answered locally. All three clients and a general
+  outsider timed out on the gateway before firewall authorization. Probes
+  were removed. This is pre-permission evidence only.
+- Focused review identified recovery for stopped clients and an empty
+  project name. Recovery is documented and an empty name now fails closed.
+- External runtime evidence includes offline size and timeout tests for
+  evidence and gateway responses and disposable identity, mount and capability
+  checks. The contract is unchanged. This does not satisfy integrated T401.
+- Hosted CI belongs to the PR. Windows, production release, firewall efficacy,
+  actual client connectivity, T307, remaining T310 and G1–G6 are pending.
+  No inference was requested.
+
+## T317 production database image selection, 2026-12-18
+
+A network-disabled copy of an existing PG15 cluster showed a collation
+mismatch with the floating image (2.36 stored, 2.41 available). The
+0.8.1-pg15-bookworm image matched both collation and vector extension
+versions. A vector operation succeeded and the copied schema matched the
+Alembic head. No original cluster was started, upgraded or modified.
+
+Production now accepts a tested tag and digest in the operator environment.
+The default remains pg15. Four Compose cases cover portable and production
+rendering with and without a selection. Focused independent review found no
+material issue. Ruff passed for the changed test. Pyright reported 610 errors
+on both trees, with no diagnostics added or removed. No exception changed.
+Verify the digest, cold backup and actual running image at deployment.

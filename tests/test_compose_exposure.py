@@ -455,3 +455,15 @@ def test_linux_clients(tmp_path, prod, investigate):
             assert service["extra_hosts"] == ["host.docker.internal=172.30.219.1"]
         else:
             assert not service.get("extra_hosts")
+
+
+@needs_docker
+@pytest.mark.parametrize("production", [True, False])
+@pytest.mark.parametrize("tag", ["", "0.8.1-pg15-bookworm@sha256:" + "a" * 64])
+def test_pgvector_image_selection(tmp_path, production, tag):
+    files = ["docker-compose.yml"]
+    if production:
+        files.append("docker-compose.prod.yml")
+    config = _render(tmp_path, files, env={"FOUNDRY_PGVECTOR_TAG": tag})
+    expected = tag if production and tag else "pg15"
+    assert config["services"]["postgres"]["image"] == f"pgvector/pgvector:{expected}"

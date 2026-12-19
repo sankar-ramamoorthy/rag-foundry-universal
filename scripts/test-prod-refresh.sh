@@ -52,6 +52,66 @@ expect_success() {
 }
 
 # --- argument parsing -------------------------------------------------------
+# Use a fresh shell for each invocation as successive releases do.
+export TEST_ROOT="$FIXTURE_DIR/release"
+mkdir "$TEST_ROOT"
+settings="$TEST_ROOT.linux.env"
+linux_case='
+  source "$1"
+  REPO_ROOT="$TEST_ROOT"
+  unset FOUNDRY_OLLAMA_SUBNET FOUNDRY_OLLAMA_GATEWAY
+  docker() { [[ "$*" == "network ls --format {{.Name}}" ]]; printf "%s\n" "${existing:-bridge}"; }
+  get_project_name() { echo release; }
+'
+expect_success "portable release retains two files" bash -c "$linux_case"'
+  configure_linux
+  check_client_network
+  [[ "${COMPOSE_FILES[*]}" == "-f docker-compose.yml -f docker-compose.prod.yml" ]]
+' _ "$TARGET"
+expect_fail "existing bridge without settings" bash -c "$linux_case"'
+  existing=release_ollama-clients
+  configure_linux
+  check_client_network
+' _ "$TARGET"
+expect_fail "explicit Linux needs persistent settings" bash -c "$linux_case"'
+  parse_args --ref main --release test --check --linux
+  configure_linux
+' _ "$TARGET"
+echo FOUNDRY_OLLAMA_SUBNET=172.30.219.0/29 > "$settings"
+expect_fail "partial settings" bash -c "$linux_case configure_linux" _ "$TARGET"
+echo FOUNDRY_OLLAMA_GATEWAY=172.30.219.1 >> "$settings"
+for existing in bridge release_ollama-clients; do
+  export existing
+  expect_success "persistent overlay and correct checker for $existing" bash -c "$linux_case"'
+    python3() {
+      [[ "$1" == "$REPO_ROOT/scripts/check_linux_ollama.py" ]] || return 1
+      shift
+      if [[ "$existing" == bridge ]]; then [[ $# == 0 ]] || return 1; else [[ "$*" == "--project release" ]] || return 1; fi
+      checked=yes
+    }
+    configure_linux
+    check_client_network
+    [[ "$checked" == yes && "${COMPOSE_FILES[*]}" == "-f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.linux.yml" ]]
+    env | grep -qx FOUNDRY_OLLAMA_GATEWAY=172.30.219.1
+    env | grep -qx FOUNDRY_OLLAMA_SUBNET=172.30.219.0/29
+  ' _ "$TARGET"
+done
+expect_fail "empty project cannot fall back to free-network check" bash -c "$linux_case verify_clients \"\"" _ "$TARGET"
+expect_fail "drifted live network" bash -c "$linux_case"'
+  python3() { return 1; }
+  configure_linux
+  check_client_network
+' _ "$TARGET"
+expect_fail "conflicting shell" bash -c "$linux_case FOUNDRY_OLLAMA_GATEWAY=10.0.0.1; configure_linux" _ "$TARGET"
+echo FOUNDRY_OLLAMA_GATEWAY=172.30.219.1 >> "$settings"
+expect_fail "duplicate setting" bash -c "$linux_case configure_linux" _ "$TARGET"
+expect_success "model-free refresh retains corpus ID and skips POST" bash -c "$linux_case"'
+  parse_args --ref main --release test --deploy --repo-id sample --no-model
+  curl() { exit 1; }
+  run_smoke_query
+  [[ "$REPO_ID" == sample && "$SMOKE_RESULT" == "skipped (--no-model)" ]]
+' _ "$TARGET"
+
 
 expect_fail "missing --ref is rejected" \
   bash -c "source '$TARGET'; parse_args --release x --check"

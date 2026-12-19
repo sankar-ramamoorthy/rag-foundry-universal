@@ -150,7 +150,8 @@ depend on model choice and repository size; no universal minimum is claimed here
 
 On native Linux, review the [Ollama bridge and host firewall requirements](DOCS/deployment/production-docker-compose.md#native-linux-ollama-access)
 before using local Ollama. If using the optional Linux override, select it
-explicitly for each Compose command.
+explicitly for each manual Compose command. Production refresh reads the
+operator file beside the checkout. Pass `--linux` to require it.
 
 The example below uses local Ollama accessible from the containers at
 `http://host.docker.internal:11434`. Commands use Bash. Review
