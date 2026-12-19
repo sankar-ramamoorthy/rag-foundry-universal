@@ -6,6 +6,10 @@ Routine content edits are tracked by `git log`, not here; this file is
 for changes that affect how the knowledge base itself is organized or
 governed.
 
+## 2026-12-19
+
+Published [ADR-059](/DOCS/adr/ADR-059-product-api-is-the-supported-interface-for-external-agents.md) separately from [PR #482](https://github.com/sankar-ramamoorthy/rag-foundry-universal/pull/482). The December 4 acceptance stands. A dated note identifies the remaining difference between the product API and the investigation gate.
+
 ## 2026-12-11
 
 Added the [gateway cancellation and capture operator guidance](/DOCS/deployment/gateway-cancellation-and-capture.md) (spec 022 slice 6, #516) and reconciled [ADR-060](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md)'s provider-transport description with the accepted direct HTTP adapter architecture. Documentation only.
