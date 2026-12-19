@@ -12,6 +12,10 @@ aliases: [Docs Index, DOCS MOC]
 This routes to where the knowledge lives — it doesn't restate it. If a fact
 here goes stale, fix the routing, not by copying content into this file.
 
+## Strategy
+
+The [four-horizon strategic index](/DOCS/strategic-index.md) connects the [December 19 review](/DOCS/audit/2026-12-19-strategic-preservation-review.md) to the governing decisions, evidence and [MCP discussion](/DOCS/notes/2026-12-12-mcp-strategic-discussion.md).
+
 ## Status
 
 The November 10-11 [engineering retrospective](/DOCS/notes/2026-11-11-two-day-engineering-review.md)
