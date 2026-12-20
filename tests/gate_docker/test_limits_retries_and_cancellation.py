@@ -353,6 +353,32 @@ def test_no_route_retries_a_failed_request(lab, mode):
     assert len(seen["orch"]) == 1 and len(seen["runtime"]) == 2
 
 
+def _attempt_report(lab, mark, label, counted):
+    """Shown only when an attempt count is wrong (#543). Separates a mock that
+    was not yet listening, a request that never reached either mock, and a log
+    read that was early: it lists what each mock recorded (no headers, so no
+    credentials), whether each had logged `listening`, the count again now
+    against the count the assertion saw, and the gate's own log."""
+    lines = [f"{label}: the assertion counted {counted} attempts; expected 8"]
+    now = 0
+    for short, seen in lab.seen_since(mark).items():
+        now += len(seen)
+        events = lab.events(short)
+        kinds = [e.get("ev") for e in events]
+        lines.append(
+            f"  {short}: {len(seen)} attempts; "
+            f"listening logged: {'listening' in kinds}; events: {kinds}"
+        )
+        lines += [f"    {e.get('method')} {e.get('target')}" for e in seen]
+    lines.append(
+        f"recounted now: {now} "
+        "(higher than the assertion saw: the log was read too early)"
+    )
+    lines.append("gate log (last 40 lines):")
+    lines += lab.logs("gatemulti").splitlines()[-40:]
+    return "\n".join(lines)
+
+
 def test_an_upstream_name_with_two_addresses_is_still_attempted_once(lab):
     """The case that makes `proxy_next_upstream off` matter: one name resolving
     to two servers. nginx's default would fail over to the second server."""
@@ -373,7 +399,8 @@ def test_an_upstream_name_with_two_addresses_is_still_attempted_once(lab):
             )
             assert result["status"] == 502
         seen = lab.seen_since(mark)
-        assert len(seen["m1"]) + len(seen["m2"]) == 8
+        counted = len(seen["m1"]) + len(seen["m2"])
+        assert counted == 8, _attempt_report(lab, mark, "POST", counted)
 
         # nginx retries an idempotent request on a connection error by default;
         # a model call is POST, which it retries only when told `non_idempotent`.
@@ -390,7 +417,8 @@ def test_an_upstream_name_with_two_addresses_is_still_attempted_once(lab):
             )
             assert result["status"] == 502
         seen = lab.seen_since(mark)
-        assert len(seen["m1"]) + len(seen["m2"]) == 8
+        counted = len(seen["m1"]) + len(seen["m2"])
+        assert counted == 8, _attempt_report(lab, mark, "GET", counted)
     finally:
         for short in ("gatemulti", "m1", "m2"):
             lab.remove(short)
