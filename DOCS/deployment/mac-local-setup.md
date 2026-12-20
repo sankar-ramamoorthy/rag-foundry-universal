@@ -127,15 +127,46 @@ private, so ask the owner for access. Its install guide
 ([docs/install.md](https://github.com/sankar-ramamoorthy/periagent/blob/main/docs/install.md))
 starts from a working install made with this page.
 
-Two things differ on a Mac:
+Once it is installed, use the React UI at **http://127.0.0.1:8080**. Investigate
+is not in the Gradio UI on port 7860.
+
+On a Mac, note:
 
 - In `.env`, replace the template's registry with
   `MODELS_CONFIG_PATH=/app/llm_service/models.yaml`. The local-only registry
   declares no model endpoint, so Investigate would list no models. The Ask menu
   then also shows the other entries of the universal registry, including cloud
   providers that fail without their keys.
-- PeriAgent is built for `linux/amd64` only and runs under Docker Desktop's
-  emulation on Apple Silicon. This has not been tried.
+- The local Ollama connection is listed as `windowsollamalocal`. The name is
+  historical; on a Mac it means the Ollama running on your Mac.
+- PeriAgent builds for the machine's own processor, `arm64` on Apple Silicon.
+  It has not been built or run on a Mac.
+- The integrated preflight requires the gate and the orchestrator to carry the
+  same Git commit label. The `foundry` command in the install guide sets it.
+  After updating this repository, rebuild both with `foundry up --build -d` and
+  run the preflight again.
+
+### Stop and resume with Investigate
+
+The commands in the next section cover Ask only. With Investigate installed,
+stop PeriAgent first, from its folder, then Foundry, from this one (`foundry` is
+the command defined in the install guide; define it again in a new terminal):
+
+```bash
+docker compose --env-file /path/to/foundry-runtime.env --env-file /path/to/foundry-policy.env \
+  -f compose.yaml -f compose.foundry.yaml stop   # in the PeriAgent folder
+foundry stop                                     # in this folder
+```
+
+To resume, start Foundry first, then PeriAgent:
+
+```bash
+foundry up -d                                    # in this folder
+docker compose --env-file /path/to/foundry-runtime.env --env-file /path/to/foundry-policy.env \
+  -f compose.yaml -f compose.foundry.yaml up --no-build -d   # in the PeriAgent folder
+```
+
+Run the integrated preflight again after resuming.
 
 ## Stop and resume whenever convenient
 
@@ -160,6 +191,11 @@ and run the migration/start commands in step 4 again.
 
 ## If something fails
 
+- **A service is unhealthy on the first start:** several services download their
+  Python dependencies when they first start, which can take longer than the
+  health check allows ([#41](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/41)).
+  Follow `docker compose logs -f rag_orchestrator ingestion_service`; once the
+  downloads finish, run the same `up` command again.
 - **Ollama command missing:** open Ollama and finish its CLI installation, then
   reopen Terminal.
 - **Model missing:** run `ollama list` and repeat the two pull commands above.
