@@ -353,6 +353,51 @@ def test_no_route_retries_a_failed_request(lab, mode):
     assert len(seen["orch"]) == 1 and len(seen["runtime"]) == 2
 
 
+def _attempt_report(lab, mark, label, counted):
+    """Shown only when an attempt count is wrong (#543). Tells apart a mock that
+    was not yet listening, a log read that was early, a request that never
+    reached a mock, and a connection a mock accepted without recording a request.
+    It lists each mock's events (event names, peer addresses and clock readings
+    only: no headers, bodies or credentials), the addresses the gate resolves for
+    the name, and the gate's access log."""
+    lines = [f"{label}: the assertion counted {counted} attempts; expected 8"]
+    now = 0
+    for short, seen in lab.seen_since(mark).items():
+        now += len(seen)
+        events = lab.events(short)
+        kinds = [e.get("ev") for e in events]
+        lines.append(
+            f"  {short}: {len(seen)} attempts since the mark; "
+            f"listening logged: {'listening' in kinds}; "
+            f"accepted: {kinds.count('accepted')}; "
+            f"no_request: {kinds.count('no_request')}; "
+            f"errors: {kinds.count('error')}"
+        )
+        addresses = lab.inspect(short)["NetworkSettings"]["Networks"]
+        lines.append(
+            "    address: "
+            + ", ".join(f"{n}={v['IPAddress']}" for n, v in addresses.items())
+        )
+        for e in events:
+            fields = {
+                k: v for k, v in e.items() if k in ("peer", "t", "kind", "target")
+            }
+            lines.append(f"    {e.get('ev')} {fields}")
+    if now == counted:
+        lines.append(f"recounted now: {now}, the same as the assertion saw")
+    else:
+        lines.append(f"recounted now: {now}; the assertion saw {counted}")
+    resolved = lab.exec(
+        "gatemulti", "sh", "-c", "getent hosts multi-llm || nslookup multi-llm"
+    )
+    lines.append(
+        "gate resolves multi-llm to: " + (resolved.stdout or resolved.stderr).strip()
+    )
+    lines.append("gate log (last 40 lines):")
+    lines += lab.logs("gatemulti").splitlines()[-40:]
+    return "\n".join(lines)
+
+
 def test_an_upstream_name_with_two_addresses_is_still_attempted_once(lab):
     """The case that makes `proxy_next_upstream off` matter: one name resolving
     to two servers. nginx's default would fail over to the second server."""
@@ -373,7 +418,8 @@ def test_an_upstream_name_with_two_addresses_is_still_attempted_once(lab):
             )
             assert result["status"] == 502
         seen = lab.seen_since(mark)
-        assert len(seen["m1"]) + len(seen["m2"]) == 8
+        counted = len(seen["m1"]) + len(seen["m2"])
+        assert counted == 8, _attempt_report(lab, mark, "POST", counted)
 
         # nginx retries an idempotent request on a connection error by default;
         # a model call is POST, which it retries only when told `non_idempotent`.
@@ -390,7 +436,8 @@ def test_an_upstream_name_with_two_addresses_is_still_attempted_once(lab):
             )
             assert result["status"] == 502
         seen = lab.seen_since(mark)
-        assert len(seen["m1"]) + len(seen["m2"]) == 8
+        counted = len(seen["m1"]) + len(seen["m2"])
+        assert counted == 8, _attempt_report(lab, mark, "GET", counted)
     finally:
         for short in ("gatemulti", "m1", "m2"):
             lab.remove(short)

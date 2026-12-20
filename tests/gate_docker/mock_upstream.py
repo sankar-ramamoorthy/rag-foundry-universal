@@ -47,6 +47,31 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         pass
 
+    # Connection-level evidence (#543). These events are extra: tests count only
+    # `request`, `done` and `client_closed`. They carry the peer address and a
+    # clock reading, never a header or a body.
+    def setup(self):
+        super().setup()
+        emit(
+            ev="accepted",
+            peer=f"{self.client_address[0]}:{self.client_address[1]}",
+            t=round(time.time(), 4),
+        )
+
+    def handle_one_request(self):
+        try:
+            super().handle_one_request()
+        except Exception as exc:
+            emit(ev="error", kind=type(exc).__name__, t=round(time.time(), 4))
+            raise
+        else:
+            if not self.raw_requestline:
+                emit(ev="no_request", t=round(time.time(), 4))
+
+    def finish(self):
+        emit(ev="finished", t=round(time.time(), 4))
+        super().finish()
+
     def _closed(self):
         """True once the peer has closed its side."""
         readable, _, _ = select.select([self.connection], [], [], 0)
