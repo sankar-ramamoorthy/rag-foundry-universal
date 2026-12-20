@@ -61,7 +61,9 @@ The separate runtime token cannot authorize these changes.
   Enable it if necessary, then refresh models. Discovery excludes cloud tags
   and models known to lack completion support.
 - For a new NEAR connection, choose **Set up NEAR AI for the first time**.
-  This checks the key against the fixed cloud-api.near.ai catalog and stores
+  The model catalog is public. Setup checks the key with a random, unused
+  request ID through the [NEAR cost lookup](https://docs.near.ai/cloud/guides/cloud-platform-management)
+  at cloud-platform.near.ai without sending evidence or running inference. It stores
   it once in the model service's private gateway volume (near-key, 0600).
   Existing registry credentials take precedence. There is no readback or
   key replacement on the page. Protect this volume and its backups. Keep

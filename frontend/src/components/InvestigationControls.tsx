@@ -77,6 +77,9 @@ function Operator({
     );
     if (result.ok) refresh();
   }
+  if (window.isSecureContext === false) {
+    return <p>Open Foundry over HTTPS or localhost to configure credentials.</p>;
+  }
   return (
     <details className="advanced">
       <summary>Operator setup</summary>
@@ -115,6 +118,7 @@ function Operator({
                 name="nearKey"
               />
               <small>
+                Checked with cloud-platform.near.ai without running a model.
                 Saved once in private gateway storage for cloud-api.near.ai.
                 Existing keys cannot be replaced here.
               </small>

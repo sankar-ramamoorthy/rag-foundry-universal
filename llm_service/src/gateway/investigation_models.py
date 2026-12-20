@@ -13,7 +13,7 @@ import httpx
 
 from src.core import model_catalog, provider_capture
 from src.core.model_registry import ModelRegistry, get_registry
-from src.gateway import connections, limits
+from src.gateway import connections, limits, near_setup
 from src.gateway.errors import GatewayError
 
 _MODEL = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_.:+-]*(?:/[a-zA-Z0-9_][a-zA-Z0-9_.:+-]*)*")
@@ -37,7 +37,7 @@ def eligible(endpoint: dict) -> bool:
         endpoint["name"] == "near"
         and endpoint["provider"] == "openai"
         and endpoint["api_key_configured"]
-        and endpoint["api_base"].startswith("https://")
+        and endpoint["api_base"].rstrip("/") == near_setup.BASE
     )
 
 

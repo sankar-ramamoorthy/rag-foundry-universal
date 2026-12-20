@@ -18,7 +18,7 @@ def test_selection(client, monkeypatch):
                 },
                 "near": {
                     "provider": "openai",
-                    "api_base": "https://near.example.invalid/v1",
+                    "api_base": "https://cloud-api.near.ai/v1",
                     "api_key": "test-key",
                 },
             },
@@ -99,13 +99,14 @@ def test_near_setup(client, monkeypatch):
         client.put(route, headers={**ADMIN, "x-near-key": "short"}).status_code == 422
     )
 
-    async def catalog(self, url, headers):
-        assert url == "https://cloud-api.near.ai/v1/models"
+    async def probe(self, url, headers, json):
+        assert url == "https://cloud-platform.near.ai/v1/billing/costs"
+        assert list(json) == ["requestIds"] and len(json["requestIds"]) == 1
         if headers["Authorization"] != "Bearer " + key:
             return httpx.Response(401)
-        return httpx.Response(200, json={"data": []})
+        return httpx.Response(200, json={"requests": []})
 
-    monkeypatch.setattr(httpx.AsyncClient, "get", catalog)
+    monkeypatch.setattr(httpx.AsyncClient, "post", probe)
     assert (
         client.put(
             route, headers={**ADMIN, "x-near-key": "invalid-synthetic"}

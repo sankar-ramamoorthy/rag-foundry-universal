@@ -21,9 +21,8 @@ from fastapi.responses import JSONResponse
 
 from src.core import provider_capture
 from src.gateway import body as bodies
-from src.gateway import credentials, limits, pins, settings
+from src.gateway import credentials, investigation_models, limits, pins, settings
 from src.gateway.errors import GatewayError
-from src.gateway import investigation_models
 
 logger = logging.getLogger(__name__)
 
