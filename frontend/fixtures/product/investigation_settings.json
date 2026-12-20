@@ -1,0 +1,6 @@
+{
+  "description": "An authenticated operator approved the configured endpoint.",
+  "request": {"method":"PUT","path":"/v1/product/models/investigation-settings"},
+  "body": {"saved":true},
+  "status":200
+}

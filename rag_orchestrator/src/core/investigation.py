@@ -27,6 +27,7 @@ from uuid import uuid4
 from pydantic import BaseModel, Field
 
 from src.core.config import get_settings
+from src.core.investigation_options import Execution, RuntimeCapabilities
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +78,7 @@ class UpstreamRejection(BaseModel):
 
 
 class UpstreamRun(BaseModel):
+    execution: Optional[Execution] = None
     # "finished" is a run with an answer. "failed" and "cancelled" are ended
     # runs without one; neither is a service failure.
     state: Literal["running", "finished", "failed", "cancelled"]
@@ -111,18 +113,28 @@ class UpstreamCitation(BaseModel):
 
 
 class InvestigationBackend(Protocol):
-    async def submit(self, repo_id: str, generation_id: str, question: str) -> str:
+    async def capabilities(self) -> RuntimeCapabilities | None: ...
+    async def submit(
+        self,
+        repo_id: str,
+        generation_id: str,
+        question: str,
+        selection: Optional[dict] = None,
+    ) -> str:
         """Start a run pinned to `generation_id`; return the service's run ID."""
+        ...
 
     async def status(self, upstream_run_id: str) -> UpstreamRun:
         """Current state of a run, including `failed` and `cancelled`. Raises
         BackendUnavailable when the service cannot be read."""
+        ...
 
     async def citation(
         self, upstream_run_id: str, citation_id: str
     ) -> UpstreamCitation:
         """The recorded, verified text of one citation. Raises CitationNotFound
         or BackendUnavailable."""
+        ...
 
 
 # --- signed run IDs -------------------------------------------------------
@@ -171,7 +183,16 @@ class FixtureBackend:
     """Synthetic runs for integration testing. Everything it returns is
     labeled `evidence_mode: fixture`; it never reads a repository."""
 
-    async def submit(self, repo_id: str, generation_id: str, question: str) -> str:
+    async def capabilities(self) -> None:
+        return None
+
+    async def submit(
+        self,
+        repo_id: str,
+        generation_id: str,
+        question: str,
+        selection: Optional[dict] = None,
+    ) -> str:
         return f"fixture-{uuid4()}"
 
     async def status(self, upstream_run_id: str) -> UpstreamRun:
@@ -216,12 +237,9 @@ def get_backend() -> Optional[InvestigationBackend]:
         url = settings.INVESTIGATION_SERVICE_URL.strip()
         token = settings.INVESTIGATION_SERVICE_TOKEN
         alias = settings.INVESTIGATION_MODEL_ALIAS.strip()
-        if not (url and token and alias):
+        if not (url and token):
             # The model profile is an owner decision: there is no default alias.
-            logger.warning(
-                "INVESTIGATE_BACKEND=http needs the service URL, token and model "
-                "alias; mode disabled"
-            )
+            logger.warning("INVESTIGATE_BACKEND=http needs the service URL and token")
             return None
         from src.core.investigation_http import HttpInvestigationBackend
 

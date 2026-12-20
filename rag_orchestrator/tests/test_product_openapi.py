@@ -98,7 +98,9 @@ def test_generation_is_required_on_every_pinned_route():
             "/readiness"
         ):
             continue
-        if path.startswith("/v1/product/models"):
+        if path == "/v1/product/investigation-options" or path.startswith(
+            "/v1/product/models"
+        ):
             continue  # issue #490: not repository-scoped; no evidence involved
         operation = next(iter(item.values()))
         if path.endswith("/ask"):

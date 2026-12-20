@@ -140,6 +140,16 @@ async def _fetch_openai_compatible(entry: Dict[str, Any]) -> List[CatalogEntry]:
     )
 
 
+def _text_model(model: Dict[str, Any]) -> bool:
+    """Reject known non-text NEAR models. Some catalogs omit modalities."""
+    return all(
+        field not in model or (
+            isinstance(model[field], list) and "text" in model[field]
+        )
+        for field in ("input_modalities", "output_modalities")
+    )
+
+
 async def _fetch_openai_endpoint(entry: Dict[str, Any]) -> List[CatalogEntry]:
     """A named OpenAI-compatible endpoint (e.g. NEAR AI): GET <api_base>/models
     with the endpoint's own credentials (issue #490). Advisory only."""
@@ -149,7 +159,11 @@ async def _fetch_openai_endpoint(entry: Dict[str, Any]) -> List[CatalogEntry]:
         resp.raise_for_status()
         data = resp.json()
     return sorted(
-        (CatalogEntry(id=m["id"], free=None) for m in data.get("data", [])),
+        (
+            CatalogEntry(id=m["id"], free=None)
+            for m in data.get("data", [])
+            if not entry.get("_text_only") or _text_model(m)
+        ),
         key=lambda e: e.id,
     )
 

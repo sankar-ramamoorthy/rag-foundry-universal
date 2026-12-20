@@ -405,3 +405,106 @@ describe("long runs", () => {
     expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
   });
 });
+
+import menu from "../fixtures/product/investigation_options.json";
+
+it("switches exact models and resets overrides without changing the previous run", async () => {
+  const user = userEvent.setup();
+  const api = enabledApi({
+    investigationOptions: vi.fn(async () =>
+      ok(menu.body as Schemas["InvestigationOptions"]),
+    ),
+    getInvestigation: vi.fn(async () =>
+      ok(
+        finished({
+          execution: {
+            gateway: {
+              connection: "localdev",
+              model: "ollama/alpha",
+              kind: "ollama",
+            },
+            token_usage: {
+              reported: { prompt_tokens: 0, completion_tokens: null },
+            },
+            cost: { charged: "0.020000", complete: false },
+          },
+        }),
+      ),
+    ),
+  });
+  render(
+    <InvestigatePanel
+      api={api}
+      repoId={REPO_A}
+      generationId={GEN_A}
+      onOpenSource={() => {}}
+      onStale={() => {}}
+      pollMs={1}
+    />,
+  );
+  await user.type(screen.getByLabelText("Question"), "What changed?");
+  const submit = screen.getByRole("button", { name: "Investigate" });
+  expect(submit).toBeDisabled();
+  const connection = await screen.findByLabelText("Investigation connection");
+  const model = screen.getByLabelText("Investigation model");
+  await user.selectOptions(connection, "localdev");
+  await user.selectOptions(model, "alpha");
+  await user.selectOptions(screen.getByLabelText(/Action mode/), "native");
+  await user.click(submit);
+  await screen.findByText(/ollama\/alpha/);
+  expect(screen.getByText(/input 0 · output Not reported/)).toBeInTheDocument();
+  expect(screen.getByText(/0.020000/)).toBeInTheDocument();
+  await user.selectOptions(model, "beta");
+  await user.click(submit);
+  await user.selectOptions(connection, "near");
+  expect(submit).toBeDisabled();
+  await user.selectOptions(model, "org/chat");
+  await user.click(submit);
+  expect(api.startInvestigation.mock.calls.map((call) => call[3])).toEqual([
+    {
+      connection: "localdev",
+      model: "alpha",
+      limits: { action_mode: "native" },
+    },
+    { connection: "localdev", model: "beta" },
+    { connection: "near", model: "org/chat" },
+  ]);
+});
+
+it("clears one-time credentials and keeps them out of the investigation payload", async () => {
+  const user = userEvent.setup();
+  const api = enabledApi({
+    investigationOptions: vi.fn(async () =>
+      ok(menu.body as Schemas["InvestigationOptions"]),
+    ),
+    configureInvestigation: vi.fn(async () => ok({ saved: true })),
+  });
+  render(
+    <InvestigatePanel
+      api={api}
+      repoId={REPO_A}
+      generationId={GEN_A}
+      onOpenSource={() => {}}
+      onStale={() => {}}
+      pollMs={1}
+    />,
+  );
+  await user.click(await screen.findByText("Operator setup"));
+  await user.selectOptions(
+    screen.getByLabelText("Operator action"),
+    "initialize_near",
+  );
+  const key = screen.getByLabelText(/NEAR API key/);
+  const secret = screen.getByLabelText("Gateway admin secret");
+  await user.type(key, "synthetic-provider");
+  await user.type(secret, "synthetic-admin");
+  await user.click(screen.getByText("Apply operator change"));
+  expect(api.configureInvestigation).toHaveBeenCalledWith(
+    { action: "initialize_near" },
+    "synthetic-admin",
+    "synthetic-provider",
+  );
+  expect(key).toHaveValue("");
+  expect(secret).toHaveValue("");
+  expect(api.startInvestigation).not.toHaveBeenCalled();
+});

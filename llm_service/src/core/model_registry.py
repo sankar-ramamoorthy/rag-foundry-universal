@@ -158,6 +158,16 @@ def _apply_policy(
 
 
 class ModelRegistry:
+    def _load_saved_connection(self) -> None:
+        # A configured endpoint always wins. Never attach the saved key
+        # to an address supplied by a model file or a browser.
+        if "near" not in self._endpoints:
+            from src.gateway.near_setup import saved_endpoint
+
+            saved = saved_endpoint()
+            if saved:
+                self._endpoints["near"] = saved
+
     def __init__(
         self, config: Dict[str, Any], policy: Optional[Dict[str, Any]] = None
     ):
@@ -207,6 +217,8 @@ class ModelRegistry:
                 and not _declares_unset_key(value)
             ):
                 self._endpoints[name] = dict(value)
+
+        self._load_saved_connection()
 
         # Issue #488: endpoint/alias credentials must never reach a capture
         # record, whatever their variable names are.

@@ -21,8 +21,9 @@ from fastapi.responses import JSONResponse
 
 from src.core import provider_capture
 from src.gateway import body as bodies
-from src.gateway import connections, credentials, limits, pins, settings
+from src.gateway import credentials, limits, pins, settings
 from src.gateway.errors import GatewayError
+from src.gateway import investigation_models
 
 logger = logging.getLogger(__name__)
 
@@ -149,7 +150,9 @@ async def create_pin(request: Request) -> JSONResponse:
             "expires_at": datetime.fromtimestamp(
                 claims.expires_at, tz=timezone.utc
             ).isoformat(),
-            "connection": claims.name,
+            "connection": investigation_models.pin_selector(
+                claims.identity_kind, claims.name, body["model"]
+            ),
             "model": claims.route,
             "context_window": claims.context_window,
             "max_output_tokens": claims.max_output_tokens,
@@ -169,7 +172,7 @@ async def get_limits(request: Request) -> JSONResponse:
             {
                 "ceilings": current["ceilings"],
                 "pin_margin_seconds": limits.PIN_MARGIN_SECONDS,
-                "connections": connections.list_approved(current),
+                "connections": investigation_models.advertised(current),
             }
         )
     except GatewayError as err:
@@ -201,3 +204,23 @@ async def revoke(request: Request) -> JSONResponse:
         )
     logger.warning("gateway: every pin was revoked")
     return _reply({"revoked": True})
+
+
+@router.put("/admin/near")
+async def initialize_near(request: Request) -> JSONResponse:
+    """Write once, independently of endpoint approval. No key in JSON or URLs."""
+    from src.gateway import near_setup
+
+    try:
+        _admin(request)
+        if not await near_setup.provision(request.headers.get("x-near-key", "")):
+            raise GatewayError.of(
+                "invalid_request", "NEAR is configured or the key is invalid"
+            )
+        return _reply({"saved": True})
+    except GatewayError as err:
+        return _error(err)
+    except OSError:
+        return _error(
+            GatewayError.of("gateway_unavailable", "Cannot save the NEAR connection")
+        )

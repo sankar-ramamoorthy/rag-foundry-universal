@@ -271,3 +271,11 @@ def health_check() -> dict:
         "default_provider": DEFAULT_LLM_PROVIDER,
         "ollama_model": OLLAMA_MODEL,
     }
+
+
+@app.get("/v1/models/investigation")
+async def investigation_inventory(refresh: bool = False) -> dict:
+    """Model IDs for the two Investigate providers. No approval information."""
+    from src.gateway.investigation_models import discover
+
+    return await discover(refresh)

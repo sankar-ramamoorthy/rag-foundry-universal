@@ -1,0 +1,17 @@
+{
+  "description": "Explicit investigation candidates and supported controls.",
+  "request": {"method":"GET","path":"/v1/product/investigation-options"},
+  "body": {
+    "permitted_repo_ids":["00000000-0000-4000-8000-000000000001"],
+    "targets":[
+      {"connection":"localdev","model":"alpha","kind":"ollama"},
+      {"connection":"localdev","model":"beta","kind":"ollama"},
+      {"connection":"near","model":"org/chat","kind":"hosted"}
+    ],
+    "settings_by_kind":{
+      "ollama":{"action_mode":{"available":true,"type":"category","group":"limits","values":["json","native"],"default":"json"}},
+      "hosted":{"max_tokens":{"available":true,"type":"int","group":"model_settings","minimum":1,"maximum":32768,"ceiling":8192}}
+    }
+  },
+  "status":200
+}
