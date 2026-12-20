@@ -354,11 +354,12 @@ def test_no_route_retries_a_failed_request(lab, mode):
 
 
 def _attempt_report(lab, mark, label, counted):
-    """Shown only when an attempt count is wrong (#543). Separates a mock that
-    was not yet listening, a request that never reached either mock, and a log
-    read that was early: it lists what each mock recorded (no headers, so no
-    credentials), whether each had logged `listening`, the count again now
-    against the count the assertion saw, and the gate's own log."""
+    """Shown only when an attempt count is wrong (#543). Tells apart a mock that
+    was not yet listening, a log read that was early, a request that never
+    reached a mock, and a connection a mock accepted without recording a request.
+    It lists each mock's events (event names, peer addresses and clock readings
+    only: no headers, bodies or credentials), the addresses the gate resolves for
+    the name, and the gate's access log."""
     lines = [f"{label}: the assertion counted {counted} attempts; expected 8"]
     now = 0
     for short, seen in lab.seen_since(mark).items():
@@ -366,13 +367,31 @@ def _attempt_report(lab, mark, label, counted):
         events = lab.events(short)
         kinds = [e.get("ev") for e in events]
         lines.append(
-            f"  {short}: {len(seen)} attempts; "
-            f"listening logged: {'listening' in kinds}; events: {kinds}"
+            f"  {short}: {len(seen)} attempts since the mark; "
+            f"listening logged: {'listening' in kinds}; "
+            f"accepted: {kinds.count('accepted')}; "
+            f"no_request: {kinds.count('no_request')}; "
+            f"errors: {kinds.count('error')}"
         )
-        lines += [f"    {e.get('method')} {e.get('target')}" for e in seen]
+        addresses = lab.inspect(short)["NetworkSettings"]["Networks"]
+        lines.append(
+            "    address: "
+            + ", ".join(f"{n}={v['IPAddress']}" for n, v in addresses.items())
+        )
+        for e in events:
+            fields = {
+                k: v for k, v in e.items() if k in ("peer", "t", "kind", "target")
+            }
+            lines.append(f"    {e.get('ev')} {fields}")
+    if now == counted:
+        lines.append(f"recounted now: {now}, the same as the assertion saw")
+    else:
+        lines.append(f"recounted now: {now}; the assertion saw {counted}")
+    resolved = lab.exec(
+        "gatemulti", "sh", "-c", "getent hosts multi-llm || nslookup multi-llm"
+    )
     lines.append(
-        f"recounted now: {now} "
-        "(higher than the assertion saw: the log was read too early)"
+        "gate resolves multi-llm to: " + (resolved.stdout or resolved.stderr).strip()
     )
     lines.append("gate log (last 40 lines):")
     lines += lab.logs("gatemulti").splitlines()[-40:]
