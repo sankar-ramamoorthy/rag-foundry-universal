@@ -28,14 +28,23 @@ address, token, secret or model, and none is sent to the browser.
 | `INVESTIGATE_RUN_SECRET` | A long random string. It signs run IDs so a run can only be read back through the repository and generation it was started for. Required for any backend. Changing it makes open run IDs unreadable. |
 | `INVESTIGATION_SERVICE_URL` | Address of the investigation service, reachable from the orchestrator only. `http` backend. |
 | `INVESTIGATION_SERVICE_TOKEN` | Bearer token the service expects. `http` backend. |
-| `INVESTIGATION_MODEL_ALIAS` | The name of an **approved gateway connection**. Every run uses it, and choosing it is the operator's decision. `http` backend. |
+| `INVESTIGATION_MODEL_ALIAS` | Optional. The name of an **approved gateway connection**, used only for submissions that select no connection and model. The React UI selects both for each run. `http` backend. |
 | `INVESTIGATE_DEADLINE_SECONDS` | Per-call deadline to the service, default 120. |
 
-With `http`, if any of the URL, token or alias is missing the mode stays off
-and the orchestrator logs why. Commented entries for all of these are in
+With `http`, if the URL or token is missing the mode stays off and the
+orchestrator logs why. Commented entries for all of these are in
 `.env.example`.
 
 ## The model connection
+
+Since [PR #541](https://github.com/sankar-ramamoorthy/rag-foundry-universal/pull/541)
+the React UI discovers models and the user picks a connection and model for each
+run. It lists the standard local Ollama endpoint and a configured NEAR AI
+endpoint, once approved. **Operator setup** on the same page approves an
+endpoint, sets up NEAR AI for the first time and declares prices; see
+[model selection](/specs/023-periagent-investigate-v1/runtime-model-selection.md).
+Discovery reads the registry's `endpoints`, which the Mac local-only registry
+does not declare. The rest of this section also applies to the optional alias.
 
 Every submission goes through the Foundry gateway (`llm_endpoint: "foundry"`).
 There is no option to use the service's own direct model aliases, and a refused
@@ -50,17 +59,18 @@ run is not retried another way.
   {"approve": [{"kind": "alias", "name": "<connection name>"}]}
   ```
 
-  Use a model alias, so that the name stands for exactly one model. The
+  For `INVESTIGATION_MODEL_ALIAS` use a model alias, so that the name stands
+  for exactly one model. An endpoint approval covers every model on it. The
   [price declaration guide](/DOCS/deployment/gateway-price-declarations.md)
   describes the same administrator route.
 - **Check the name.** `GET /v1/gateway/limits`, with the gateway caller token,
-  lists the approved connections. `INVESTIGATION_MODEL_ALIAS` must be one of
-  those names.
+  lists the approved connections. `INVESTIGATION_MODEL_ALIAS`, if set, must be
+  one of those names.
 - **The service needs the gateway too.** It must be configured with the
   gateway's address and caller token. The token volume, the isolated network and
   a [preflight](/DOCS/deployment/production-docker-compose.md#investigation-preflight-spec-023-t306)
-  are built ([spec 023](/specs/023-periagent-investigate-v1/spec.md), phase 3,
-  #535) and verified only offline; none of it is deployed.
+  are described in [spec 023](/specs/023-periagent-investigate-v1/spec.md)
+  (phase 3, #535).
 
 ### Moving from a direct model alias
 
@@ -98,8 +108,8 @@ model.
 ## What to expect from the real service
 
 These come from the service's contract (0.12.0-draft, the sole version Foundry
-reads; see [spec 023](/specs/023-periagent-investigate-v1/spec.md)), not from a
-run:
+reads; see [spec 023](/specs/023-periagent-investigate-v1/spec.md)). Most have
+not been checked against a run:
 
 - **One active run at a time.** A second submission while one is running is
   shown as "Another investigation is running. Try again when it finishes."
@@ -139,13 +149,14 @@ turning Investigate on does not change that.
 
 ## Verification state
 
-The adapter is tested against mock transports. Contract tests check what it
-sends and reads against Foundry's own definitions and always run. The
-comparison with the service's private contract file is run locally with
-`scripts/check_investigation_contract.py`, which fails if the file is absent or
-not the pinned one. A gateway run is tested offline through the product routes.
-Nothing has been run against the real service, the gateway or any model: the
-six integrated gates in spec 023 (isolation, gateway, evidence service,
-cancellation, provider accounting, answer quality) are all open. Run
-settings, accounting and cancellation are not built
-([spec 023](/specs/023-periagent-investigate-v1/spec.md), later phases).
+The adapter is tested against mock transports, with contract tests for what it
+sends and reads. The comparison with the service's private contract file is run
+locally with `scripts/check_investigation_contract.py`, which fails if the file
+is absent or not the pinned one.
+
+As of 2026-12-20 one developer deployment on Linux has run the real service
+through the gateway with local and hosted models. Hosted runs returned supported
+findings; no local run has. This is not acceptance: the integrated gates in
+[spec 023](/specs/023-periagent-investigate-v1/spec.md) remain open, a clean
+install and macOS are unverified, and hosted price accounting has not been
+verified. Cancellation from Foundry is not built.

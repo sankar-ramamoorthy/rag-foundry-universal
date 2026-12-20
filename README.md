@@ -158,6 +158,11 @@ before using local Ollama. If using the optional Linux override, select it
 explicitly for each manual Compose command. Production refresh reads the
 operator file beside the checkout. Pass `--linux` to require it.
 
+The steps below set up Ask. Investigate also needs a separate runtime,
+PeriAgent (a private repository, so access is required); its
+[install guide](https://github.com/sankar-ramamoorthy/periagent/blob/main/docs/install.md)
+continues from this quick start. It has not been verified on a clean machine.
+
 The example below uses local Ollama accessible from the containers at
 `http://host.docker.internal:11434`. Commands use Bash. Review
 [the environment template](.env.example) for local or remote host configuration.
