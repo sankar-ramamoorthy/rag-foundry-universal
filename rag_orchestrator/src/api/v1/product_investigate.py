@@ -19,7 +19,8 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from src.api.v1 import product_routes
+from src.api.v1 import product_routes, product_models
+from src.core.investigation_options import Execution, Selection, InvestigationOptions
 from src.api.v1.product_routes import ERRORS, ProductFailure, failure_response
 from src.core import envelope
 from src.core.config import get_settings
@@ -53,6 +54,8 @@ class Capabilities(BaseModel):
 
 
 class InvestigateRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    selection: Optional[Selection] = None
     question: str = Field(min_length=1, max_length=2000)
     generation_id: str
 
@@ -100,6 +103,7 @@ class RejectedCitation(BaseModel):
 
 
 class ProductInvestigation(BaseModel):
+    execution: Optional[Execution] = None
     mode: Literal["investigate"] = "investigate"
     run_id: str
     repo_id: str
@@ -246,6 +250,7 @@ async def _record(
             repo_id=repo_id,
             generation_id=generation_id,
             status=run.state,
+            execution=run.execution,
             failure_code=run.failure_code,
             evidence_mode=run.evidence_mode,
         )
@@ -272,6 +277,7 @@ async def _record(
         repo_id=repo_id,
         generation_id=generation_id,
         status="finished",
+        execution=run.execution,
         outcome=outcome,
         completion_detail=run.completion,
         stop_reason=run.stop_reason,
@@ -285,6 +291,33 @@ async def _record(
         ],
         envelope=env,
     )
+
+
+async def _options(backend, refresh=False):
+    from src.core.investigation import FixtureBackend
+
+    if isinstance(backend, FixtureBackend):
+        return InvestigationOptions(fixture=True)
+    inventory = await product_models._llm_get(
+        "/v1/models/investigation", {"refresh": refresh}
+    )
+    capabilities = await _bounded(backend.capabilities())
+    try:
+        return capabilities.public(inventory)
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise _unavailable("Investigation options are unavailable.") from exc
+
+
+@router.get(
+    "/investigation-options", response_model=InvestigationOptions, responses=ERRORS
+)
+async def investigation_options(refresh: bool = False):
+    try:
+        return await _options(_backend(), refresh)
+    except ProductFailure as exc:
+        return failure_response(exc)
+    except Exception:
+        return failure_response(_unavailable("Investigation options are unavailable."))
 
 
 @router.get("/capabilities", response_model=Capabilities)
@@ -309,9 +342,16 @@ async def start_investigation(repo_id: str, request: InvestigateRequest):
         current = await _current(repo_id)
         if current != request.generation_id:
             raise _stale(current, "before the run started")
-        upstream = await _bounded(
-            backend.submit(repo_id, request.generation_id, request.question)
-        )
+        args = (repo_id, request.generation_id, request.question)
+        if request.selection is not None:
+            options = await _options(backend)
+            try:
+                selection = request.selection.payload(repo_id, options)
+            except ValueError as exc:
+                raise ProductFailure("invalid_request", 400, str(exc)) from exc
+            upstream = await _bounded(backend.submit(*args, selection=selection))
+        else:
+            upstream = await _bounded(backend.submit(*args))
         run_id = sign_run(
             get_settings().INVESTIGATE_RUN_SECRET,
             repo_id,

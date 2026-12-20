@@ -101,6 +101,7 @@ def gw(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("LLM_GATEWAY_TOKEN_DIR", str(tokens))
     for name in (
         "LLM_GATEWAY_TOKEN",
+        "LLM_DEFAULT_ALIAS",
         "LLM_ADMIN_SECRET",
         "OPENAI_ORGANIZATION",
         "OPENAI_ORG_ID",

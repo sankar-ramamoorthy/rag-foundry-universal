@@ -1,16 +1,16 @@
 """Model selection and settings contract for the product UI (issue #490).
 
-Read-only. It reports what llm_service can serve and which settings each kind
+The read paths report what llm_service can serve and which settings each kind
 of endpoint accepts, so the UI renders from server truth. It never gates
 selection: any identifier the registry accepts works whether or not it is
 listed here, and nothing marks a model as qualified. Endpoint addresses and
-credential values are not part of the contract.
+credential values are never returned. Operator writes require gateway authentication.
 """
 
 from typing import Any, Literal, Optional
 
 import httpx
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from src.api.v1.product_routes import (
@@ -230,3 +230,84 @@ async def model_catalog(source: str):
         return failure_response(exc)
     except Exception:
         return unexpected_failure_response()
+
+
+class OperatorPrice(BaseModel):
+    model_config = {"extra": "forbid"}
+    model: str = Field(pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.:+/-]{0,199}$")
+    input_per_million: str = Field(pattern=r"^[0-9]{1,9}(\.[0-9]{1,6})?$")
+    output_per_million: str = Field(pattern=r"^[0-9]{1,9}(\.[0-9]{1,6})?$")
+    valid_until: str = Field(pattern=r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+
+
+class InvestigationSetup(BaseModel):
+    model_config = {"extra": "forbid"}
+    action: Literal["initialize_near", "approve_near", "enable_local", "declare_price"]
+    price: Optional[OperatorPrice] = None
+
+
+class SetupResult(BaseModel):
+    saved: bool
+
+
+@router.put(
+    "/models/investigation-settings", response_model=SetupResult, responses=ERRORS
+)
+async def investigation_setup(change: InvestigationSetup, request: Request):
+    """Narrow operator actions. Only the gateway authenticates the secret.
+    Do not use a generic proxy or return the administrator's settings view."""
+    secret = request.headers.get("x-admin-secret")
+    if not secret or not secret.isascii() or not secret.isprintable():
+        return failure_response(
+            ProductFailure(
+                "invalid_request", 400, "Gateway administrator authentication required."
+            )
+        )
+    headers = {"X-Admin-Secret": secret}
+    route = "settings"
+    if change.action == "initialize_near":
+        key = request.headers.get("x-near-key", "")
+        if not key or not key.isascii() or not key.isprintable():
+            return failure_response(
+                ProductFailure("invalid_request", 400, "Provide a NEAR key.")
+            )
+        headers["X-Near-Key"] = key
+        route = "near"
+        body = {}
+    elif change.action == "approve_near":
+        body = {"approve": [{"kind": "endpoint", "name": "near"}]}
+    elif change.action == "enable_local":
+        body = {"local_ollama": True}
+    elif change.price:
+        price = change.price.model_dump()
+        price.update(currency="USD", model="near/" + change.price.model)
+        body = {"prices": {"declare": [price]}}
+    else:
+        return failure_response(
+            ProductFailure(
+                "invalid_request", 400, "Provide the exact NEAR model and rates."
+            )
+        )
+    try:
+        async with httpx.AsyncClient(
+            trust_env=False, timeout=10, follow_redirects=False
+        ) as client:
+            response = await client.put(
+                f"{get_settings().LLM_SERVICE_URL}/v1/gateway/admin/{route}",
+                headers=headers,
+                json=body,
+            )
+    except (httpx.HTTPError, ValueError):
+        return failure_response(
+            ProductFailure("unavailable", 503, "Gateway settings are unavailable.")
+        )
+    if response.status_code != 200:
+        message = (
+            "Gateway administrator authentication failed."
+            if response.status_code == 403
+            else "Check NEAR connectivity, existing setup and API key."
+            if route == "near"
+            else "Check the gateway endpoint, approval, rates and expiry."
+        )
+        return failure_response(ProductFailure("invalid_request", 400, message))
+    return SetupResult(saved=True)

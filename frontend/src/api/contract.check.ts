@@ -5,6 +5,8 @@
 // widened too: enum values are checked by the Python schema validation, while
 // this catches missing, renamed and mistyped fields.
 import type { Schemas } from "./client";
+import options from "../../fixtures/product/investigation_options.json";
+import setup from "../../fixtures/product/investigation_settings.json";
 import askNoRange from "../../fixtures/product/ask_no_range_citations.json";
 import askOk from "../../fixtures/product/ask_ok.json";
 import askProfiled from "../../fixtures/product/ask_effective_profiled.json";
@@ -65,6 +67,8 @@ export const checked = {
     conforms<Schemas["ProductAsk"]>(askEffective.body),
     conforms<Schemas["ProductAsk"]>(askProfiled.body),
   ],
+  options: conforms<Schemas["InvestigationOptions"]>(options.body),
+  setup: conforms<Schemas["SetupResult"]>(setup.body),
   models: conforms<Schemas["ProductModels"]>(modelsOk.body),
   modelCatalogs: [
     conforms<Schemas["ModelCatalog"]>(modelCatalogOk.body),

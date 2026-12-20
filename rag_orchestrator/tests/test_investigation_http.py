@@ -726,7 +726,7 @@ def test_repr_and_construction_do_not_expose_the_address_or_token():
                 "INVESTIGATION_SERVICE_URL": "https://h",
                 "INVESTIGATION_SERVICE_TOKEN": "t",
             },
-            False,
+            True,
         ),
         (
             {
@@ -738,7 +738,9 @@ def test_repr_and_construction_do_not_expose_the_address_or_token():
         ),
     ],
 )
-def test_http_backend_needs_url_token_and_a_model_alias(monkeypatch, env, expected):
+def test_http_backend_needs_url_token_and_accepts_optional_legacy_alias(
+    monkeypatch, env, expected
+):
     for key in (
         "INVESTIGATION_SERVICE_URL",
         "INVESTIGATION_SERVICE_TOKEN",

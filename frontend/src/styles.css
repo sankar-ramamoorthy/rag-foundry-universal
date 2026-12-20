@@ -68,3 +68,15 @@ main {
 .advanced {
   margin: 0.5rem 0 0.5rem 1rem;
 }
+.invest-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  align-items: start;
+  gap: .8rem;
+  margin: .75rem 0;
+}
+.invest-grid label { display: grid; gap: .25rem; min-width: 0; }
+.invest-grid input, .invest-grid select { min-width: 0; width: 100%; box-sizing: border-box; }
+.invest-grid small { color: #555; }
+.effective dl div { display: flex; gap: .5rem; }
+.effective dd { margin: 0; font-weight: 600; }

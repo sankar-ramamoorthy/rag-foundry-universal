@@ -89,6 +89,44 @@
         "title": "AskRequest",
         "type": "object"
       },
+      "BudgetOffer": {
+        "properties": {
+          "ceiling": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]{1,24}(\\.[0-9]{1,20})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceiling"
+          },
+          "currency": {
+            "const": "USD",
+            "title": "Currency",
+            "type": "string"
+          },
+          "maximum": {
+            "pattern": "^-?[0-9]{1,24}(\\.[0-9]{1,20})?$",
+            "title": "Maximum",
+            "type": "string"
+          },
+          "minimum": {
+            "pattern": "^-?[0-9]{1,24}(\\.[0-9]{1,20})?$",
+            "title": "Minimum",
+            "type": "string"
+          }
+        },
+        "required": [
+          "currency",
+          "minimum",
+          "maximum"
+        ],
+        "title": "BudgetOffer",
+        "type": "object"
+      },
       "Capabilities": {
         "properties": {
           "ask": {
@@ -380,6 +418,206 @@
         "title": "Citation",
         "type": "object"
       },
+      "Control": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "ceiling": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceiling"
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
+          },
+          "group": {
+            "enum": [
+              "limits",
+              "model_settings"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          },
+          "restriction": {
+            "anyOf": [
+              {
+                "const": "only the default value is accepted",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restriction"
+          },
+          "type": {
+            "enum": [
+              "int",
+              "number",
+              "category"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:+/-]{0,255}$",
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "group",
+          "type",
+          "available"
+        ],
+        "title": "Control",
+        "type": "object"
+      },
+      "Cost": {
+        "properties": {
+          "budget": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]{1,24}(\\.[0-9]{1,20})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget"
+          },
+          "charged": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]{1,24}(\\.[0-9]{1,20})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Charged"
+          },
+          "charged_from_reported_usage": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]{1,24}(\\.[0-9]{1,20})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Charged From Reported Usage"
+          },
+          "complete": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complete"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "const": "USD",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "exceeded": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exceeded"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rates"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "remaining": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]{1,24}(\\.[0-9]{1,20})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining"
+          }
+        },
+        "title": "Cost",
+        "type": "object"
+      },
       "DeclarationItem": {
         "properties": {
           "end_line": {
@@ -437,6 +675,63 @@
           "end_line"
         ],
         "title": "DeclarationItem",
+        "type": "object"
+      },
+      "Effective": {
+        "properties": {
+          "ceilings_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceilings Version"
+          },
+          "limits": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Limits",
+            "type": "object"
+          },
+          "model_settings": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Model Settings",
+            "type": "object"
+          }
+        },
+        "title": "Effective",
         "type": "object"
       },
       "EffectiveCapacity": {
@@ -661,6 +956,76 @@
         "title": "EvidenceEnvelope",
         "type": "object"
       },
+      "Execution": {
+        "properties": {
+          "cost": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cost"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "effective": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Effective"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gateway": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Target"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "token_usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "title": "Execution",
+        "type": "object"
+      },
       "GenerationSettings": {
         "additionalProperties": false,
         "description": "Issue #489 (spec 021): allowlisted per-request generation settings.\n\nThe product edge checks shape and range only. Which settings an endpoint\nsupports, and the administrative ceilings, are enforced by llm_service,\nwhich owns the registry; its 422 is relayed with the field named.",
@@ -797,6 +1162,7 @@
         "type": "object"
       },
       "InvestigateRequest": {
+        "additionalProperties": false,
         "properties": {
           "generation_id": {
             "title": "Generation Id",
@@ -807,6 +1173,16 @@
             "minLength": 1,
             "title": "Question",
             "type": "string"
+          },
+          "selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Selection"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -938,6 +1314,95 @@
           "evidence"
         ],
         "title": "InvestigationFinding",
+        "type": "object"
+      },
+      "InvestigationOptions": {
+        "properties": {
+          "cost_budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BudgetOffer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fixture": {
+            "default": false,
+            "title": "Fixture",
+            "type": "boolean"
+          },
+          "permitted_repo_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permitted Repo Ids"
+          },
+          "settings_by_kind": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/Control"
+              },
+              "type": "object"
+            },
+            "propertyNames": {
+              "enum": [
+                "ollama",
+                "hosted"
+              ]
+            },
+            "title": "Settings By Kind",
+            "type": "object"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/Target"
+            },
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "title": "InvestigationOptions",
+        "type": "object"
+      },
+      "InvestigationSetup": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "initialize_near",
+              "approve_near",
+              "enable_local",
+              "declare_price"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OperatorPrice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "InvestigationSetup",
         "type": "object"
       },
       "KindSettings": {
@@ -1179,6 +1644,39 @@
           "is_default"
         ],
         "title": "ModelPreset",
+        "type": "object"
+      },
+      "OperatorPrice": {
+        "additionalProperties": false,
+        "properties": {
+          "input_per_million": {
+            "pattern": "^[0-9]{1,9}(\\.[0-9]{1,6})?$",
+            "title": "Input Per Million",
+            "type": "string"
+          },
+          "model": {
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:+/-]{0,199}$",
+            "title": "Model",
+            "type": "string"
+          },
+          "output_per_million": {
+            "pattern": "^[0-9]{1,9}(\\.[0-9]{1,6})?$",
+            "title": "Output Per Million",
+            "type": "string"
+          },
+          "valid_until": {
+            "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ$",
+            "title": "Valid Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "input_per_million",
+          "output_per_million",
+          "valid_until"
+        ],
+        "title": "OperatorPrice",
         "type": "object"
       },
       "OrientGap": {
@@ -1653,6 +2151,16 @@
             ],
             "title": "Evidence Mode",
             "type": "string"
+          },
+          "execution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Execution"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "failure_code": {
             "anyOf": [
@@ -2158,6 +2666,48 @@
         "title": "ProductSource",
         "type": "object"
       },
+      "Rates": {
+        "properties": {
+          "input_per_million": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]{1,24}(\\.[0-9]{1,20})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Per Million"
+          },
+          "output_per_million": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]{1,24}(\\.[0-9]{1,20})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Per Million"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Until"
+          }
+        },
+        "title": "Rates",
+        "type": "object"
+      },
       "Readiness": {
         "properties": {
           "commit_sha": {
@@ -2229,6 +2779,34 @@
         "title": "RejectedCitation",
         "type": "object"
       },
+      "ReportedTokens": {
+        "properties": {
+          "completion_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion Tokens"
+          },
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Tokens"
+          }
+        },
+        "title": "ReportedTokens",
+        "type": "object"
+      },
       "ResolvedIdentifier": {
         "properties": {
           "alias": {
@@ -2289,6 +2867,61 @@
         "title": "ResolvedIdentifier",
         "type": "object"
       },
+      "Selection": {
+        "additionalProperties": false,
+        "properties": {
+          "connection": {
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:+/-]{0,255}$",
+            "title": "Connection",
+            "type": "string"
+          },
+          "limits": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "title": "Limits",
+            "type": "object"
+          },
+          "model": {
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:+/-]{0,255}$",
+            "title": "Model",
+            "type": "string"
+          },
+          "model_settings": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "title": "Model Settings",
+            "type": "object"
+          }
+        },
+        "required": [
+          "connection",
+          "model"
+        ],
+        "title": "Selection",
+        "type": "object"
+      },
       "SettingsBounds": {
         "properties": {
           "max_tokens": {
@@ -2312,6 +2945,19 @@
         "title": "SettingsBounds",
         "type": "object"
       },
+      "SetupResult": {
+        "properties": {
+          "saved": {
+            "title": "Saved",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "saved"
+        ],
+        "title": "SetupResult",
+        "type": "object"
+      },
       "SkippedCandidate": {
         "properties": {
           "model": {
@@ -2328,6 +2974,116 @@
           "reason"
         ],
         "title": "SkippedCandidate",
+        "type": "object"
+      },
+      "Target": {
+        "properties": {
+          "connection": {
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:+/-]{0,255}$",
+            "title": "Connection",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "ollama",
+              "hosted"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "model": {
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:+/-]{0,255}$",
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection",
+          "model",
+          "kind"
+        ],
+        "title": "Target",
+        "type": "object"
+      },
+      "Usage": {
+        "properties": {
+          "budget": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget"
+          },
+          "charged": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Charged"
+          },
+          "complete": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complete"
+          },
+          "estimated": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportedTokens"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "remaining": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining"
+          },
+          "reported": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportedTokens"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unknown_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Calls"
+          }
+        },
+        "title": "Usage",
         "type": "object"
       },
       "ValidationError": {
@@ -2367,7 +3123,7 @@
   },
   "info": {
     "title": "Foundry product API",
-    "version": "0.8.0"
+    "version": "0.9.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -2388,6 +3144,109 @@
           }
         },
         "summary": "Capabilities",
+        "tags": [
+          "product"
+        ]
+      }
+    },
+    "/v1/product/investigation-options": {
+      "get": {
+        "operationId": "investigation_options_v1_product_investigation_options_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Refresh",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvestigationOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "416": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Requested Range Not Satisfiable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Investigation Options",
         "tags": [
           "product"
         ]
@@ -2469,6 +3328,108 @@
           }
         },
         "summary": "List Models",
+        "tags": [
+          "product"
+        ]
+      }
+    },
+    "/v1/product/models/investigation-settings": {
+      "put": {
+        "description": "Narrow operator actions. Only the gateway authenticates the secret.\nDo not use a generic proxy or return the administrator's settings view.",
+        "operationId": "investigation_setup_v1_product_models_investigation_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvestigationSetup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "416": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Requested Range Not Satisfiable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Investigation Setup",
         "tags": [
           "product"
         ]

@@ -133,6 +133,8 @@ export function makeApi(overrides: Partial<ProductApi> = {}) {
     ),
     resolveModel: vi.fn(async () => ok(resolved)),
     capabilities: vi.fn(async () => ok({ ask: true, investigate: false })),
+    investigationOptions: vi.fn(async () => ok({fixture:true})),
+    configureInvestigation: vi.fn(async () => ok({saved:true})),
     startInvestigation: vi.fn(async () => ok(runningRecord)),
     getInvestigation: vi.fn(async () => ok(partialRecord)),
     getInvestigationCitation: vi.fn(async () => ok(citationText)),

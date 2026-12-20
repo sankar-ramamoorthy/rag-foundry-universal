@@ -26,6 +26,14 @@ This is where ADR/issue/PR-numbered detail belongs — `README.md` links
 here rather than embedding it, so the README stays a stable reference
 document.
 
+## Investigate model selection (2026-12-20)
+
+Phase 6 [#439](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/439)
+covers [per-run selection and accounting](/specs/023-periagent-investigate-v1/runtime-model-selection.md).
+React switched between two installed Ollama models with the same running
+services. Both returned accounting and neither produced findings. Hosted
+acceptance and answer evaluation remain open. This does not close Spec 023.
+
 ## Native Linux networking (2026-12-18)
 
 The owner accepted [T314 networking](/specs/023-periagent-investigate-v1/verification.md#t314-acceptance)

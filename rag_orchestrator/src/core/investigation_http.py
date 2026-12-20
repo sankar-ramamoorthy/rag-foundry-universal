@@ -33,6 +33,7 @@ import httpx
 from pydantic import BaseModel, Field, ValidationError
 
 from src.core.config import get_settings
+from src.core.investigation_options import Execution, RuntimeCapabilities
 from src.core.investigation import (
     BackendBusy,
     BackendRefused,
@@ -144,7 +145,7 @@ class _Failure(BaseModel):
     code: str
 
 
-class _Run(BaseModel):
+class _Run(Execution):
     model_config = {"extra": "ignore"}
 
     status: str
@@ -201,6 +202,15 @@ def _setting_refused(detail: dict) -> str:
     field = detail.get("field")
     if not isinstance(field, str) or field not in _SETTINGS:
         return "The investigation service refused a setting."
+    if field == "max_cost_usd" and detail.get("code") == "unsupported_setting":
+        message = detail.get("message")
+        for prefix, label in {
+            "price_not_declared": "No price is declared for this model.",
+            "price_currency_mismatch": "The declared price must be in USD.",
+            "price_expires_too_soon": "The price expires before this run can finish.",
+        }.items():
+            if isinstance(message, str) and message.startswith(prefix):
+                return label
     limit = detail.get("limit")
     shown = _number(limit)
     if isinstance(limit, list) and len(limit) == 2:
@@ -404,7 +414,21 @@ class HttpInvestigationBackend:
 
     # --- the interface -----------------------------------------------------
 
-    async def submit(self, repo_id: str, generation_id: str, question: str) -> str:
+    async def capabilities(self) -> RuntimeCapabilities:
+        response = await self._request("GET", "/v1/capabilities")
+        if response.status_code != 200:
+            self._fail(response)
+        return self._parse(RuntimeCapabilities, response)
+
+    async def submit(
+        self,
+        repo_id: str,
+        generation_id: str,
+        question: str,
+        selection: Optional[dict] = None,
+    ) -> str:
+        if not selection and not self._alias:
+            raise BackendRefused("Choose a connection and model for this run.")
         response = await self._request(
             "POST",
             "/v1/investigations",
@@ -412,7 +436,7 @@ class HttpInvestigationBackend:
                 "repo_id": repo_id,
                 "question": question,
                 # The name of an approved gateway connection.
-                "model_alias": self._alias,
+                **(selection or {"model_alias": self._alias}),
                 "llm_endpoint": LLM_ENDPOINT,
                 # The generation the user was shown: the service ends the run
                 # `stale_generation` before any model call if it differs.
@@ -431,15 +455,20 @@ class HttpInvestigationBackend:
         if response.status_code != 200:
             self._fail(response)
         run = self._parse(_Run, response)
+        execution = Execution.model_validate(
+            run.model_dump(include=set(Execution.model_fields))
+        )
 
         if run.status in ("queued", "running"):
             return UpstreamRun(
+                execution=execution,
                 state="running",
                 repo_id=run.repo_id,
                 evidence_mode=run.evidence_mode,
             )
         if run.status == "cancelled":
             return UpstreamRun(
+                execution=execution,
                 state="cancelled",
                 repo_id=run.repo_id,
                 evidence_mode=run.evidence_mode,
@@ -447,6 +476,7 @@ class HttpInvestigationBackend:
         if run.status == "failed":
             code = run.failure.code if run.failure else ""
             return UpstreamRun(
+                execution=execution,
                 state="failed",
                 repo_id=run.repo_id,
                 failure_code=code if _CODE.fullmatch(code) else "unknown",
@@ -467,6 +497,7 @@ class HttpInvestigationBackend:
                 "during verification and are not shown"
             )
         return UpstreamRun(
+            execution=execution,
             state="finished",
             repo_id=run.repo_id,
             provenance_repo_id=run.provenance.repo_id,

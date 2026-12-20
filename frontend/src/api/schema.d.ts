@@ -25,6 +25,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/product/investigation-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Investigation Options */
+        get: operations["investigation_options_v1_product_investigation_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/product/models": {
         parameters: {
             query?: never;
@@ -35,6 +52,27 @@ export interface paths {
         /** List Models */
         get: operations["list_models_v1_product_models_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/product/models/investigation-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Investigation Setup
+         * @description Narrow operator actions. Only the gateway authenticates the secret.
+         *     Do not use a generic proxy or return the administrator's settings view.
+         */
+        put: operations["investigation_setup_v1_product_models_investigation_settings_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -338,6 +376,20 @@ export interface components {
              */
             top_k?: number;
         };
+        /** BudgetOffer */
+        BudgetOffer: {
+            /** Ceiling */
+            ceiling?: string | null;
+            /**
+             * Currency
+             * @constant
+             */
+            currency: "USD";
+            /** Maximum */
+            maximum: string;
+            /** Minimum */
+            minimum: string;
+        };
         /** Capabilities */
         Capabilities: {
             /**
@@ -431,6 +483,51 @@ export interface components {
             /** Text Sha256 */
             text_sha256?: string | null;
         };
+        /** Control */
+        Control: {
+            /** Available */
+            available: boolean;
+            /** Ceiling */
+            ceiling?: number | null;
+            /** Default */
+            default?: number | string | null;
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "limits" | "model_settings";
+            /** Maximum */
+            maximum?: number | null;
+            /** Minimum */
+            minimum?: number | null;
+            /** Restriction */
+            restriction?: "only the default value is accepted" | null;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "int" | "number" | "category";
+            /** Values */
+            values?: string[];
+        };
+        /** Cost */
+        Cost: {
+            /** Budget */
+            budget?: string | null;
+            /** Charged */
+            charged?: string | null;
+            /** Charged From Reported Usage */
+            charged_from_reported_usage?: string | null;
+            /** Complete */
+            complete?: boolean | null;
+            /** Currency */
+            currency?: "USD" | null;
+            /** Exceeded */
+            exceeded?: boolean | null;
+            price?: components["schemas"]["Rates"] | null;
+            /** Remaining */
+            remaining?: string | null;
+        };
         /** DeclarationItem */
         DeclarationItem: {
             /** End Line */
@@ -445,6 +542,19 @@ export interface components {
             qualified_name: string;
             /** Start Line */
             start_line: number | null;
+        };
+        /** Effective */
+        Effective: {
+            /** Ceilings Version */
+            ceilings_version?: number | null;
+            /** Limits */
+            limits?: {
+                [key: string]: number | string | null;
+            };
+            /** Model Settings */
+            model_settings?: {
+                [key: string]: number | string | null;
+            };
         };
         /**
          * EffectiveCapacity
@@ -531,6 +641,17 @@ export interface components {
              */
             schema_version?: string;
         };
+        /** Execution */
+        Execution: {
+            cost?: components["schemas"]["Cost"] | null;
+            /** Created At */
+            created_at?: string | null;
+            effective?: components["schemas"]["Effective"] | null;
+            gateway?: components["schemas"]["Target"] | null;
+            token_usage?: components["schemas"]["Usage"] | null;
+            /** Updated At */
+            updated_at?: string | null;
+        };
         /**
          * GenerationSettings
          * @description Issue #489 (spec 021): allowlisted per-request generation settings.
@@ -573,6 +694,7 @@ export interface components {
             generation_id: string;
             /** Question */
             question: string;
+            selection?: components["schemas"]["Selection"] | null;
         };
         /**
          * InvestigationCitationText
@@ -629,6 +751,34 @@ export interface components {
             evidence: components["schemas"]["InvestigationEvidence"][];
             /** Statement */
             statement: string;
+        };
+        /** InvestigationOptions */
+        InvestigationOptions: {
+            cost_budget?: components["schemas"]["BudgetOffer"] | null;
+            /**
+             * Fixture
+             * @default false
+             */
+            fixture?: boolean;
+            /** Permitted Repo Ids */
+            permitted_repo_ids?: string[] | null;
+            /** Settings By Kind */
+            settings_by_kind?: {
+                [key: string]: {
+                    [key: string]: components["schemas"]["Control"];
+                };
+            };
+            /** Targets */
+            targets?: components["schemas"]["Target"][];
+        };
+        /** InvestigationSetup */
+        InvestigationSetup: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "initialize_near" | "approve_near" | "enable_local" | "declare_price";
+            price?: components["schemas"]["OperatorPrice"] | null;
         };
         /** KindSettings */
         KindSettings: {
@@ -720,6 +870,17 @@ export interface components {
             kind: "ollama" | "openai_compatible" | "native";
             /** Model */
             model: string;
+        };
+        /** OperatorPrice */
+        OperatorPrice: {
+            /** Input Per Million */
+            input_per_million: string;
+            /** Model */
+            model: string;
+            /** Output Per Million */
+            output_per_million: string;
+            /** Valid Until */
+            valid_until: string;
         };
         /** OrientGap */
         OrientGap: {
@@ -872,6 +1033,7 @@ export interface components {
              * @enum {string}
              */
             evidence_mode?: "live" | "fixture";
+            execution?: components["schemas"]["Execution"] | null;
             /** Failure Code */
             failure_code?: string | null;
             /** Findings */
@@ -1036,6 +1198,15 @@ export interface components {
             /** Total Lines */
             total_lines?: number | null;
         };
+        /** Rates */
+        Rates: {
+            /** Input Per Million */
+            input_per_million?: string | null;
+            /** Output Per Million */
+            output_per_million?: string | null;
+            /** Valid Until */
+            valid_until?: string | null;
+        };
         /** Readiness */
         Readiness: {
             /** Commit Sha */
@@ -1067,6 +1238,13 @@ export interface components {
             /** Statement */
             statement: string;
         };
+        /** ReportedTokens */
+        ReportedTokens: {
+            /** Completion Tokens */
+            completion_tokens?: number | null;
+            /** Prompt Tokens */
+            prompt_tokens?: number | null;
+        };
         /** ResolvedIdentifier */
         ResolvedIdentifier: {
             /** Alias */
@@ -1087,6 +1265,21 @@ export interface components {
             /** Resolved Model */
             resolved_model: string;
         };
+        /** Selection */
+        Selection: {
+            /** Connection */
+            connection: string;
+            /** Limits */
+            limits?: {
+                [key: string]: number | string;
+            };
+            /** Model */
+            model: string;
+            /** Model Settings */
+            model_settings?: {
+                [key: string]: number | string;
+            };
+        };
         /** SettingsBounds */
         SettingsBounds: {
             /** Max Tokens */
@@ -1096,12 +1289,44 @@ export interface components {
             /** Timeout Seconds */
             timeout_seconds: number;
         };
+        /** SetupResult */
+        SetupResult: {
+            /** Saved */
+            saved: boolean;
+        };
         /** SkippedCandidate */
         SkippedCandidate: {
             /** Model */
             model: string;
             /** Reason */
             reason: string;
+        };
+        /** Target */
+        Target: {
+            /** Connection */
+            connection: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "ollama" | "hosted";
+            /** Model */
+            model: string;
+        };
+        /** Usage */
+        Usage: {
+            /** Budget */
+            budget?: number | null;
+            /** Charged */
+            charged?: number | null;
+            /** Complete */
+            complete?: boolean | null;
+            estimated?: components["schemas"]["ReportedTokens"] | null;
+            /** Remaining */
+            remaining?: number | null;
+            reported?: components["schemas"]["ReportedTokens"] | null;
+            /** Unknown Calls */
+            unknown_calls?: number | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -1137,6 +1362,91 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Capabilities"];
+                };
+            };
+        };
+    };
+    investigation_options_v1_product_investigation_options_get: {
+        parameters: {
+            query?: {
+                refresh?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvestigationOptions"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Requested Range Not Satisfiable */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
                 };
             };
         };
@@ -1202,6 +1512,93 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+        };
+    };
+    investigation_setup_v1_product_models_investigation_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvestigationSetup"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Requested Range Not Satisfiable */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
             /** @description Service Unavailable */

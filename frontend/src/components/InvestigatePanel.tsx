@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Schemas } from "../api/client";
 import type { ApiError, ProductApi } from "../api/productApi";
+import { InvestigationControls, RunDetails } from "./InvestigationControls";
 import { ErrorNotice } from "./ErrorNotice";
 import type { ViewerTarget } from "./SourceViewer";
 
@@ -76,6 +77,8 @@ export function InvestigatePanel({
   onOpenSource: (target: ViewerTarget) => void;
   onStale: () => void;
 }) {
+  // null means loading or unavailable. Only the synthetic fixture needs no selection.
+  const [choice, setChoice] = useState<Schemas["Selection"] | null | undefined>(null);
   const [question, setQuestion] = useState("");
   const [runs, setRuns] = useState<Run[]>([]);
   const [starting, setStarting] = useState(false);
@@ -124,10 +127,12 @@ export function InvestigatePanel({
   async function submit(event: FormEvent) {
     event.preventDefault();
     const text = question.trim();
-    if (!text || starting) return;
+    if (!text || starting || choice === null) return;
     setStarting(true);
     setStartError(null);
-    const result = await api.startInvestigation(repoId, generationId, text);
+    const result = choice
+      ? await api.startInvestigation(repoId, generationId, text, choice)
+      : await api.startInvestigation(repoId, generationId, text);
     if (!mounted.current) return;
     setStarting(false);
     if (!result.ok) {
@@ -151,7 +156,8 @@ export function InvestigatePanel({
         found, what it could not establish, and why it stopped. Partial results
         and runs with no findings are normal outcomes.
       </p>
-      <form onSubmit={submit}>
+      <InvestigationControls api={api} repoId={repoId} onChoice={setChoice} />
+      <form id="investigation-question" onSubmit={submit}>
         <label>
           Question{" "}
           <textarea
@@ -161,7 +167,7 @@ export function InvestigatePanel({
             onChange={(e) => setQuestion(e.target.value)}
           />
         </label>{" "}
-        <button type="submit" disabled={starting || !question.trim()}>
+        <button type="submit" disabled={starting || choice === null || !question.trim()}>
           {starting ? "Starting…" : "Investigate"}
         </button>
       </form>
@@ -266,6 +272,7 @@ function RunView({
   return (
     <article className="answer" aria-label={`Investigation ${record?.run_id ?? run.key}`}>
       <h3>{run.question}</h3>
+      {record?.execution && <RunDetails execution={record.execution} />}
       {run.error ? <ErrorNotice error={run.error} /> : null}
       {record && record.status === "running" && !run.error ? (
         run.timedOut ? (

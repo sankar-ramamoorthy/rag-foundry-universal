@@ -30,6 +30,11 @@ or incorrect. The system analyzes indexed sources without modifying them.
 - **Ask questions and inspect evidence:** Retrieve code and documents with source
   references, and inspect bounded structural checks for supported relationships
   and unresolved gaps. These checks do not certify complete execution-flow evidence.
+- **Investigate a repository in React:** When the separate investigation
+  runtime is enabled, choose an approved local Ollama or hosted NEAR AI
+  model per run. Hosted calls can send evidence off the machine and incur
+  charges. The runtime can finish without findings. Run details show the
+  pinned model, effective settings and available accounting.
 
 **Hardware:** plan for GPU-backed embedding and generation, locally or through
 remote inference endpoints. The current system is not intended as a CPU-friendly

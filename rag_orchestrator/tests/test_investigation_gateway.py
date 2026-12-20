@@ -122,11 +122,15 @@ def _expected_submission():
 
 
 def _gateway_run(body):
-    """The members a gateway run adds, which Foundry does not read yet."""
+    """The members a gateway run adds, including the resolved model."""
     return {
         **body,
         "model_alias": CONNECTION,
-        "gateway": {},
+        "gateway": {
+            "connection": CONNECTION,
+            "model": "ollama/small",
+            "kind": "ollama",
+        },
         "effective": {},
         "token_usage": {},
         "cost": None,
@@ -224,3 +228,169 @@ def test_the_example_environment_file_names_every_investigate_setting():
     # Commented out, with no address, token, secret or model name to copy.
     for name in wanted - {"INVESTIGATE_BACKEND", "INVESTIGATE_DEADLINE_SECONDS"}:
         assert named[name].strip() == "", name
+
+
+def test_explicit_switches_and_accounting(deployment, monkeypatch):
+    from src.api.v1 import product_models
+    from src.core.investigation_options import RuntimeCapabilities
+
+    service, client, _ = deployment
+    candidates = {"localdev": ["alpha", "beta"], "near": ["org/chat"]}
+
+    async def inventory(path, params):
+        assert path == "/v1/models/investigation"
+        return candidates
+
+    controls = {
+        "action_mode": {
+            "type": "category",
+            "group": "limits",
+            "values": ["json", "native"],
+            "available": True,
+        },
+        "max_tokens": {
+            "type": "int",
+            "group": "model_settings",
+            "maximum": 9000,
+            "ceiling": 2048,
+            "available": True,
+        },
+    }
+    permitted = [REPO]
+
+    async def caps(self):
+        return RuntimeCapabilities.model_validate(
+            {
+                "contract_version": "0.12.0-draft",
+                "permitted_repo_ids": permitted,
+                "llm_endpoints": {
+                    "foundry": {
+                        "available": True,
+                        "connections": [
+                            {
+                                "name": name,
+                                "kind": "hosted"
+                                if name.startswith("near/")
+                                else "ollama",
+                            }
+                            for name in [
+                                "localdev/alpha",
+                                "localdev/beta",
+                                "near/org/chat",
+                                "other",
+                                "near/unlisted",
+                            ]
+                        ],
+                        "settings_by_kind": {"ollama": controls, "hosted": controls},
+                    }
+                },
+            }
+        )
+
+    monkeypatch.setattr(product_models, "_llm_get", inventory)
+    monkeypatch.setattr(HttpInvestigationBackend, "capabilities", caps)
+    options = client.get("/v1/product/investigation-options").json()
+    assert len(options["targets"]) == 3
+    url = f"/v1/product/repos/{REPO}/investigations"
+
+    def start(**changes):
+        selection = {"connection": "near", "model": "org/chat", **changes}
+        return client.post(
+            url,
+            json={"generation_id": GEN, "question": QUESTION, "selection": selection},
+        )
+
+    result = None
+    for target in options["targets"]:
+        result = start(
+            connection=target["connection"],
+            model=target["model"],
+            limits={"action_mode": "native"},
+        )
+        assert result.status_code == 200, result.text
+        body = service.submissions[-1]
+        assert body["llm_endpoint"] == "foundry"
+        assert body["model_alias"] == target["connection"] + "/" + target["model"]
+        assert "model_settings" not in body and body["limits"] == {
+            "action_mode": "native"
+        }
+    service.runs = [
+        completed(
+            gateway={
+                "connection": "near",
+                "model": "openai/org/chat",
+                "kind": "hosted",
+                "pin": "private",
+            },
+            effective={
+                "limits": {"action_mode": "native"},
+                "model_settings": {"max_tokens": 1200, "secret": "private"},
+            },
+            token_usage={
+                "reported": {"prompt_tokens": 0, "completion_tokens": None},
+                "unknown_calls": 1,
+            },
+            cost={"currency": "USD", "charged": "0.010000", "complete": False},
+        )
+    ]
+    assert result is not None
+    record = client.get(url + "/" + result.json()["run_id"])
+    assert "private" not in record.text
+    execution = record.json()["execution"]
+    assert execution["gateway"]["model"] == "openai/org/chat"
+    assert execution["token_usage"]["reported"] == {
+        "prompt_tokens": 0,
+        "completion_tokens": None,
+    }
+    assert execution["cost"]["charged"] == "0.010000"
+    assert execution["cost"]["complete"] is False
+    assert start(model="unlisted").status_code == 400
+    assert start(model_settings={"max_tokens": 2049}).status_code == 400
+    assert start(limits={"action_mode": "auto"}).status_code == 400
+    assert start(limits={"max_cost_usd": "1"}).status_code == 400
+    permitted.clear()
+    assert start().status_code == 400
+    assert len(service.submissions) == 3
+
+
+def test_operator_update_is_narrow(deployment, monkeypatch):
+    _, client, _ = deployment
+    seen = []
+
+    async def put(self, url, headers, json):
+        seen.append((url, headers, json))
+        return httpx.Response(200, json={"internal": "private"})
+
+    monkeypatch.setattr(httpx.AsyncClient, "put", put)
+    route = "/v1/product/models/investigation-settings"
+    body = {"action": "approve_near"}
+    assert client.put(route, json=body).status_code == 400
+    headers = {"X-Admin-Secret": "operator"}
+    assert (
+        client.put(route, headers=headers, json={**body, "ceilings": {}}).status_code
+        != 200
+    )
+    assert client.put(route, headers=headers, json=body).json() == {"saved": True}
+    assert len(seen) == 1
+    url, sent, data = seen[0]
+    assert url.endswith("/v1/gateway/admin/settings")
+    assert sent == headers
+    assert data == {"approve": [{"kind": "endpoint", "name": "near"}]}
+    setup = {"action": "initialize_near"}
+    assert client.put(route, headers=headers, json=setup).status_code == 400
+    secrets = {**headers, "X-Near-Key": "synthetic-test-key"}
+    assert client.put(route, headers=secrets, json=setup).json() == {"saved": True}
+    assert seen[-1][0].endswith("/v1/gateway/admin/near")
+    assert seen[-1][1:] == (secrets, {})
+    price = {
+        "model": "org/model",
+        "input_per_million": "1.00",
+        "output_per_million": "2.50",
+        "valid_until": "2027-02-01T00:00:00Z",
+    }
+    update = {"action": "declare_price", "price": price}
+    assert client.put(route, headers=secrets, json=update).json() == {"saved": True}
+    assert seen[-1][1] == headers
+    assert seen[-1][2]["prices"]["declare"] == [
+        {**price, "currency": "USD", "model": "near/org/model"}
+    ]
