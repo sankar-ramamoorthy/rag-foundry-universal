@@ -485,3 +485,74 @@ def test_a_run_that_could_not_read_the_evidence_is_a_normal_result_with_no_findi
     assert body["outcome"] == "none" and body["findings"] == []
     assert body["stop_reason"] == "foundry_unavailable"
     assert body["envelope"]["coverage"] == "unknown"
+
+
+# --- spec 024 (#430): documented findings are not presented as code-backed ---
+
+
+def _finding(*paths):
+    return UpstreamFinding(
+        statement="s",
+        evidence=[
+            UpstreamEvidence(path=path, start_line=1, end_line=2) for path in paths
+        ],
+    )
+
+
+def _record_for(setup, findings):
+    setup.backend = Fake(_run(findings=findings))
+    run_id = _start(setup).json()["run_id"]
+    return _poll(setup, run_id).json()
+
+
+def test_each_finding_shows_the_kind_of_its_evidence(setup):
+    record = _record_for(
+        setup,
+        [
+            _finding("README.md", "docs/use.md"),
+            _finding("app/auth.py"),
+            _finding("app/auth.py", "README.md"),
+            _finding("pyproject.toml"),
+            _finding(),
+        ],
+    )
+    assert [f["evidence_basis"] for f in record["findings"]] == [
+        "documentation_only",
+        "code",
+        "code_and_documentation",
+        "unknown",
+        "unknown",
+    ]
+    assert [e["source_kind"] for e in record["findings"][2]["evidence"]] == [
+        "code",
+        "documentation",
+    ]
+    assert (
+        "1 of 5 findings rest on documentation only and are not confirmed in code"
+        in record["envelope"]["limitations"]
+    )
+    # The service's own limitations stay the service's own.
+    assert not any("documentation" in text for text in record["limitations"])
+
+
+def test_a_run_without_documentation_only_findings_adds_no_note(setup):
+    record = _record_for(setup, [_finding("app/auth.py")])
+    assert not any("documentation" in t for t in record["envelope"]["limitations"])
+
+
+def test_a_recorded_excerpt_carries_its_source_kind(setup):
+    class WithCitation(Fake):
+        async def citation(self, upstream_run_id, citation_id):
+            return UpstreamCitation(
+                repo_id=REPO,
+                generation_id=GEN,
+                path="README.md",
+                start_line=1,
+                end_line=2,
+                text="# Title\n",
+            )
+
+    setup.backend = WithCitation()
+    run_id = _start(setup).json()["run_id"]
+    body = setup.client.get(f"{URL}/{run_id}/citations/c1").json()
+    assert body["source_kind"] == "documentation"

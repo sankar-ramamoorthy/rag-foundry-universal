@@ -3,7 +3,7 @@ title: "ADR-055 supplement: generation-aware source navigation"
 date: 2026-11-16
 type: adr
 status: accepted
-summary: "Owner-approved direction and measured execution limits, implemented under #379. File navigation is distinct from deferred #282 batch/function-node access; production deployment remains operator-owned. A 2026-12-21 amendment (#430), accepted and not yet implemented, extends readable source to repository Markdown."
+summary: "Owner-approved direction and measured execution limits, implemented under #379. File navigation is distinct from deferred #282 batch/function-node access; production deployment remains operator-owned. A 2026-12-21 amendment (#430), accepted and implemented but not yet deployed, extends readable source to repository Markdown."
 tags: [source-navigation, ag0, ingestion-service, source-provenance]
 related:
   - "[Source Navigation API #379](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/379)"
@@ -115,8 +115,9 @@ budget. Future policy changes require evidence, not silent limit changes.
 
 ## Amendment 2026-12-21: readable repository Markdown
 
-**Status: accepted by the owner on 2026-12-21. Not implemented.** The running
-service still applies the code-only rule above. Tracked by
+**Status: accepted by the owner on 2026-12-21. Implemented under #430, not yet
+deployed.** A deployment from before that change applies the code-only rule
+above. Tracked by
 [#430](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/430),
 with requirements in
 [spec 024](/specs/024-markdown-source-read/spec.md).

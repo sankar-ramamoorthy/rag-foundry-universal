@@ -233,6 +233,7 @@ class Ingestion:
                     "document_id": "doc-0",
                     "doc_type": "python source",
                     "representation": "stored_source",
+                    "source_kind": "code",
                     "start_line": start,
                     "end_line": end,
                     "complete_file": start == 1 and eof,
@@ -401,6 +402,7 @@ def test_source_read_is_inclusive_and_pinned(monkeypatch):
     assert (body["start_line"], body["end_line"]) == (1, 2)
     assert body["text"] == "def a():\n    pass\n"
     assert body["complete_file"] is False and body["next_start_line"] == 3
+    assert body["source_kind"] == "code"  # spec 024 (#430)
     sent = [c for c in backend.calls if c[0].endswith("/source/read")][0][1]
     assert sent["generation_id"] == GEN
 

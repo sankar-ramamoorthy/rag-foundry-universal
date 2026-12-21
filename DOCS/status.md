@@ -26,6 +26,22 @@ This is where ADR/issue/PR-numbered detail belongs — `README.md` links
 here rather than embedding it, so the README stays a stable reference
 document.
 
+## Readable Markdown and citation source kinds (2026-12-21)
+
+Phase 6 [#430](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/430),
+[spec 024](/specs/024-markdown-source-read/spec.md): repository Markdown is
+readable through source navigation without re-ingestion, every citation says
+whether it cites code or documentation, and investigation findings backed only
+by documentation are shown as not confirmed in code. Verified by unit,
+PostgreSQL and UI tests. Not deployed. The live checks in the
+[quickstart](/specs/024-markdown-source-read/quickstart.md) are open, including
+whether the investigation service accepts a Markdown file type and the added
+`source_kind` field on source reads. Related work
+not started: configuration files
+[#547](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/547)
+and secret screening
+[#548](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/548).
+
 ## Investigate model selection (2026-12-20)
 
 Phase 6 [#439](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/439)

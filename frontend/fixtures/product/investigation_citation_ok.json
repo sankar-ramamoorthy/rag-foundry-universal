@@ -7,6 +7,7 @@
     "path": "app/auth.py",
     "repo_id": "00000000-0000-4000-8000-000000000001",
     "run_id": "eyJ.example-signed-run-id",
+    "source_kind": "code",
     "start_line": 10,
     "text": "def recover(account):\n    link = build(account)\n    send(link)\n"
   },

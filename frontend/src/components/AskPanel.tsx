@@ -8,6 +8,7 @@ import { EffectiveDetails } from "./EffectiveDetails";
 import { ErrorNotice } from "./ErrorNotice";
 import { ModelControls } from "./ModelControls";
 import type { ViewerTarget } from "./SourceViewer";
+import { sourceKindLabel } from "./sourceKind";
 
 type Answer = Schemas["ProductAsk"];
 type Citation = Schemas["Citation"];
@@ -162,6 +163,13 @@ function AnswerView({
         These are the passages placed in front of the model. They do not show
         which statement in the answer each one supports.
       </p>
+      {answer.citations.length > 0 &&
+      answer.citations.every((c) => c.source_kind === "documentation") ? (
+        <p role="note" className="notice">
+          All consulted passages are documentation, so this answer rests on
+          documentation only and is not confirmed in code.
+        </p>
+      ) : null}
       {answer.citations.length === 0 ? (
         <p>No passages were recorded for this answer.</p>
       ) : (
@@ -210,10 +218,16 @@ function CitationRow({
     start_line <= end_line;
   const open = (highlight?: { start: number; end: number }) =>
     onOpenSource({ repoId, path, generationId: generation, highlight });
+  const kind = sourceKindLabel(citation.source_kind);
 
   return (
     <li>
       <code>{path}</code>{" "}
+      {kind ? (
+        <>
+          <span className="meta source-kind">{kind}</span>{" "}
+        </>
+      ) : null}
       {older ? (
         <span className="meta">
           older generation: the source jump is disabled
