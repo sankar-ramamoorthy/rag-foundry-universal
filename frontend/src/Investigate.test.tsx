@@ -508,3 +508,52 @@ it("clears one-time credentials and keeps them out of the investigation payload"
   expect(secret).toHaveValue("");
   expect(api.startInvestigation).not.toHaveBeenCalled();
 });
+
+describe("spec 024: documented findings are not presented as code-backed", () => {
+  type Finding = NonNullable<Rec["findings"]>[number];
+  const base = partialRecord.findings![0]!;
+  const finding = (
+    statement: string,
+    evidence_basis: Finding["evidence_basis"],
+    path: string,
+    source_kind: "code" | "documentation",
+  ): Finding => ({
+    statement,
+    evidence_basis,
+    evidence: [{ ...base.evidence[0]!, path, source_kind }],
+  });
+
+  it("marks documentation-only findings and counts them in the summary", async () => {
+    const api = enabledApi();
+    api.getInvestigation.mockResolvedValue(
+      ok(
+        finished({
+          outcome: "complete",
+          findings: [
+            finding("The README says X.", "documentation_only", "README.md", "documentation"),
+            finding("auth.py does Y.", "code", "app/auth.py", "code"),
+          ],
+        }),
+      ),
+    );
+    await openAndInvestigate(api);
+    expect(
+      await screen.findByText(/Documented: supported only by documentation, not confirmed in code\./),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Cites code.")).toBeInTheDocument();
+    expect(
+      screen.getByText(/1 of 2 findings rest on documentation only, not confirmed in code/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("documentation", { selector: ".source-kind" })).toBeInTheDocument();
+  });
+
+  it("adds no documentation warning when findings cite code", async () => {
+    const api = enabledApi();
+    api.getInvestigation.mockResolvedValue(
+      ok(finished({ findings: [finding("auth.py does Y.", "code", "app/auth.py", "code")] })),
+    );
+    await openAndInvestigate(api);
+    expect(await screen.findByText("Cites code.")).toBeInTheDocument();
+    expect(screen.queryByText(/documentation only/)).toBeNull();
+  });
+});

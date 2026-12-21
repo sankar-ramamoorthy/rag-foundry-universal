@@ -12,6 +12,8 @@ from typing import Any, Mapping, Optional, Sequence
 
 from pydantic import BaseModel
 
+from shared.source_kind import SourceKind, source_kind
+
 RANGE_REASON = "line span not persisted at ingestion"  # ingested before #412
 
 
@@ -26,6 +28,8 @@ class Citation(BaseModel):
     start_line: Optional[int] = None
     end_line: Optional[int] = None
     range_reason: Optional[str] = RANGE_REASON
+    # Spec 024 (#430): what was cited, never whether a statement is true.
+    source_kind: SourceKind = "unclassified"
 
 
 def _text(value: Any) -> Optional[str]:
@@ -63,6 +67,9 @@ def from_manifest(
                 start_line=start,
                 end_line=end,
                 range_reason=reason,
+                source_kind=source_kind(
+                    _text(entry.get("doc_type")), _text(entry.get("relative_path"))
+                ),
             )
         )
     return out
@@ -81,5 +88,6 @@ def from_inventory(
             generation_id=plan.get("generation_id"),
             path=sources[0],
             text_sha256=plan.get("returned_text_sha256"),
+            source_kind=source_kind(None, sources[0]),
         )
     ]

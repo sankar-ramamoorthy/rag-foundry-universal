@@ -26,6 +26,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from shared.declaration_navigation import DeclarationPage
+from shared.source_kind import SourceKind
 
 from src.api.v1 import source_routes
 from src.api.v1.models import GenerationSettings, RAGQuery, RAGResponse
@@ -39,7 +40,7 @@ from src.core.evidence_service import fetch_orient_response
 logger = logging.getLogger(__name__)
 # Version of the browser-facing contract in the published OpenAPI artifact
 # (frontend/openapi/product.openapi.json). Bump it with any schema change.
-PRODUCT_API_VERSION = "0.9.0"
+PRODUCT_API_VERSION = "0.10.0"
 
 router = APIRouter(prefix="/product", tags=["product"])
 
@@ -502,6 +503,7 @@ class ProductSource(BaseModel):
     document_id: str
     doc_type: str
     representation: Literal["stored_source"]
+    source_kind: SourceKind = "unclassified"
     start_line: int
     end_line: int
     complete_file: bool

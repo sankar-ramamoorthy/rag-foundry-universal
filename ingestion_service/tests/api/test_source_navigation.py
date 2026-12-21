@@ -22,6 +22,16 @@ def test_source_identity_is_not_inferred_from_null_symbol_path():
     assert not source.readable("a.py", "a.py", "python source", False)
 
 
+def test_repository_markdown_is_readable_and_other_text_is_not():
+    # #430: whole-file Markdown modules join the readable set.
+    assert source.readable("a.md", "a.md", "markdown_module", True)
+    assert not source.readable("a.md#x", "a.md", "markdown_section", True)
+    assert not source.readable("a.md", "a.md", "markdown_module", False)
+    assert not source.readable("a.toml", "a.toml", "manifest", True)
+    # Declaration inventories are still a code-only capability.
+    assert "markdown_module" not in source.SOURCE_TYPES
+
+
 def test_generation_is_mandatory_and_invalid_paths_fail_before_db(monkeypatch):
     monkeypatch.setattr(source, "snapshot", lambda: pytest.fail("DB accessed"))
     app = FastAPI()

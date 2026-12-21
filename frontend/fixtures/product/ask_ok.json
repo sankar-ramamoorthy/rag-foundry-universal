@@ -11,6 +11,7 @@
         "path": "pkg/mod.py",
         "range_reason": null,
         "repo_id": "00000000-0000-4000-8000-000000000001",
+        "source_kind": "code",
         "start_line": 1,
         "text_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       }

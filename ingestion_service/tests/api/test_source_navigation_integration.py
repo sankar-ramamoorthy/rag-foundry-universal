@@ -25,6 +25,8 @@ from src.core.declaration_navigation import read_declarations
 from src.core.codebase.ir import DeclarationOccurrence
 from src.core.extractors.treesitter.java import JavaExtractor
 from src.core.codebase.codebase_persistence import CodebaseGraphPersistence
+from src.core.codebase.repo_graph_builder import RepoGraphBuilder
+from src.core.crud.crud_document_node import create_document_node
 from src.core.config import get_settings
 from src.core.database_session import get_sessionmaker
 from src.core.models import IngestionRequest
@@ -313,6 +315,101 @@ def test_source_identity_empty_structural_symbols_and_repository_isolation(
         empty["complete_file"],
     ) == ("", 0, 0, 0, True)
     assert read(client, a, ga, "empty.py", start_line=1).status_code == 416
+
+
+def test_repository_markdown_reads_and_everything_else_stays_closed(repos, client):
+    repo, _ = repos
+    content = "# Title\n\nInstall with `uv sync`.\n"
+    gen = publish(
+        repo,
+        [
+            ("README.md", content, "markdown_module"),
+            ("README.md#title", content, "markdown_section"),
+            ("empty.md", "", "markdown_module"),
+            ("pyproject.toml", "", "manifest"),
+            ("notes.txt", "", "file"),
+            ("a.py", "x = 1\n", "python source"),
+        ],
+        ranges={"README.md": {"start_line": 1, "end_line": 3}},
+    )
+    rows = {f["path"]: f for f in files(client, repo, gen).json()["files"]}
+    assert rows["README.md"]["source_status"] == "available"
+    assert rows["README.md"]["total_lines"] == 3
+    assert rows["empty.md"]["total_lines"] == 0
+
+    body = read(client, repo, gen, "README.md").json()
+    assert body["text"] == content and body["complete_file"]
+    assert body["source_kind"] == "documentation"
+    assert body["text_sha256"] == hashlib.sha256(content.encode()).hexdigest()
+    part = read(client, repo, gen, "README.md", start_line=3, end_line=3).json()
+    assert part["text"] == "Install with `uv sync`.\n"
+    assert read(client, repo, gen, "a.py").json()["source_kind"] == "code"
+
+    for name in ("pyproject.toml", "notes.txt"):
+        assert rows[name]["source_status"] == "unavailable"
+        assert read(client, repo, gen, name).status_code == 422
+    assert read(client, repo, gen, "README.md#title").status_code == 404
+
+    declarations = read_declarations(repo, gen, "README.md")
+    assert declarations["reason_code"] == "unsupported_language"
+
+    newer = publish(repo, [("README.md", "# Changed\n", "markdown_module")])
+    assert read(client, repo, gen, "README.md").status_code == 409
+    assert read(client, repo, newer, "README.md").json()["text"] == "# Changed\n"
+
+
+def test_markdown_from_a_real_repository_walk_is_readable(repos, client, tmp_path):
+    repo, _ = repos
+    # CRLF on disk: ingestion stores universal newlines, as it does for code.
+    (tmp_path / "README.md").write_bytes(b"# Title\r\n\r\nWhat it does.\r\n")
+    gen = uuid.uuid4()
+    graph = RepoGraphBuilder(repo_root=tmp_path, ingestion_id=str(gen)).build()
+    with get_sessionmaker()() as session:
+        manager = StatusManager(session)
+        manager.create_request(
+            ingestion_id=gen, source_type="repo", metadata={}, repo_id=repo
+        )
+        manager.mark_running(gen)
+        CodebaseGraphPersistence(session).persist_graph(
+            repo, graph.all_entities(), graph.relationships, graph.occurrences
+        )
+        manager.mark_completed(gen)
+    rows = files(client, repo, str(gen)).json()["files"]
+    assert [(r["path"], r["source_status"], r["total_lines"]) for r in rows] == [
+        ("README.md", "available", 3)
+    ]
+    body = read(client, repo, str(gen), "README.md").json()
+    assert body["text"] == "# Title\n\nWhat it does.\n"
+    assert (body["start_line"], body["end_line"]) == (1, 3)
+
+
+def test_uploaded_document_typed_as_markdown_stays_unreadable(repos, client):
+    # Uploads share the Markdown doc type but store no file text.
+    repo, _ = repos
+    gen = uuid.uuid4()
+    with get_sessionmaker()() as session:
+        manager = StatusManager(session)
+        manager.create_request(
+            ingestion_id=gen, source_type="file", metadata={}, repo_id=repo
+        )
+        manager.mark_running(gen)
+        create_document_node(
+            session,
+            document_id=uuid.uuid4(),
+            title="report.pdf",
+            summary="upload",
+            source="report.pdf",
+            ingestion_id=gen,
+            doc_type="markdown_module",
+            canonical_id="report.pdf",
+            relative_path="report.pdf",
+            repo_id=repo,
+        )
+        session.commit()
+        manager.mark_completed(gen)
+    rows = files(client, repo, str(gen)).json()["files"]
+    assert [r["source_status"] for r in rows] == ["unavailable"]
+    assert read(client, repo, str(gen), "report.pdf").status_code == 422
 
 
 def test_discovery_paging_globs_case_literal_metacharacters_and_bound_cursors(

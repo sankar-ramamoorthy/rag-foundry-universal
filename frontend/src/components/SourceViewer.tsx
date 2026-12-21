@@ -3,6 +3,7 @@ import type { Schemas } from "../api/client";
 import type { ProductApi } from "../api/productApi";
 import { useRequest } from "../hooks/useRequest";
 import { ErrorNotice } from "./ErrorNotice";
+import { sourceKindLabel } from "./sourceKind";
 
 export interface ViewerTarget {
   repoId: string;
@@ -98,6 +99,7 @@ function SourceLines({
           ? ` · the file continues at line ${data.next_start_line}`
           : ""}
         {" · "}generation {data.generation_id}
+        {data.source_kind ? ` · ${sourceKindLabel(data.source_kind)}` : ""}
       </p>
       {outside ? (
         <p className="notice">

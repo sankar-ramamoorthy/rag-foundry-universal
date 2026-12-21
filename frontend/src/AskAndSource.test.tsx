@@ -258,3 +258,38 @@ describe("Verify: citations and the shared source viewer", () => {
     expect(await screen.findByRole("region", { name: "Source viewer" })).toBeInTheDocument();
   });
 });
+
+describe("spec 024: citations say whether they cite code or documentation", () => {
+  const doc = {
+    ...askAnswer.citations[0]!,
+    path: "README.md",
+    canonical_id: "README.md",
+    chunk_id: "c-doc",
+    source_kind: "documentation" as const,
+  };
+  const note = /rests on documentation only and is not confirmed in code/i;
+
+  it("labels each consulted passage and claims nothing when code was consulted", async () => {
+    const mixed = answerWith({ citations: [askAnswer.citations[0]!, doc] });
+    await openAndAsk(makeApi({ ask: vi.fn(async () => ok(mixed)) }));
+    expect(await screen.findByText("README.md")).toBeInTheDocument();
+    expect(screen.getByText("code", { selector: ".source-kind" })).toBeInTheDocument();
+    expect(screen.getByText("documentation", { selector: ".source-kind" })).toBeInTheDocument();
+    expect(screen.queryByText(note)).toBeNull();
+  });
+
+  it("says when every consulted passage is documentation", async () => {
+    const only = answerWith({ citations: [doc] });
+    await openAndAsk(makeApi({ ask: vi.fn(async () => ok(only)) }));
+    expect(await screen.findByText(note)).toBeInTheDocument();
+  });
+
+  it("never calls an unclassified passage code", async () => {
+    const odd = answerWith({
+      citations: [{ ...doc, path: "a.bin", source_kind: "unclassified" as const }],
+    });
+    await openAndAsk(makeApi({ ask: vi.fn(async () => ok(odd)) }));
+    expect(await screen.findByText("source type unknown")).toBeInTheDocument();
+    expect(screen.queryByText(note)).toBeNull();
+  });
+});

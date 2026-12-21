@@ -389,6 +389,16 @@
             "title": "Repo Id",
             "type": "string"
           },
+          "source_kind": {
+            "default": "unclassified",
+            "enum": [
+              "code",
+              "documentation",
+              "unclassified"
+            ],
+            "title": "Source Kind",
+            "type": "string"
+          },
           "start_line": {
             "anyOf": [
               {
@@ -1228,6 +1238,16 @@
             "title": "Run Id",
             "type": "string"
           },
+          "source_kind": {
+            "default": "unclassified",
+            "enum": [
+              "code",
+              "documentation",
+              "unclassified"
+            ],
+            "title": "Source Kind",
+            "type": "string"
+          },
           "start_line": {
             "title": "Start Line",
             "type": "integer"
@@ -1280,6 +1300,16 @@
             "title": "Repo Id",
             "type": "string"
           },
+          "source_kind": {
+            "default": "unclassified",
+            "enum": [
+              "code",
+              "documentation",
+              "unclassified"
+            ],
+            "title": "Source Kind",
+            "type": "string"
+          },
           "start_line": {
             "title": "Start Line",
             "type": "integer"
@@ -1303,6 +1333,17 @@
             },
             "title": "Evidence",
             "type": "array"
+          },
+          "evidence_basis": {
+            "default": "unknown",
+            "enum": [
+              "documentation_only",
+              "code",
+              "code_and_documentation",
+              "unknown"
+            ],
+            "title": "Evidence Basis",
+            "type": "string"
           },
           "statement": {
             "title": "Statement",
@@ -2617,6 +2658,16 @@
             "title": "Returned Text Sha256",
             "type": "string"
           },
+          "source_kind": {
+            "default": "unclassified",
+            "enum": [
+              "code",
+              "documentation",
+              "unclassified"
+            ],
+            "title": "Source Kind",
+            "type": "string"
+          },
           "start_line": {
             "title": "Start Line",
             "type": "integer"
@@ -3123,7 +3174,7 @@
   },
   "info": {
     "title": "Foundry product API",
-    "version": "0.9.0"
+    "version": "0.10.0"
   },
   "openapi": "3.1.0",
   "paths": {

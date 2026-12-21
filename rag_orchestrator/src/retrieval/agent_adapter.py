@@ -177,6 +177,8 @@ def build_final_context_manifest(
                 "source_label": _source_label(c),
                 # Issue #407: additive, for structured citations.
                 "relative_path": _relative_path(c),
+                # Spec 024 (#430): the indexed type, for the source kind.
+                "doc_type": _meta(c, "doc_type"),
                 # Issue #412: verified line range persisted at ingestion, or
                 # None with a reason; never guessed here.
                 "start_line": _meta(c, "start_line"),

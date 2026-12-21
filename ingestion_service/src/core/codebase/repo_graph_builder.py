@@ -132,6 +132,14 @@ def is_ignored_dir(parent: str | os.PathLike, name: str) -> bool:
     )
 
 
+def is_link(parent: str | os.PathLike, name: str) -> bool:
+    """#552: no repository walk reads through a symbolic link, which can point
+    outside the checkout. Links inside the checkout are skipped too; their
+    targets are ingested under their own paths. ``os.walk`` already does not
+    descend into linked directories, so only file entries need this check."""
+    return os.path.islink(os.path.join(parent, name))
+
+
 # Issue #354: files that make a directory a Python project / test root, i.e.
 # a directory whose own path is the import root its code runs under.
 PYTHON_PROJECT_MARKERS = frozenset(
@@ -221,7 +229,8 @@ class RepoGraphBuilder:
             dirnames[:] = sorted(
                 d for d in dirnames if not is_ignored_dir(dirpath, d)
             )
-            if not PYTHON_PROJECT_MARKERS.intersection(filenames):
+            markers = PYTHON_PROJECT_MARKERS.intersection(filenames)
+            if all(is_link(dirpath, marker) for marker in markers):
                 continue
             try:
                 rel_dir = Path(dirpath).relative_to(self.repo_root).as_posix()
@@ -251,7 +260,7 @@ class RepoGraphBuilder:
             dirnames[:] = sorted(
                 d for d in dirnames if not is_ignored_dir(dirpath, d)
             )
-            if "Cargo.toml" not in filenames:
+            if "Cargo.toml" not in filenames or is_link(dirpath, "Cargo.toml"):
                 continue
             try:
                 rel_dir = Path(dirpath).relative_to(self.repo_root).as_posix()
@@ -324,7 +333,7 @@ class RepoGraphBuilder:
                 d for d in dirnames if not is_ignored_dir(dirpath, d)
             )
             for filename in sorted(filenames):
-                if filename.startswith("."):
+                if filename.startswith(".") or is_link(dirpath, filename):
                     continue
                 path = Path(dirpath) / filename
                 if path.suffix not in supported:
