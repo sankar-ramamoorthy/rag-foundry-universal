@@ -20,7 +20,8 @@ class Page(list):
 
 
 class Pages:
-    def __init__(self, texts, progress):
+    def __init__(self, texts, progress, doc_types=None):
+        self.doc_types = doc_types or ["FUNCTION"] * len(texts)
         self.texts = texts
         self.progress = progress
         self.scans = 0
@@ -38,7 +39,7 @@ class Pages:
                     document_id=f"d{i}",
                     canonical_id=f"m{i}.py#f",
                     relative_path=f"m{i}.py",
-                    doc_type="FUNCTION",
+                    doc_type=self.doc_types[i],
                     text=self.texts[i],
                 )
                 for i in range(start, min(start + page_size, len(self.texts)))
@@ -50,7 +51,8 @@ class Pages:
             assert reference() is None, "Caller retained previous page into next fetch"
 
 
-def run_stage(texts, *, batch_size=7, max_bytes=7000, fail_after=None):
+def run_stage(texts, *, batch_size=7, max_bytes=7000, fail_after=None,
+              doc_types=None):
     records, progress, batches = [], [], []
     store = HttpVectorStore("http://unused")
 
@@ -67,7 +69,7 @@ def run_stage(texts, *, batch_size=7, max_bytes=7000, fail_after=None):
     pipeline = IngestionPipeline(
         validator=Mock(), embedder=embedder, vector_store=store
     )
-    persistence = Pages(texts, progress)
+    persistence = Pages(texts, progress, doc_types)
     settings = Settings(
         _env_file=None,
         DATABASE_URL="unused",
@@ -134,6 +136,19 @@ def test_paged_stage_large_node_parity_and_progress(batch_size):
     assert progress[-1]["max_buffer_bytes"] <= 7000
 
 
+def test_configuration_text_is_stored_for_reading_and_never_embedded():
+    """Spec 025 FR-004: not chunked, not embedded, not counted."""
+    result, records, progress, _, _, _, error = run_stage(
+        ["def f(): return 1", "[project]\nname = 'x'"],
+        doc_types=["FUNCTION", "configuration"],
+    )
+
+    assert error is None
+    assert result == (1, 0)
+    assert [r["metadata"]["document_id"] for r in records] == ["d0"]
+    assert progress[-1]["nodes_total"] == progress[-1]["nodes_processed"] == 1
+
+
 def test_empty_stage_does_not_embed_and_reports_zero():
     result, records, progress, _, pipeline, _, error = run_stage([])
     assert error is None and result == (0, 0) and not records
@@ -186,7 +201,7 @@ def test_background_worker_releases_builder_and_graph_before_embedding(monkeypat
     monkeypatch.setattr(
         api,
         "build_structural_inventory",
-        lambda repo_root, indexed_paths=None: inventory_stub,
+        lambda repo_root, **options: inventory_stub,
     )
     monkeypatch.setattr(
         api,

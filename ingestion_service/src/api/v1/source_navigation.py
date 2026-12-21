@@ -26,6 +26,8 @@ class SourceFile(BaseModel):
     document_id: str
     doc_type: str
     source_status: Literal["available", "unavailable"]
+    # Spec 025: present only when the generation recorded why.
+    unavailable_reason: str | None = None
 
 
 class FilesResponse(BaseModel):

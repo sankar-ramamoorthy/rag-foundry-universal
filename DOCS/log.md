@@ -10,6 +10,8 @@ governed.
 
 Accepted an amendment to the [ADR-055 source navigation supplement](/DOCS/adr/ADR-055-source-navigation-supplement.md) that makes repository Markdown readable (#430, spec 024). Not yet implemented. Documentation only.
 
+Accepted a second amendment making screened configuration and manifest files readable (#547, spec 025), and added the [screening evaluation](/DOCS/test_results/2026-12-21-547-configuration-screening.md).
+
 ## 2026-12-19
 
 Added the [strategic index](/DOCS/strategic-index.md), [preservation review](/DOCS/audit/2026-12-19-strategic-preservation-review.md) and [December 12 MCP discussion](/DOCS/notes/2026-12-12-mcp-strategic-discussion.md). The index maps the existing 24 items without changing delivery order or acceptance.

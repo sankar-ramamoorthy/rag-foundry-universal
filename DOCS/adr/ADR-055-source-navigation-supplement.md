@@ -3,7 +3,7 @@ title: "ADR-055 supplement: generation-aware source navigation"
 date: 2026-11-16
 type: adr
 status: accepted
-summary: "Owner-approved direction and measured execution limits, implemented under #379. File navigation is distinct from deferred #282 batch/function-node access; production deployment remains operator-owned. A 2026-12-21 amendment (#430), accepted and implemented but not yet deployed, extends readable source to repository Markdown."
+summary: "Owner-approved direction and measured execution limits, implemented under #379. File navigation is distinct from deferred #282 batch/function-node access; production deployment remains operator-owned. A 2026-12-21 amendment (#430), accepted and implemented but not yet deployed, extends readable source to repository Markdown, and a second (#547) to listed configuration files."
 tags: [source-navigation, ag0, ingestion-service, source-provenance]
 related:
   - "[Source Navigation API #379](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/379)"
@@ -89,7 +89,9 @@ These distinctions require contract tests. This is an API eligibility rule
 over the existing schema, not a new persisted artifact-kind model.
 
 The accepted [2026-12-21 amendment](#amendment-2026-12-21-readable-repository-markdown)
-adds repository Markdown to this rule.
+adds repository Markdown to this rule, and a
+[second](#amendment-2026-12-21-readable-configuration-and-manifest-files) adds
+screened configuration files.
 
 ### Large artifacts and limits
 
@@ -138,8 +140,7 @@ investigation reading a README receives `SOURCE_UNAVAILABLE`.
 - Uploaded documents remain unreadable. They can carry the same stored type but
   hold no node text, so the non-null text condition excludes them.
 - All other types still fail closed. Configuration and manifest files are
-  [#547](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/547)
-  and would need their own amendment.
+  covered by the amendment below (#547).
 - Declaration inventories are not produced for Markdown, and responses keep
   saying so.
 - No re-ingestion, migration or new storage.
@@ -159,9 +160,8 @@ The owner decided on 2026-12-21 that screening does not block this change.
 
 ## Amendment 2026-12-21: readable configuration and manifest files
 
-**Status: proposed, not accepted and not implemented.** The owner decided on
-2026-12-21 to withhold the whole file and not to open files known to hold
-secrets. Tracked by
+**Status: accepted by the owner on 2026-12-21. Implemented under #547, not yet
+deployed.** Tracked by
 [#547](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/547),
 with requirements in
 [spec 025](/specs/025-configuration-source-read/spec.md).

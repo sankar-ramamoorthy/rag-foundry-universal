@@ -4,8 +4,7 @@
 
 **Created**: 2026-12-21
 
-**Status**: Draft. The owner chose on 2026-12-21 to withhold the whole file, and
-not to open files known to hold secrets.
+**Status**: Accepted by the owner on 2026-12-21
 
 **Tracking Issue**: #547
 
@@ -170,8 +169,9 @@ Credentials:
   `.env.*` and `*.env`; private key, certificate store and keystore files
   (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa`,
   `id_dsa`, `id_ecdsa`, `id_ed25519`); and any non-code, non-Markdown file whose
-  name contains `secret` or `credential`. A Kubernetes `Secret` manifest can only
-  be recognised from its content and MUST be withheld.
+  name contains `secret` or `credential`; and YAML inside a directory named
+  `secrets` or `credentials` (added at planning). A Kubernetes `Secret` manifest
+  can only be recognised from its content and MUST be withheld.
 - **FR-011**: A credential value MUST NOT appear in any stored record, API
   response, report or log produced by this feature.
 - **FR-012**: Each withheld or skipped file MUST be reported with its path and

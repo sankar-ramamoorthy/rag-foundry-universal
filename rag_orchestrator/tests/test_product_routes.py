@@ -338,6 +338,26 @@ def test_files_are_typed(monkeypatch):
     assert body["envelope"]["commit_sha"] == SHA
 
 
+def test_files_say_why_text_was_not_stored(monkeypatch):
+    class Withheld(Ingestion):
+        def __call__(self, request):
+            response = super().__call__(request)
+            if not request.url.path.endswith("/source/files"):
+                return response
+            body = response.json()
+            body["files"][0].update(
+                source_status="unavailable",
+                unavailable_reason="credential_detected",
+            )
+            return httpx.Response(200, json=body)
+
+    client = _serve(monkeypatch, Withheld())
+    body = client.get(
+        f"/v1/product/repos/{REPO}/files", params={"generation_id": GEN}
+    ).json()
+    assert body["files"][0]["unavailable_reason"] == "credential_detected"
+
+
 def test_files_for_other_generation_is_stale(monkeypatch):
     client = _serve(monkeypatch, Ingestion())
     response = client.get(

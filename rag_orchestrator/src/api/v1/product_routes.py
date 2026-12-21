@@ -40,7 +40,7 @@ from src.core.evidence_service import fetch_orient_response
 logger = logging.getLogger(__name__)
 # Version of the browser-facing contract in the published OpenAPI artifact
 # (frontend/openapi/product.openapi.json). Bump it with any schema change.
-PRODUCT_API_VERSION = "0.10.0"
+PRODUCT_API_VERSION = "0.11.0"
 
 router = APIRouter(prefix="/product", tags=["product"])
 
@@ -369,6 +369,8 @@ class ProductFile(BaseModel):
     document_id: str
     doc_type: str
     source_status: Literal["available", "unavailable"]
+    # Spec 025 (#547): why a file's text was not stored, when that is known.
+    unavailable_reason: Optional[str] = None
 
 
 class ProductFiles(BaseModel):
@@ -448,6 +450,7 @@ class LocateCandidate(BaseModel):
     canonical_id: str
     doc_type: str
     source_status: str
+    unavailable_reason: Optional[str] = None
     match: Literal["glob", "basename"]
     definitions: Optional[list[LocateDefinition]] = None
     definitions_status: str

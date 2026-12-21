@@ -298,7 +298,9 @@ def test_inventory_to_graph_dicts_no_canonical_id_collision_with_symbol_graph(tm
     )
 
     file_node_canonical_ids = {
-        n["canonical_id"] for n in nodes if n["doc_type"] in ("file", "manifest")
+        n["canonical_id"]
+        for n in nodes
+        if n["doc_type"] in ("file", "manifest", "configuration")
     }
     assert file_node_canonical_ids.isdisjoint(indexed_paths)
     # Dockerfiles/compose/manifests, which _walk_repo never sees, must show up.
@@ -317,11 +319,12 @@ def test_inventory_to_graph_dicts_manifest_doc_type(tmp_path):
         indexed_paths,
         tmp_path,
     )
-    manifest_nodes = {
-        n["canonical_id"]: n for n in nodes if n["doc_type"] == "manifest"
-    }
-    assert "pyproject.toml" in manifest_nodes
-    assert manifest_nodes["pyproject.toml"]["text"] == ""
+    # Spec 025 (#547): a manifest's text is now stored for reading.
+    node = {n["canonical_id"]: n for n in nodes}["pyproject.toml"]
+    assert node["doc_type"] == "configuration"
+    assert node["text"] == '[project]\nname = "root"\n'
+    assert (node["start_line"], node["end_line"]) == (1, 2)
+    assert node["title"] == "pyproject.toml"
 
 
 def test_inventory_to_graph_dicts_service_canonical_id_is_namespaced(tmp_path):
@@ -347,3 +350,76 @@ def test_inventory_to_graph_dicts_service_canonical_id_is_namespaced(tmp_path):
         and r["to_canonical_id"] == "ingestion_service/Dockerfile"
         for r in declares
     )
+
+
+PLANTED = "Zq7xPlanted9"
+
+
+def _nodes(root):
+    inventory = build_structural_inventory(root, indexed_paths=set())
+    nodes, _ = inventory_to_graph_dicts(str(uuid4()), inventory, set(), root)
+    return inventory, {n["canonical_id"]: n for n in nodes}
+
+
+def test_withheld_files_store_no_text_and_are_reported(tmp_path):
+    (tmp_path / "docker-compose.yml").write_text(
+        "services:\n  db:\n    environment:\n"
+        f"      POSTGRES_PASSWORD: {PLANTED}\n"
+        f"    command: postgres --requirepass {PLANTED}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "secrets.yml").write_text(f"a: {PLANTED}\n", encoding="utf-8")
+    (tmp_path / "notes.txt").write_text("plain\n", encoding="utf-8")
+
+    inventory, nodes = _nodes(tmp_path)
+
+    assert nodes["docker-compose.yml"]["doc_type"] == "file"
+    assert nodes["docker-compose.yml"]["text"] == ""
+    assert nodes["notes.txt"]["text"] == ""
+    assert {
+        g.path: g.reason for g in inventory.gaps if g.category == "file_not_stored"
+    } == {
+        "docker-compose.yml": "credential_detected",
+        "secrets.yml": "secret_file_name",
+    }
+    # The service is still listed; its credential-bearing command is not kept.
+    assert [s.name for s in inventory.services] == ["db"]
+    assert inventory.services[0].entry_point is None
+    assert PLANTED not in json.dumps(inventory.summary_dict())
+    assert PLANTED not in json.dumps(nodes)
+
+
+def test_a_compose_file_with_a_secret_name_is_not_parsed(tmp_path):
+    (tmp_path / "docker-compose.secrets.yml").write_text(
+        f"services:\n  db:\n    command: run --password {PLANTED}\n",
+        encoding="utf-8",
+    )
+
+    inventory, nodes = _nodes(tmp_path)
+
+    assert inventory.services == [] and inventory.compose_documents == {}
+    assert PLANTED not in json.dumps([inventory.summary_dict(), nodes])
+
+
+def test_compose_parse_errors_do_not_quote_the_file(tmp_path):
+    (tmp_path / "docker-compose.yml").write_text(
+        f"services:\n  db: [password: {PLANTED}\n", encoding="utf-8"
+    )
+
+    inventory, _ = _nodes(tmp_path)
+
+    assert any(g.category == "compose_parse" for g in inventory.gaps)
+    assert PLANTED not in json.dumps(inventory.summary_dict())
+
+
+def test_oversized_configuration_is_skipped_not_fatal(tmp_path):
+    (tmp_path / "big.yaml").write_text("a: 1\n" * 100, encoding="utf-8")
+
+    inventory = build_structural_inventory(
+        tmp_path, indexed_paths=set(), max_configuration_bytes=50
+    )
+
+    assert inventory.configuration_texts == {}
+    assert [(g.path, g.reason) for g in inventory.gaps] == [
+        ("big.yaml", "too_large")
+    ]

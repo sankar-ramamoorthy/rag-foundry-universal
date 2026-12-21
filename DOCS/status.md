@@ -26,6 +26,20 @@ This is where ADR/issue/PR-numbered detail belongs — `README.md` links
 here rather than embedding it, so the README stays a stable reference
 document.
 
+## Readable configuration and manifest files (2026-12-21)
+
+Phase 6 [#547](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/547),
+[spec 025](/specs/025-configuration-source-read/spec.md): listed configuration
+and manifest files are stored for reading only, after credential screening, and
+labelled as configuration. Ask does not search them. Verified by unit,
+PostgreSQL and UI tests and a
+[screening evaluation](/DOCS/test_results/2026-12-21-547-configuration-screening.md).
+Not deployed. Repositories need ingesting again, and the
+[live checks](/specs/025-configuration-source-read/quickstart.md) are open,
+including whether the investigation service accepts the new values. Screening
+other content is
+[#548](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/548).
+
 ## Repository ingestion skips symbolic links (2026-12-21)
 
 [#552](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/552):

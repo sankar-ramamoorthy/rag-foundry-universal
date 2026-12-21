@@ -557,3 +557,43 @@ describe("spec 024: documented findings are not presented as code-backed", () =>
     expect(screen.queryByText(/documentation only/)).toBeNull();
   });
 });
+
+describe("spec 025: configuration evidence is not presented as code-backed", () => {
+  type Finding = NonNullable<Rec["findings"]>[number];
+  const base = partialRecord.findings![0]!;
+  const finding = (
+    statement: string,
+    evidence_basis: Finding["evidence_basis"],
+    path: string,
+    source_kind: "code" | "configuration" | "documentation",
+  ): Finding => ({
+    statement,
+    evidence_basis,
+    evidence: [{ ...base.evidence[0]!, path, source_kind }],
+  });
+
+  it("marks configuration-only findings and counts all without code", async () => {
+    const api = enabledApi();
+    api.getInvestigation.mockResolvedValue(
+      ok(
+        finished({
+          outcome: "complete",
+          findings: [
+            finding("Compose declares X.", "configuration_only", "compose.yml", "configuration"),
+            finding("The README says Y.", "documentation_only", "README.md", "documentation"),
+            finding("auth.py does Z.", "code_and_configuration", "app/auth.py", "code"),
+          ],
+        }),
+      ),
+    );
+    await openAndInvestigate(api);
+    expect(
+      await screen.findByText(/Configured: supported only by configuration, not confirmed in code\./),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Cites code and configuration.")).toBeInTheDocument();
+    expect(
+      screen.getByText(/2 of 3 findings cite no code, not confirmed in code/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("configuration", { selector: ".source-kind" })).toBeInTheDocument();
+  });
+});
