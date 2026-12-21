@@ -11,6 +11,7 @@
         "path": "README.md",
         "range_reason": "line span not persisted at ingestion",
         "repo_id": "00000000-0000-4000-8000-000000000001",
+        "source_kind": "documentation",
         "start_line": null,
         "text_sha256": null
       }

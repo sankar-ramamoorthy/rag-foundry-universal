@@ -20,6 +20,7 @@
     "repo_id": "00000000-0000-4000-8000-000000000001",
     "representation": "stored_source",
     "returned_text_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "source_kind": "code",
     "start_line": 1,
     "text": "def a():\n    pass\n",
     "text_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",

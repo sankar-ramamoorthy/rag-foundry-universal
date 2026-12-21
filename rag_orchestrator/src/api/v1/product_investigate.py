@@ -19,6 +19,13 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from shared.source_kind import (
+    EvidenceBasis,
+    SourceKind,
+    evidence_basis,
+    source_kind,
+)
+
 from src.api.v1 import product_routes, product_models
 from src.core.investigation_options import Execution, Selection, InvestigationOptions
 from src.api.v1.product_routes import ERRORS, ProductFailure, failure_response
@@ -72,6 +79,8 @@ class InvestigationEvidence(BaseModel):
     # Lets the client fetch the recorded excerpt, which stays available after
     # the repository is re-indexed.
     citation_id: Optional[str] = None
+    # Spec 024 (#430): decided by Foundry from the path, never by the service.
+    source_kind: SourceKind = "unclassified"
 
 
 class InvestigationCitationText(BaseModel):
@@ -88,11 +97,14 @@ class InvestigationCitationText(BaseModel):
     end_line: int
     text: str
     evidence_mode: Literal["live", "fixture"] = "live"
+    source_kind: SourceKind = "unclassified"
 
 
 class InvestigationFinding(BaseModel):
     statement: str
     evidence: list[InvestigationEvidence]
+    # What the evidence consists of. No value says the statement is confirmed.
+    evidence_basis: EvidenceBasis = "unknown"
 
 
 class RejectedCitation(BaseModel):
@@ -226,10 +238,15 @@ def _evidence(repo_id: str, generation_id: str, run: UpstreamRun):
                     start_line=ref.start_line,
                     end_line=ref.end_line,
                     citation_id=cid,
+                    source_kind=source_kind(None, ref.path),
                 )
             )
         findings.append(
-            InvestigationFinding(statement=finding.statement, evidence=admitted)
+            InvestigationFinding(
+                statement=finding.statement,
+                evidence=admitted,
+                evidence_basis=evidence_basis(e.source_kind for e in admitted),
+            )
         )
     return findings
 
@@ -268,6 +285,12 @@ async def _record(
         notes.append(f"investigation stopped: {run.stop_reason}")
     if run.evidence_mode == "fixture":
         notes.append("synthetic fixture data, not derived from the repository")
+    documented = sum(f.evidence_basis == "documentation_only" for f in findings)
+    if documented:
+        notes.append(
+            f"{documented} of {len(findings)} findings rest on documentation only "
+            "and are not confirmed in code"
+        )
     coverage = (
         "complete" if outcome == "complete" else ("partial" if findings else "unknown")
     )
@@ -431,6 +454,7 @@ async def get_investigation_citation(repo_id: str, run_id: str, citation_id: str
             end_line=cited.end_line,
             text=cited.text,
             evidence_mode=cited.evidence_mode,
+            source_kind=source_kind(None, cited.path),
         )
     except ProductFailure as exc:
         return failure_response(exc)

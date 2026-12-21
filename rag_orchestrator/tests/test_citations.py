@@ -270,3 +270,64 @@ def test_a_window_range_flows_from_chunk_metadata_to_the_http_citation(monkeypat
     assert (cited["path"], cited["start_line"], cited["end_line"]) == ("a.py", 40, 52)
     assert cited["range_reason"] is None
     assert cited["generation_id"] == GEN
+
+
+# --- spec 024 (#430): every citation says what kind of source it cites ---
+
+
+@pytest.mark.parametrize(
+    "doc_type,path,expected",
+    [
+        ("python source", "a.py", "code"),
+        ("markdown_section", "README.md", "documentation"),
+        ("manifest", "pyproject.toml", "unclassified"),
+        # Passages stored without a doc type fall back to the suffix.
+        (None, "docs/guide.md", "documentation"),
+        (None, None, "unclassified"),
+    ],
+)
+def test_citation_carries_its_source_kind(doc_type, path, expected):
+    out = citations.from_manifest(
+        "repo-x", GEN, [_entry(doc_type=doc_type, relative_path=path)]
+    )
+    assert out[0].source_kind == expected
+
+
+def test_doc_type_reaches_the_http_citation(monkeypatch):
+    chunks = [
+        {
+            "text": "def f(): pass",
+            "document_id": "d1",
+            "metadata": {
+                "source_metadata": {
+                    "relative_path": "a.py",
+                    "doc_type": "python source",
+                }
+            },
+        },
+        {
+            "text": "# Title",
+            "document_id": "d2",
+            "metadata": {
+                "relative_path": "README.md",
+                "doc_type": "markdown_module",
+            },
+        },
+    ]
+    plan = {
+        "generation_id": GEN,
+        "final_context_manifest": build_final_context_manifest(chunks),
+    }
+    _patch_rag(monkeypatch, plan)
+    body = TestClient(app).post(
+        "/v1/rag", json={"query": "q", "repo_id": "repo-x"}
+    ).json()
+    assert [c["source_kind"] for c in body["citations"]] == [
+        "code",
+        "documentation",
+    ]
+
+
+def test_inventory_citation_is_code():
+    plan = {"completion": "verified_complete", "generation_id": GEN}
+    assert citations.from_inventory("repo-x", plan, ["x.py"])[0].source_kind == "code"

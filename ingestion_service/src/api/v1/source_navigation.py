@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
 from shared.declaration_navigation import DeclarationPage
+from shared.source_kind import SourceKind
 from src.core.declaration_navigation import read_declarations
 
 from src.api.v1.models import ErrorResponse
@@ -44,6 +45,7 @@ class ReadResponse(BaseModel):
     document_id: str
     doc_type: str
     representation: Literal["stored_source"]
+    source_kind: SourceKind
     start_line: int
     end_line: int
     complete_file: bool

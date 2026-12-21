@@ -72,7 +72,11 @@ not a complete listing of files on disk. Unsupported/legacy source types also
 fail closed. `symbol_path IS NULL` is not a module classifier. Empty eligible
 module text is available source; null text is unavailable. No source body is
 selected by discovery. Supported readable types are the current Python,
-TypeScript, JavaScript, Rust and Java source doc types.
+TypeScript, JavaScript, Rust and Java source doc types, and whole-file Markdown
+modules from repository ingestion (#430). Heading sections are not file
+identities. Uploaded documents share the Markdown doc type but store no file
+text, so they are unavailable. Declaration inventories are not produced for
+Markdown.
 
 File listings and locate candidates include nullable `total_lines` for the
 requested generation. A verified nonempty whole-file range contributes its
@@ -125,6 +129,7 @@ against empty source return `416`.
   "document_id": "...",
   "doc_type": "python source",
   "representation": "stored_source",
+  "source_kind": "code",
   "start_line": 101,
   "end_line": 200,
   "complete_file": false,
@@ -135,6 +140,12 @@ against empty source return `416`.
   "total_lines": null
 }
 ```
+
+`source_kind` is `code`, `documentation` or `unclassified`. It says what was
+read, not that a statement in it is true: documentation can be out of date.
+Ask citations and investigation evidence carry the same field, and each
+investigation finding carries an `evidence_basis`. See
+[spec 024](/specs/024-markdown-source-read/spec.md).
 
 The text preserves stored characters, indentation, blank lines and terminators.
 It is decoded/normalized source as retained by ingestion, not a claim of Git

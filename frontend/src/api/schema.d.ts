@@ -478,6 +478,12 @@ export interface components {
             range_reason?: string | null;
             /** Repo Id */
             repo_id: string;
+            /**
+             * Source Kind
+             * @default unclassified
+             * @enum {string}
+             */
+            source_kind?: "code" | "documentation" | "unclassified";
             /** Start Line */
             start_line?: number | null;
             /** Text Sha256 */
@@ -721,6 +727,12 @@ export interface components {
             repo_id: string;
             /** Run Id */
             run_id: string;
+            /**
+             * Source Kind
+             * @default unclassified
+             * @enum {string}
+             */
+            source_kind?: "code" | "documentation" | "unclassified";
             /** Start Line */
             start_line: number;
             /** Text */
@@ -742,6 +754,12 @@ export interface components {
             path: string;
             /** Repo Id */
             repo_id: string;
+            /**
+             * Source Kind
+             * @default unclassified
+             * @enum {string}
+             */
+            source_kind?: "code" | "documentation" | "unclassified";
             /** Start Line */
             start_line: number;
         };
@@ -749,6 +767,12 @@ export interface components {
         InvestigationFinding: {
             /** Evidence */
             evidence: components["schemas"]["InvestigationEvidence"][];
+            /**
+             * Evidence Basis
+             * @default unknown
+             * @enum {string}
+             */
+            evidence_basis?: "documentation_only" | "code" | "code_and_documentation" | "unknown";
             /** Statement */
             statement: string;
         };
@@ -1189,6 +1213,12 @@ export interface components {
             representation: "stored_source";
             /** Returned Text Sha256 */
             returned_text_sha256: string;
+            /**
+             * Source Kind
+             * @default unclassified
+             * @enum {string}
+             */
+            source_kind?: "code" | "documentation" | "unclassified";
             /** Start Line */
             start_line: number;
             /** Text */

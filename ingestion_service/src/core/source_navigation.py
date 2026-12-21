@@ -19,6 +19,7 @@ from sqlalchemy import collate, create_engine, func, select, text
 from sqlalchemy.orm import sessionmaker
 
 from shared.models.document_node import DocumentNode as Node
+from shared.source_kind import source_kind
 from src.core.config import get_settings
 from src.core.database_session import read_snapshot
 from src.core.models import IngestionRequest as Ingestion
@@ -32,6 +33,11 @@ SOURCE_TYPES = frozenset(
         "java source",
     }
 )
+# Spec 024 (#430): file types whose stored text can be read. Repository
+# Markdown is readable but is not source code, so SOURCE_TYPES, which
+# declaration navigation uses, stays code only. Uploaded documents share the
+# Markdown type and store no node text, so the has_text condition excludes them.
+READABLE_TYPES = SOURCE_TYPES | {"markdown_module"}
 # A 404 for a file means "no indexed document for this path in this generation".
 # It does not distinguish a path that never existed from a file with an
 # unsupported type or one whose extraction failed (see #478).
@@ -98,7 +104,7 @@ def glob_regex(pattern: str) -> str:
 
 
 def readable(canonical_id, path, doc_type, has_text):
-    return canonical_id == path and doc_type in SOURCE_TYPES and has_text
+    return canonical_id == path and doc_type in READABLE_TYPES and has_text
 
 
 class Budget:
@@ -489,6 +495,7 @@ def read_source(
             document_id=str(node.document_id),
             doc_type=node.doc_type,
             representation="stored_source",
+            source_kind=source_kind(node.doc_type, path),
             start_line=actual_start,
             end_line=actual_end,
             complete_file=complete,

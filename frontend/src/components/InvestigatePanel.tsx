@@ -4,6 +4,7 @@ import type { ApiError, ProductApi } from "../api/productApi";
 import { InvestigationControls, RunDetails } from "./InvestigationControls";
 import { ErrorNotice } from "./ErrorNotice";
 import type { ViewerTarget } from "./SourceViewer";
+import { evidenceBasisLabel, sourceKindLabel } from "./sourceKind";
 
 type InvestigationRecord = Schemas["ProductInvestigation"];
 
@@ -243,6 +244,9 @@ function Excerpt({
             stored; it is not read from the repository now and may differ from
             the current source.
             {state.data.evidence_mode === "fixture" ? " Synthetic fixture data." : ""}
+            {state.data.source_kind
+              ? ` Source type: ${sourceKindLabel(state.data.source_kind)}.`
+              : ""}
           </figcaption>
           <pre>
             <code>{state.data.text}</code>
@@ -269,6 +273,10 @@ function RunView({
   onCheckAgain: (key: number, runId: string) => void;
 }) {
   const { record } = run;
+  const findings = record?.findings ?? [];
+  const documented = findings.filter(
+    (f) => f.evidence_basis === "documentation_only",
+  ).length;
   return (
     <article className="answer" aria-label={`Investigation ${record?.run_id ?? run.key}`}>
       <h3>{run.question}</h3>
@@ -307,6 +315,12 @@ function RunView({
             <strong>{OUTCOMES[record.outcome ?? "unknown"] ?? "Result not classified"}</strong>
             {record.stop_reason ? ` · ${stopReasonLabel(record.stop_reason)}` : ""}
           </p>
+          {documented > 0 ? (
+            <p role="note" className="notice">
+              {documented} of {findings.length} findings rest on documentation
+              only, not confirmed in code.
+            </p>
+          ) : null}
           <p className="meta">
             Indexed generation {record.generation_id}
             {record.envelope?.commit_sha
@@ -319,12 +333,22 @@ function RunView({
               {record.findings.map((finding, i) => (
                 <li key={i}>
                   {finding.statement}
+                  <p className="meta">
+                    {evidenceBasisLabel(finding.evidence_basis, finding.evidence.length)}
+                  </p>
                   <ul className="citations">
                     {finding.evidence.map((ev, j) => {
                       const older = ev.generation_id !== sessionGenerationId;
                       return (
                         <li key={j}>
                           <code>{ev.path}</code>{" "}
+                          {ev.source_kind ? (
+                            <>
+                              <span className="meta source-kind">
+                                {sourceKindLabel(ev.source_kind)}
+                              </span>{" "}
+                            </>
+                          ) : null}
                           {older ? (
                             <span className="meta">
                               older generation: the source jump is disabled

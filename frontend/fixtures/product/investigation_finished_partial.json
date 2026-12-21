@@ -21,9 +21,11 @@
             "generation_id": "00000000-0000-4000-8000-000000000002",
             "path": "app/auth.py",
             "repo_id": "00000000-0000-4000-8000-000000000001",
+            "source_kind": "code",
             "start_line": 10
           }
         ],
+        "evidence_basis": "code",
         "statement": "Account recovery is handled in auth.py."
       }
     ],
