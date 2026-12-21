@@ -26,6 +26,15 @@ This is where ADR/issue/PR-numbered detail belongs — `README.md` links
 here rather than embedding it, so the README stays a stable reference
 document.
 
+## Repository ingestion skips symbolic links (2026-12-21)
+
+[#552](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/552):
+ingestion read through symbolic links, including ones pointing outside the
+checkout. It now skips every link. Verified by unit tests on Linux. Not
+deployed: a running deployment still follows links until this is released, and
+content already stored through a link stays until that repository is indexed
+again.
+
 ## Readable Markdown and citation source kinds (2026-12-21)
 
 Phase 6 [#430](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/430),
