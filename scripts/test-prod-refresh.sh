@@ -282,6 +282,49 @@ else
   fail_count=$((fail_count + 1))
 fi
 
+# --- deploy waits for slow-starting services (issue #555) --------------------
+deploy_case='
+  source "$1"
+  HEALTH_POLL_INTERVAL_SECONDS=0.1
+  CONTAINERS=(a b)
+  tries=0
+  compose() { tries=$((tries + 1)); (( tries > ${fail_times:-0} )); }
+'
+expect_success "deploy retries 'up -d' until a slow service is up" bash -c "$deploy_case"'
+  HEALTH_TIMEOUT_SECONDS=5; fail_times=2
+  docker() { echo true; }
+  deploy
+  [[ "$tries" == 3 ]]
+' _ "$TARGET"
+expect_fail "deploy fails when 'up -d' keeps failing past the budget" bash -c "$deploy_case"'
+  HEALTH_TIMEOUT_SECONDS=1; fail_times=999
+  docker() { echo true; }
+  deploy
+' _ "$TARGET"
+expect_fail "deploy fails when a container is not running after 'up -d'" bash -c "$deploy_case"'
+  HEALTH_TIMEOUT_SECONDS=1
+  docker() { [[ "$2" == b ]] && echo false || echo true; }
+  deploy
+' _ "$TARGET"
+
+# --- Postgres image must match the .env pin (issue #555) ---------------------
+pg_case='
+  source "$1"
+  REPO_ROOT="$TEST_ROOT/pg"
+  mkdir -p "$REPO_ROOT"
+  printf "FOUNDRY_PGVECTOR_TAG=0.8.1-pg15-bookworm@sha256:abc\n" > "$REPO_ROOT/.env"
+  compose() { printf "{\"services\":{\"postgres\":{\"image\":\"%s\"}}}" "$fake_image"; }
+'
+expect_success "Postgres image matching the .env pin is accepted" bash -c "$pg_case"'
+  fake_image="pgvector/pgvector:0.8.1-pg15-bookworm@sha256:abc"
+  check_postgres_image
+  [[ "$POSTGRES_IMAGE" == "$fake_image" ]]
+' _ "$TARGET"
+expect_fail "floating Postgres image is refused when .env pins a tag" bash -c "$pg_case"'
+  fake_image="pgvector/pgvector:pg15"
+  check_postgres_image
+' _ "$TARGET"
+
 echo
 echo "$pass_count passed, $fail_count failed"
 [[ "$fail_count" -eq 0 ]]
