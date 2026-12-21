@@ -157,6 +157,10 @@ class Lab:
         )
         docker("cp", str(HERE / "mock_upstream.py"), f"{name}:/mock_upstream.py")
         docker("start", name)
+        # `docker start` returns before the mock has bound its port; a request
+        # sent before then is refused and reaches no mock (#543).
+        if not self.wait_for_event(short, "listening", 1):
+            raise RuntimeError(f"{name} did not start listening: {self.logs(name)}")
         return name
 
     def client(self, short, network):
