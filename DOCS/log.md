@@ -8,7 +8,7 @@ governed.
 
 ## 2026-12-21
 
-Proposed an amendment to the [ADR-055 source navigation supplement](/DOCS/adr/ADR-055-source-navigation-supplement.md) that makes repository Markdown readable (#430, spec 024). Not yet accepted or implemented. Documentation only.
+Accepted an amendment to the [ADR-055 source navigation supplement](/DOCS/adr/ADR-055-source-navigation-supplement.md) that makes repository Markdown readable (#430, spec 024). Not yet implemented. Documentation only.
 
 ## 2026-12-19
 

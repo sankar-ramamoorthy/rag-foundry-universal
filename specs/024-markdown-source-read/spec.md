@@ -134,9 +134,9 @@ therefore applies to **every** finding whose evidence is documentation only.
   (Investigate)
 - Tracking issue: #430
 
-**Known conflicts**: the ADR-055 supplement limits readable source to code file
-types. The amendment proposed with this spec changes that. Implementation MUST
-NOT start before the owner accepts it.
+**Known conflicts**: none. The ADR-055 supplement limited readable source to code
+file types; its amendment for this spec, accepted by the owner on 2026-12-21,
+changes that.
 
 ## Requirements
 

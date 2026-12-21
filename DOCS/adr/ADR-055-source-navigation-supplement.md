@@ -3,7 +3,7 @@ title: "ADR-055 supplement: generation-aware source navigation"
 date: 2026-11-16
 type: adr
 status: accepted
-summary: "Owner-approved direction and measured execution limits, implemented under #379. File navigation is distinct from deferred #282 batch/function-node access; production deployment remains operator-owned. A 2026-12-21 amendment (#430), proposed and not yet accepted, extends readable source to repository Markdown."
+summary: "Owner-approved direction and measured execution limits, implemented under #379. File navigation is distinct from deferred #282 batch/function-node access; production deployment remains operator-owned. A 2026-12-21 amendment (#430), accepted and not yet implemented, extends readable source to repository Markdown."
 tags: [source-navigation, ag0, ingestion-service, source-provenance]
 related:
   - "[Source Navigation API #379](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/379)"
@@ -88,8 +88,8 @@ readable source under this contract. Unknown legacy types fail closed.
 These distinctions require contract tests. This is an API eligibility rule
 over the existing schema, not a new persisted artifact-kind model.
 
-The proposed [2026-12-21 amendment](#amendment-2026-12-21-readable-repository-markdown)
-would add repository Markdown to this rule.
+The accepted [2026-12-21 amendment](#amendment-2026-12-21-readable-repository-markdown)
+adds repository Markdown to this rule.
 
 ### Large artifacts and limits
 
@@ -115,8 +115,8 @@ budget. Future policy changes require evidence, not silent limit changes.
 
 ## Amendment 2026-12-21: readable repository Markdown
 
-**Status: proposed, awaiting owner acceptance. Not implemented.** Until it is
-accepted, the code-only rule above stands. Tracked by
+**Status: accepted by the owner on 2026-12-21. Not implemented.** The running
+service still applies the code-only rule above. Tracked by
 [#430](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/430),
 with requirements in
 [spec 024](/specs/024-markdown-source-read/spec.md).
