@@ -157,6 +157,43 @@ Stored Markdown gains a read path while ingestion has no secret screening
 ([#548](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/548)).
 The owner decided on 2026-12-21 that screening does not block this change.
 
+## Amendment 2026-12-21: readable configuration and manifest files
+
+**Status: proposed, not accepted and not implemented.** The owner decided on
+2026-12-21 to withhold the whole file and not to open files known to hold
+secrets. Tracked by
+[#547](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/547),
+with requirements in
+[spec 025](/specs/025-configuration-source-read/spec.md).
+
+### Why
+
+Configuration and manifest files are listed by structural inventory but hold no
+text, so an investigation cannot read them.
+
+### Change
+
+- Repository ingestion stores exact text for the file names listed in spec 025
+  FR-001, and only those.
+- They are readable under the same generation fence, snapshot, digest, line
+  convention and limits as code.
+- They are stored for reading only: not chunked, embedded, summarised or
+  retrieved by Ask. This is an exception to embedding every artifact that has
+  text (ADR-039).
+- No text is stored before it has been screened for credentials. A file with a
+  likely credential stores nothing; there is no partial redaction. Files known by
+  name to hold secrets are not opened.
+- A file that is withheld, too large, not text, or a symbolic link stays
+  unavailable, with a reason. Older generations stay unavailable, not empty.
+- Citations to these files have the source kind configuration.
+
+### Consequence
+
+Screening is pattern-based and cannot find every credential. A missed value is
+stored, readable, and can reach the model an investigation uses. The owner
+requires that secrets and passwords are not stored or read (2026-12-21);
+screening reduces that risk and does not remove it.
+
 ## Evidence and limits
 
 Code assessment at `87379aa` checked the DocumentNode model, graph lowering,
