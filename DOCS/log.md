@@ -6,6 +6,10 @@ Routine content edits are tracked by `git log`, not here; this file is
 for changes that affect how the knowledge base itself is organized or
 governed.
 
+## 2026-12-21
+
+Accepted an amendment to the [ADR-055 source navigation supplement](/DOCS/adr/ADR-055-source-navigation-supplement.md) that makes repository Markdown readable (#430, spec 024). Not yet implemented. Documentation only.
+
 ## 2026-12-19
 
 Added the [strategic index](/DOCS/strategic-index.md), [preservation review](/DOCS/audit/2026-12-19-strategic-preservation-review.md) and [December 12 MCP discussion](/DOCS/notes/2026-12-12-mcp-strategic-discussion.md). The index maps the existing 24 items without changing delivery order or acceptance.

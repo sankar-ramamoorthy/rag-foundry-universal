@@ -3,7 +3,7 @@ title: "ADR-055 supplement: generation-aware source navigation"
 date: 2026-11-16
 type: adr
 status: accepted
-summary: "Owner-approved direction and measured execution limits, implemented under #379. File navigation is distinct from deferred #282 batch/function-node access; production deployment remains operator-owned."
+summary: "Owner-approved direction and measured execution limits, implemented under #379. File navigation is distinct from deferred #282 batch/function-node access; production deployment remains operator-owned. A 2026-12-21 amendment (#430), accepted and not yet implemented, extends readable source to repository Markdown."
 tags: [source-navigation, ag0, ingestion-service, source-provenance]
 related:
   - "[Source Navigation API #379](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/379)"
@@ -13,6 +13,8 @@ related:
   - "[Issue #282](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/282)"
   - "[Issue #361](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/361)"
   - "[Phase 6 roadmap](/DOCS/audit/07-Roadmap.md)"
+  - "[Issue #430](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/430)"
+  - "[Spec 024: readable Markdown and citation source kinds](/specs/024-markdown-source-read/spec.md)"
 ---
 
 # ADR-055 supplement: generation-aware source navigation
@@ -86,6 +88,9 @@ readable source under this contract. Unknown legacy types fail closed.
 These distinctions require contract tests. This is an API eligibility rule
 over the existing schema, not a new persisted artifact-kind model.
 
+The accepted [2026-12-21 amendment](#amendment-2026-12-21-readable-repository-markdown)
+adds repository Markdown to this rule.
+
 ### Large artifacts and limits
 
 Withdraw the proposed blanket 4 MiB source-artifact cap. A small range should
@@ -107,6 +112,49 @@ to those response limits. Exceeding them fails explicitly without partial text.
 There is no blanket artifact cap. The local PostgreSQL integration suite now
 tests a 5 MiB source: an early range succeeds and a late range exceeds the scan
 budget. Future policy changes require evidence, not silent limit changes.
+
+## Amendment 2026-12-21: readable repository Markdown
+
+**Status: accepted by the owner on 2026-12-21. Not implemented.** The running
+service still applies the code-only rule above. Tracked by
+[#430](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/430),
+with requirements in
+[spec 024](/specs/024-markdown-source-read/spec.md).
+
+### Why
+
+Ingestion stores whole-file Markdown text with verified line ranges, and Ask
+cites them, but those lines cannot be opened through source navigation. An
+investigation reading a README receives `SOURCE_UNAVAILABLE`.
+
+### Change
+
+- Repository Markdown joins the readable set: the whole-file Markdown node,
+  with `canonical_id = relative_path` and non-null text.
+- The generation fence, read-only snapshot, digest and line convention, and
+  every limit in this supplement apply unchanged.
+- Heading sections are not file identities and are not readable as files.
+- Uploaded documents remain unreadable. They can carry the same stored type but
+  hold no node text, so the non-null text condition excludes them.
+- All other types still fail closed. Configuration and manifest files are
+  [#547](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/547)
+  and would need their own amendment.
+- Declaration inventories are not produced for Markdown, and responses keep
+  saying so.
+- No re-ingestion, migration or new storage.
+
+### Condition
+
+A verified quotation shows that text is present, not that its statement is
+true, and documentation can be out of date. Markdown becomes readable only
+together with a source kind (code, documentation or unclassified) on every
+citation Foundry returns, as spec 024 requires.
+
+### Consequence
+
+Stored Markdown gains a read path while ingestion has no secret screening
+([#548](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/548)).
+The owner decided on 2026-12-21 that screening does not block this change.
 
 ## Evidence and limits
 
