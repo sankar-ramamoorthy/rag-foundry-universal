@@ -26,13 +26,24 @@ This is where ADR/issue/PR-numbered detail belongs — `README.md` links
 here rather than embedding it, so the README stays a stable reference
 document.
 
+## Repository orientation (2026-12-20)
+
+The [Ask and Investigate evaluation](/DOCS/test_results/2026-12-20-ask-investigate-repository-orientation.md)
+found correct hosted cross-file answers alongside weak repository-purpose
+answers. The indexed README contains the purpose statement. Its precise
+delivery to Ask remains unverified. Source reads failed for the README
+and both root manifests. Only the README had stored file text. The
+existing overview controls need separate evaluation on this corpus.
+
 ## Investigate model selection (2026-12-20)
 
 Phase 6 [#439](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/439)
 covers [per-run selection and accounting](/specs/023-periagent-investigate-v1/runtime-model-selection.md).
 React switched between two installed Ollama models with the same running
-services. Both returned accounting and neither produced findings. Hosted
-acceptance and answer evaluation remain open. This does not close Spec 023.
+services. Both returned accounting and neither produced findings. The
+owner later exercised hosted models in the evaluation above. Formal
+acceptance and priced accounting verification remain open. This does
+not close Spec 023.
 
 ## Native Linux networking (2026-12-18)
 

@@ -257,6 +257,11 @@ binding: [[proposals/sdd-spec-kit-adoption]],
 
 ## Evidence / Test Results
 
+The [December 20 Ask and Investigate evaluation](/DOCS/test_results/2026-12-20-ask-investigate-repository-orientation.md)
+compares repository-purpose answers and a cross-file Python control on
+`py-coding-agent`. It distinguishes stored source, passage selection and
+the explicit overview policy.
+
 The [November 12 retrieval-mechanism diagnostics](/DOCS/test_results/2026-11-12-retrieval-mechanism-diagnostics.md)
 compare vector, lexical, filtered and fused discovery on the existing LightRAG
 and self-repository failure corpora, verify structural navigation, and study
