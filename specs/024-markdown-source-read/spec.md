@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-21
 
-**Status**: Draft, awaiting owner review
+**Status**: Accepted by the owner on 2026-12-21
 
 **Tracking Issue**: #430
 
