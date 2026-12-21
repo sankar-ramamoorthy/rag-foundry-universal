@@ -165,8 +165,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    emit(ev="listening", port=PORT)
+    # Bind first: `listening` means the port accepts connections (#543).
+    server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    emit(ev="listening", port=PORT, t=round(time.time(), 4))
     try:
-        ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+        server.serve_forever()
     except KeyboardInterrupt:
         sys.exit(0)
