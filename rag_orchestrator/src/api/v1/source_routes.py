@@ -275,6 +275,8 @@ async def locate(
             "definitions_status": "not_requested",
             "returned_text_sha256": None,
         }
+        if item.get("unavailable_reason"):
+            entry["unavailable_reason"] = item["unavailable_reason"]
         if include_definitions:
             attempt = item["doc_type"] == PYTHON_DOC_TYPE
             attempt = attempt and python_attempted < MAX_DEFINITION_FILES

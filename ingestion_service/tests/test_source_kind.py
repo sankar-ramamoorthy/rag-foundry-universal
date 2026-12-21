@@ -15,6 +15,35 @@ def test_classifier_covers_exactly_the_extractor_suffixes():
     assert not kinds.CODE_SUFFIXES & kinds.DOCUMENTATION_SUFFIXES
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".env", "a/.env.production", "prod.env", "certs/server.pem", "tls.key",
+        "store.p12", "app.keystore", "id_rsa", "keys/id_ed25519",
+        "config/secrets.yml", "aws-credentials.json", "secrets/prod.yaml",
+        "deploy/credentials/values.yml",
+    ],
+)
+def test_names_that_are_never_opened(path):
+    assert kinds.is_secret_file_name(path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "pyproject.toml", "docker-compose.yml", "crates/secrets/Cargo.toml",
+        "src/secrets.py", "docs/secrets.md", "environment.yml", "keys.yaml",
+    ],
+)
+def test_names_that_are_screened_rather_than_refused(path):
+    assert not kinds.is_secret_file_name(path)
+
+
+def test_configuration_names_never_include_code_or_documentation():
+    assert not kinds.is_configuration_path("Dockerfile.py")
+    assert not kinds.is_configuration_path("Dockerfile.md")
+
+
 def test_code_doc_types_match_the_source_reader():
     assert kinds.CODE_DOC_TYPES == SOURCE_TYPES
 
@@ -31,8 +60,14 @@ def test_code_doc_types_match_the_source_reader():
         ("file", "a.py", "unclassified"),
         (None, "src/app.tsx", "code"),
         (None, "docs/README.md", "documentation"),
-        (None, "compose.yml", "unclassified"),
-        (None, "Dockerfile", "unclassified"),
+        # Spec 025 (#547): configuration, by stored type or by allowed name.
+        ("configuration", "pyproject.toml", "configuration"),
+        (None, "compose.yml", "configuration"),
+        (None, "svc/Dockerfile", "configuration"),
+        (None, "Dockerfile.dev", "configuration"),
+        (None, "requirements-dev.txt", "configuration"),
+        (None, "notes.txt", "unclassified"),
+        (None, ".env", "unclassified"),
         (None, ".md", "unclassified"),
         (None, "dir.py/notes", "unclassified"),
         (None, None, "unclassified"),
@@ -52,6 +87,14 @@ def test_source_kind(doc_type, path, expected):
         (["code", "unclassified"], "code"),
         (["documentation", "unclassified"], "unknown"),
         (["unclassified"], "unknown"),
+        (["configuration"], "configuration_only"),
+        (["configuration", "documentation"], "documentation_and_configuration"),
+        (["code", "configuration"], "code_and_configuration"),
+        (
+            ["code", "configuration", "documentation"],
+            "code_documentation_and_configuration",
+        ),
+        (["configuration", "unclassified"], "unknown"),
     ],
 )
 def test_evidence_basis(found, expected):

@@ -20,12 +20,17 @@ from sqlalchemy.exc import DBAPIError
 from shared.models.document_node import DocumentNode
 from src.api.errors import register_error_handlers
 from src.api.v1 import source_navigation as api
+from src.core import db_utils
 from src.core import source_navigation as source
 from src.core.declaration_navigation import read_declarations
 from src.core.codebase.ir import DeclarationOccurrence
 from src.core.extractors.treesitter.java import JavaExtractor
 from src.core.codebase.codebase_persistence import CodebaseGraphPersistence
 from src.core.codebase.repo_graph_builder import RepoGraphBuilder
+from src.core.codebase.structural_inventory import (
+    build_structural_inventory,
+    inventory_to_graph_dicts,
+)
 from src.core.crud.crud_document_node import create_document_node
 from src.core.config import get_settings
 from src.core.database_session import get_sessionmaker
@@ -381,6 +386,96 @@ def test_markdown_from_a_real_repository_walk_is_readable(repos, client, tmp_pat
     body = read(client, repo, str(gen), "README.md").json()
     assert body["text"] == "# Title\n\nWhat it does.\n"
     assert (body["start_line"], body["end_line"]) == (1, 3)
+
+
+def test_configuration_from_a_real_repository_walk(repos, client, tmp_path):
+    """Spec 025: stored files read back exactly; withheld ones say why; a
+    planted credential reaches no database row or response."""
+    repo, _ = repos
+    planted = "Zq7xPlanted9"
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    (checkout / "pyproject.toml").write_bytes(b'[project]\r\nname = "x"\r\n')
+    (checkout / "requirements.txt").write_bytes(b"")
+    (checkout / "docker-compose.yml").write_text(
+        f"services:\n  db:\n    environment:\n      DB_PASSWORD: {planted}\n"
+        f"    command: run --password {planted}\n",
+        "utf-8",
+    )
+    (checkout / "secrets.yml").write_text(f"a: {planted}\n", "utf-8")
+    (checkout / "notes.txt").write_text("plain\n", "utf-8")
+
+    def ingest():
+        gen = uuid.uuid4()
+        inventory = build_structural_inventory(checkout, indexed_paths=set())
+        nodes, relationships = inventory_to_graph_dicts(
+            str(gen), inventory, set(), checkout
+        )
+        with get_sessionmaker()() as session:
+            manager = StatusManager(session)
+            manager.create_request(
+                ingestion_id=gen, source_type="repo", metadata={}, repo_id=repo
+            )
+            manager.mark_running(gen)
+            CodebaseGraphPersistence(session).persist_graph(
+                repo, nodes, relationships, {}
+            )
+            manager.mark_completed(gen)
+        db_utils.record_structural_summary(gen, inventory.summary_dict())
+        return str(gen)
+
+    gen = ingest()
+    listed = files(client, repo, gen)
+    rows = {
+        r["path"]: r
+        for r in listed.json()["files"]
+        if r["doc_type"] != "service"
+    }
+    assert (rows["pyproject.toml"]["source_status"],
+            rows["pyproject.toml"]["total_lines"]) == ("available", 2)
+    assert "unavailable_reason" not in rows["pyproject.toml"]
+    assert rows["requirements.txt"]["total_lines"] == 0
+    assert rows["docker-compose.yml"]["unavailable_reason"] == "credential_detected"
+    assert rows["secrets.yml"]["unavailable_reason"] == "secret_file_name"
+    assert "unavailable_reason" not in rows["notes.txt"]
+
+    body = read(client, repo, gen, "pyproject.toml").json()
+    assert body["text"] == '[project]\nname = "x"\n'
+    assert body["source_kind"] == "configuration"
+    assert read(client, repo, gen, "requirements.txt").json()["text"] == ""
+
+    refused = read(client, repo, gen, "docker-compose.yml")
+    assert refused.status_code == 422
+    assert refused.json()["error_code"] == "SOURCE_UNAVAILABLE"
+    assert refused.json()["details"] == {"reason": "credential_detected"}
+    assert "credential" in refused.json()["message"]
+    plain = read(client, repo, gen, "notes.txt").json()
+    assert plain["message"] == "Stored source unavailable"
+
+    with get_sessionmaker()() as session:
+        stored = session.execute(
+            text(
+                "SELECT coalesce(string_agg(concat_ws(' ', text, summary, "
+                "provenance::text), ' '), '') FROM ingestion_service.document_nodes "
+                "WHERE repo_id = :repo"
+            ),
+            {"repo": repo},
+        ).scalar_one()
+        summaries = session.execute(
+            select(IngestionRequest.structural_summary).where(
+                IngestionRequest.repo_id == repo
+            )
+        ).scalars().all()
+    everything = stored + repr(summaries) + listed.text + refused.text
+    assert "name = " in stored and planted not in everything
+
+    # A credential added later replaces the stored text on the next ingestion.
+    (checkout / "pyproject.toml").write_text(
+        f'[tool.x]\npassword = "{planted}"\n', "utf-8"
+    )
+    newer = ingest()
+    gone = read(client, repo, newer, "pyproject.toml").json()
+    assert gone["details"] == {"reason": "credential_detected"}
 
 
 def test_uploaded_document_typed_as_markdown_stays_unreadable(repos, client):

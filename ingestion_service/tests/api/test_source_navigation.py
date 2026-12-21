@@ -32,6 +32,14 @@ def test_repository_markdown_is_readable_and_other_text_is_not():
     assert "markdown_module" not in source.SOURCE_TYPES
 
 
+def test_stored_configuration_is_readable_and_unstored_files_are_not():
+    # #547: only files screened and stored get the configuration type.
+    assert source.readable("a.toml", "a.toml", "configuration", True)
+    assert not source.readable("a.toml", "a.toml", "file", True)
+    assert not source.readable("a.toml", "a.toml", "manifest", True)
+    assert "configuration" not in source.SOURCE_TYPES
+
+
 def test_generation_is_mandatory_and_invalid_paths_fail_before_db(monkeypatch):
     monkeypatch.setattr(source, "snapshot", lambda: pytest.fail("DB accessed"))
     app = FastAPI()

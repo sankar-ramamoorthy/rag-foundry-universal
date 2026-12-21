@@ -78,6 +78,41 @@ identities. Uploaded documents share the Markdown doc type but store no file
 text, so they are unavailable. Declaration inventories are not produced for
 Markdown.
 
+## Configuration and manifest files (#547)
+
+Repository ingestion stores `pyproject.toml`, `package.json`, `Cargo.toml`,
+`pom.xml`, `requirements*.txt`, Dockerfiles and `*.yml` / `*.yaml` as doc type
+`configuration`. They read like code, with `source_kind: configuration`, and are
+never chunked, embedded or returned by Ask. Files and directories beginning with
+a dot, including `.github/`, are not read.
+
+A file is not stored, or not opened, for one of these reasons. The listing gives
+`unavailable_reason`, the read error gives `details.reason`, and ORIENT lists it
+as a `file_not_stored` gap. No value is ever included.
+
+| Reason | Meaning |
+|---|---|
+| `credential_detected` | screening found a likely credential; nothing is stored |
+| `secret_file_name` | the name indicates secrets, so it is not opened: env files, keys and keystores, names containing `secret` or `credential`, YAML under `secrets/` or `credentials/` |
+| `too_large` | over the per-file artifact limit |
+| `not_text` | not UTF-8 text |
+| `unreadable` | could not be read |
+| `symbolic_link` | a link; never followed |
+| `screening_failed` | screening could not complete, so nothing is stored |
+
+Screening detects private key blocks, common key and token formats, passwords in
+URLs, literal values under names meaning password, secret, token or key, and
+Kubernetes `Secret` manifests. References such as `${NAME}` are not credentials;
+development defaults and placeholders are. It **cannot find every credential**:
+unknown formats, unrelated names, short flags and encoded values pass. Code,
+Markdown and uploaded documents are not screened (#548).
+
+If a credential was missed, remove it from the repository and ingest again, or
+delete the repository. Change the credential: an investigation may already have
+sent it to a model provider.
+
+Repositories ingested before this change need ingesting again.
+
 File listings and locate candidates include nullable `total_lines` for the
 requested generation. A verified nonempty whole-file range contributes its
 end line. Confirmed empty readable source returns zero. Older or unavailable

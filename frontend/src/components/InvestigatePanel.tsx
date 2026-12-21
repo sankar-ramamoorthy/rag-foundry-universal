@@ -4,7 +4,11 @@ import type { ApiError, ProductApi } from "../api/productApi";
 import { InvestigationControls, RunDetails } from "./InvestigationControls";
 import { ErrorNotice } from "./ErrorNotice";
 import type { ViewerTarget } from "./SourceViewer";
-import { evidenceBasisLabel, sourceKindLabel } from "./sourceKind";
+import {
+  evidenceBasisLabel,
+  sourceKindLabel,
+  unconfirmedSummary,
+} from "./sourceKind";
 
 type InvestigationRecord = Schemas["ProductInvestigation"];
 
@@ -274,9 +278,7 @@ function RunView({
 }) {
   const { record } = run;
   const findings = record?.findings ?? [];
-  const documented = findings.filter(
-    (f) => f.evidence_basis === "documentation_only",
-  ).length;
+  const unconfirmed = unconfirmedSummary(findings.map((f) => f.evidence_basis));
   return (
     <article className="answer" aria-label={`Investigation ${record?.run_id ?? run.key}`}>
       <h3>{run.question}</h3>
@@ -315,10 +317,9 @@ function RunView({
             <strong>{OUTCOMES[record.outcome ?? "unknown"] ?? "Result not classified"}</strong>
             {record.stop_reason ? ` · ${stopReasonLabel(record.stop_reason)}` : ""}
           </p>
-          {documented > 0 ? (
+          {unconfirmed ? (
             <p role="note" className="notice">
-              {documented} of {findings.length} findings rest on documentation
-              only, not confirmed in code.
+              {unconfirmed}
             </p>
           ) : null}
           <p className="meta">

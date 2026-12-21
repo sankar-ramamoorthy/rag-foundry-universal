@@ -116,12 +116,13 @@ LiteLLM, Gradio, Docker Compose, pytest, and GitHub Actions.
 - **Repository maintenance:** incremental embedding reuse, source/generation
   lineage, serialized ingestion/deletion, and interrupted-job recovery.
 - **Source navigation:** deterministic file discovery and exact stored-source
-  reads of code and repository Markdown for the current completed generation,
-  with explicit response, scan and deadline limits. See the
+  reads of code, repository Markdown and listed configuration files for the
+  current completed generation, with explicit response, scan and deadline
+  limits. See the
   [source-navigation contract](DOCS/architecture/source-navigation-api.md).
 - **Evidence delivery:** query-relevant passages, bounded context, source manifests,
   and visibility into the model and fallback that served an answer. Citations say
-  whether they cite code or documentation.
+  whether they cite code, documentation or configuration.
 
 Static analysis cannot resolve every runtime call or external dependency. Trace
 results expose unresolved boundaries and truncation; impact results describe
@@ -268,9 +269,13 @@ identifies empty source. A null means the count is unavailable. If a read
 exceeds a resource limit, inspect `details.limit_type` and the corresponding
 maximum to plan the next range.
 
-Readable files are code in the supported languages and `.md` files ingested
-with a repository. Other files, including configuration and manifests, and
-uploaded documents cannot be read this way.
+Readable files are code in the supported languages, `.md` files, and
+`pyproject.toml`, `package.json`, `Cargo.toml`, `pom.xml`, `requirements*.txt`,
+Dockerfiles and YAML, all ingested with a repository. Configuration is stored for
+reading only and is not searched by Ask. A configuration file with a likely
+credential is not stored; screening is pattern-based and cannot find every
+credential, and code and documents are not screened. Other files and uploaded
+documents cannot be read this way.
 
 Source text reflects ingestion's decoded representation. Historical generations
 are unavailable, and late ranges in large files can exceed the scan budget even

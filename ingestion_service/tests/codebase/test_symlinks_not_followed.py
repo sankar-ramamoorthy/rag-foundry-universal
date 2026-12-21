@@ -79,5 +79,9 @@ def test_inventory_holds_nothing_reached_through_a_link(repo: Path):
     )
 
     assert OUTSIDE not in json.dumps(inventory.summary_dict(), default=str)
+    # Spec 025 FR-005: a linked configuration file is reported, never read.
+    assert {
+        g.path: g.reason for g in inventory.gaps if g.category == "file_not_stored"
+    } == {"Cargo.toml": "symbolic_link", "docker-compose.yml": "symbolic_link"}
     assert nodes == []
     assert relationships == []

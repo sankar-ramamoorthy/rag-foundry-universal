@@ -19,7 +19,7 @@ from sqlalchemy import collate, create_engine, func, select, text
 from sqlalchemy.orm import sessionmaker
 
 from shared.models.document_node import DocumentNode as Node
-from shared.source_kind import source_kind
+from shared.source_kind import CONFIGURATION_DOC_TYPE, source_kind
 from src.core.config import get_settings
 from src.core.database_session import read_snapshot
 from src.core.models import IngestionRequest as Ingestion
@@ -37,7 +37,20 @@ SOURCE_TYPES = frozenset(
 # Markdown is readable but is not source code, so SOURCE_TYPES, which
 # declaration navigation uses, stays code only. Uploaded documents share the
 # Markdown type and store no node text, so the has_text condition excludes them.
-READABLE_TYPES = SOURCE_TYPES | {"markdown_module"}
+# Spec 025 (#547): configuration files carry their own type only when their text
+# was screened and stored; other non-code files keep `file` or `manifest`.
+READABLE_TYPES = SOURCE_TYPES | {"markdown_module", CONFIGURATION_DOC_TYPE}
+# Why a file's text was not stored, from the generation's gap records.
+NOT_STORED_CATEGORY = "file_not_stored"
+NOT_STORED_MESSAGES = {
+    "credential_detected": "withheld because a likely credential was found",
+    "secret_file_name": "not opened because its name indicates secrets",
+    "too_large": "not stored because it exceeds the file size limit",
+    "not_text": "not stored because it is not UTF-8 text",
+    "unreadable": "not stored because it could not be read",
+    "symbolic_link": "not read because it is a symbolic link",
+    "screening_failed": "not stored because it could not be screened",
+}
 # A 404 for a file means "no indexed document for this path in this generation".
 # It does not distinguish a path that never existed from a file with an
 # unsupported type or one whose extraction failed (see #478).
@@ -228,6 +241,46 @@ def ready_generation(session, repo_id, expected, budget):
     )
 
 
+def not_stored_reasons(session, generation_id, budget) -> dict[str, str]:
+    """{path: reason} for files of this generation whose text was not stored."""
+    gaps = budget.execute(
+        session,
+        select(Ingestion.structural_summary["gaps"]).where(
+            Ingestion.ingestion_id == generation_id
+        ),
+    ).scalar()
+    return {
+        gap["path"]: gap["reason"]
+        for gap in (gaps if isinstance(gaps, list) else [])
+        if isinstance(gap, dict)
+        and gap.get("category") == NOT_STORED_CATEGORY
+        and gap.get("reason") in NOT_STORED_MESSAGES
+    }
+
+
+def add_not_stored_reasons(session, generation_id, budget, files) -> None:
+    """Say why a listed file has no text, when the generation recorded it."""
+    missing = [f for f in files if f["source_status"] == "unavailable"]
+    if not missing:
+        return
+    reasons = not_stored_reasons(session, generation_id, budget)
+    for entry in missing:
+        if entry["path"] in reasons:
+            entry["unavailable_reason"] = reasons[entry["path"]]
+
+
+def unavailable(status, code, message, reason):
+    """The usual error, saying why the text was not stored when that is known."""
+    if reason is None:
+        return NavigationError(status, code, message)
+    return NavigationError(
+        status,
+        code,
+        f"Stored source unavailable: {NOT_STORED_MESSAGES[reason]}",
+        reason=reason,
+    )
+
+
 def encode_cursor(repo, generation, pattern, after):
     raw = json.dumps([1, repo, generation, pattern, after], ensure_ascii=False)
     token = base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
@@ -321,6 +374,7 @@ def find_files(
                     "total_lines": total_lines,
                 }
             )
+        add_not_stored_reasons(session, generation_id, budget, files)
         budget.check()
         return dict(
             identity,
@@ -453,7 +507,12 @@ def read_source(
             .limit(2),
         ).all()
         if not rows:
-            raise NavigationError(404, "FILE_NOT_FOUND", FILE_NOT_INDEXED)
+            raise unavailable(
+                404,
+                "FILE_NOT_FOUND",
+                FILE_NOT_INDEXED,
+                not_stored_reasons(session, generation_id, budget).get(path),
+            )
         if len(rows) != 1:
             raise NavigationError(
                 409, "AMBIGUOUS_PATH", "Multiple exact file identities"
@@ -462,8 +521,11 @@ def read_source(
         if not readable(
             node.canonical_id, path, node.doc_type, node.source_bytes is not None
         ):
-            raise NavigationError(
-                422, "SOURCE_UNAVAILABLE", "Stored source unavailable"
+            raise unavailable(
+                422,
+                "SOURCE_UNAVAILABLE",
+                "Stored source unavailable",
+                not_stored_reasons(session, generation_id, budget).get(path),
             )
         if complete_request and node.source_bytes > MAX_TEXT:
             raise text_limit(requested_bytes=node.source_bytes)

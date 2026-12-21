@@ -520,7 +520,7 @@ def test_each_finding_shows_the_kind_of_its_evidence(setup):
         "documentation_only",
         "code",
         "code_and_documentation",
-        "unknown",
+        "configuration_only",
         "unknown",
     ]
     assert [e["source_kind"] for e in record["findings"][2]["evidence"]] == [
@@ -528,11 +528,39 @@ def test_each_finding_shows_the_kind_of_its_evidence(setup):
         "documentation",
     ]
     assert (
-        "1 of 5 findings rest on documentation only and are not confirmed in code"
+        "2 of 5 findings cite no code and are not confirmed in code"
         in record["envelope"]["limitations"]
     )
     # The service's own limitations stay the service's own.
     assert not any("documentation" in text for text in record["limitations"])
+
+
+def test_documentation_only_findings_keep_their_wording(setup):
+    record = _record_for(setup, [_finding("README.md"), _finding("app/a.py")])
+    assert (
+        "1 of 2 findings rest on documentation only and are not confirmed in code"
+        in record["envelope"]["limitations"]
+    )
+
+
+def test_configuration_evidence_is_labelled_and_combined(setup):
+    """#547: configuration says what is declared, not what the program does."""
+    record = _record_for(
+        setup,
+        [
+            _finding("compose.yml", "README.md"),
+            _finding("app/a.py", "svc/Dockerfile"),
+        ],
+    )
+    assert [f["evidence_basis"] for f in record["findings"]] == [
+        "documentation_and_configuration",
+        "code_and_configuration",
+    ]
+    assert record["findings"][0]["evidence"][0]["source_kind"] == "configuration"
+    assert (
+        "1 of 2 findings cite no code and are not confirmed in code"
+        in record["envelope"]["limitations"]
+    )
 
 
 def test_a_run_without_documentation_only_findings_adds_no_note(setup):

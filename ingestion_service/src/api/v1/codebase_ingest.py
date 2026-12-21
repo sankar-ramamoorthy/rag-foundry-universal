@@ -38,6 +38,7 @@ from src.core.codebase.service_topology import (
 from src.core.pipeline import IngestionPipeline
 
 from src.core.config import get_settings
+from shared.source_kind import CONFIGURATION_DOC_TYPE
 from shared.chunkers.selector import ChunkerFactory
 from shared.embedders.factory import get_embedder
 from shared.embedders.input_contract import EMBEDDING_INPUT_CONTRACT
@@ -134,6 +135,15 @@ def _passage_spans(node, chunks) -> list[dict]:
         else:
             spans.append({"start_line": found[0], "end_line": found[1]})
     return spans
+
+
+def _embeddable(node) -> bool:
+    """Spec 025 (#547): configuration text is stored for reading only, so it is
+    never chunked, embedded or retrieved. An exception to ADR-039 recorded in
+    the ADR-055 supplement."""
+    if node.doc_type == CONFIGURATION_DOC_TYPE:
+        return False
+    return bool((node.text or "").strip())
 
 
 def _chunk_and_buffer_node(pipeline, buffer, node, repo_id: str, provider: str) -> None:
@@ -362,7 +372,7 @@ def _embed_repo_artifacts(
 
     # A bounded scan preserves Python's exact Unicode strip semantics.
     for page in pages():
-        progress["nodes_total"] += sum(bool((row.text or "").strip()) for row in page)
+        progress["nodes_total"] += sum(_embeddable(row) for row in page)
         del page
     report_progress(dict(progress))
 
@@ -389,7 +399,7 @@ def _embed_repo_artifacts(
     def append_page(page):
         # Frame exit drops the last artifact's text/chunk-list references.
         for node in page:
-            if not (node.text or "").strip():
+            if not _embeddable(node):
                 continue
             if node.relative_path in eligible_relative_paths:
                 # FR-006/FR-007: content + chunking + embedding config all
@@ -496,6 +506,7 @@ def _build_and_persist_graph(
     inventory = build_structural_inventory(
         Path(repo_path),
         indexed_paths=indexed_paths,
+        max_configuration_bytes=get_settings().INGESTION_MAX_ARTIFACT_BYTES,
     )
     inventory_nodes, inventory_relationships = inventory_to_graph_dicts(
         str(ingestion_id),

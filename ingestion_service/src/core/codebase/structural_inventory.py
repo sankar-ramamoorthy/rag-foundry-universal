@@ -25,6 +25,15 @@ from urllib.parse import urlparse
 
 import yaml
 
+from shared.source_kind import (
+    CONFIGURATION_DOC_TYPE,
+    is_configuration_path,
+    is_secret_file_name,
+)
+from src.core.codebase.configuration_files import (
+    collect_configuration,
+    find_credential,
+)
 from src.core.codebase.repo_graph_builder import (
     EXTRACTORS,
     is_ignored_dir,
@@ -105,6 +114,9 @@ class StructuralInventory:
     # Parsed from the same checkout as ORIENT and committed atomically with its
     # generation. Older summaries simply lack this optional field.
     compose_documents: dict[str, dict] = field(default_factory=dict)
+    # Spec 025 (#547): screened text to persist on the file's node. Never part
+    # of the summary.
+    configuration_texts: dict[str, str] = field(default_factory=dict)
 
     def summary_dict(self) -> dict:
         """The JSON blob persisted onto IngestionRequest.structural_summary
@@ -139,6 +151,24 @@ class StructuralInventory:
         }
 
 
+def _walk(repo_root: Path, *, links: bool) -> list[Path]:
+    files: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(repo_root):
+        dirnames[:] = sorted(
+            d for d in dirnames if not is_ignored_dir(dirpath, d)
+        )
+        for filename in sorted(filenames):
+            if filename.startswith(".") or is_link(dirpath, filename) != links:
+                continue
+            files.append(Path(dirpath) / filename)
+    return files
+
+
+def walk_linked_files(repo_root: Path) -> list[Path]:
+    """The linked files the walks skip, by name only: nothing reads them."""
+    return _walk(repo_root, links=True)
+
+
 def walk_all_files(repo_root: Path) -> list[Path]:
     """Unfiltered walk over every first-party file in the checkout --
     mirrors RepoGraphBuilder._discover_crate_roots's/`_walk_repo`'s own
@@ -146,16 +176,7 @@ def walk_all_files(repo_root: Path) -> list[Path]:
     (is_link) pruning convention exactly, but without EXTRACTORS' suffix
     filter, so it also sees Dockerfiles, Compose YAML, and manifest files that
     the symbol-extraction walk never visits. Deterministic sorted order."""
-    files: list[Path] = []
-    for dirpath, dirnames, filenames in os.walk(repo_root):
-        dirnames[:] = sorted(
-            d for d in dirnames if not is_ignored_dir(dirpath, d)
-        )
-        for filename in sorted(filenames):
-            if filename.startswith(".") or is_link(dirpath, filename):
-                continue
-            files.append(Path(dirpath) / filename)
-    return files
+    return _walk(repo_root, links=False)
 
 
 def _relative(path: Path, repo_root: Path) -> str:
@@ -207,6 +228,22 @@ def _load_compose_doc(
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
+def _safe_entry_point(
+    service_def: dict, relative_path: str
+) -> tuple[str | None, str | None]:
+    """Spec 025 FR-011: a command can carry a password, and the entry point is
+    stored in the repository summary."""
+    entry_point, source = _resolve_entry_point(service_def)
+    if entry_point and find_credential(relative_path, entry_point):
+        return None, None
+    return entry_point, source
+
+
+def _error_position(exc: Exception) -> str:
+    mark = getattr(exc, "problem_mark", None)
+    return f" at line {mark.line + 1}" if mark else ""
+
+
 def find_compose_services(
     files: list[Path],
     repo_root: Path,
@@ -226,7 +263,8 @@ def find_compose_services(
                 GapNote(
                     category="compose_parse",
                     path=relative_path,
-                    reason=f"could not parse Compose YAML: {exc}",
+                    # Spec 025 FR-011: the parser's message quotes the file.
+                    reason=f"could not parse Compose YAML{_error_position(exc)}",
                 )
             )
             continue
@@ -268,7 +306,9 @@ def find_compose_services(
             if isinstance(build, dict):
                 dockerfile = build.get("dockerfile")
             container_name = service_def.get("container_name")
-            entry_point, entry_point_source = _resolve_entry_point(service_def)
+            entry_point, entry_point_source = _safe_entry_point(
+                service_def, relative_path
+            )
             if entry_point is None:
                 gaps.append(
                     GapNote(
@@ -391,6 +431,7 @@ def find_heuristic_dirs(files: list[Path], repo_root: Path) -> dict[str, list[st
 def build_structural_inventory(
     repo_root: Path,
     indexed_paths: set[str] | None = None,
+    max_configuration_bytes: int = 1048576,
 ) -> StructuralInventory:
     """Orchestrates the pure walk/classify/find steps into one deterministic
     snapshot. No LLM call, no network I/O, no wall-clock dependency.
@@ -415,10 +456,22 @@ def build_structural_inventory(
 
     languages = classify_languages(files, repo_root)
     manifests = find_manifests(files, repo_root)
-    raw_compose_documents = snapshot_compose_documents(files, repo_root)
+    # Spec 025 FR-010: nothing opens a file whose name says it holds secrets.
+    openable = [
+        f for f in files if not is_secret_file_name(_relative(f, repo_root))
+    ]
+    raw_compose_documents = snapshot_compose_documents(openable, repo_root)
     services, compose_gaps = find_compose_services(
-        files, repo_root, raw_compose_documents
+        openable, repo_root, raw_compose_documents
     )
+    configuration_texts, unstored = collect_configuration(
+        files, repo_root, max_bytes=max_configuration_bytes
+    )
+    not_stored = [(item.path, item.reason) for item in unstored]
+    for link in walk_linked_files(repo_root):
+        path = _relative(link, repo_root)
+        if is_configuration_path(path) or is_secret_file_name(path):
+            not_stored.append((path, "symbolic_link"))
     compose_documents = {
         path: {
             "sha256": entry["sha256"],
@@ -436,8 +489,15 @@ def build_structural_inventory(
         services=services,
         test_dirs=heuristic_dirs["test_dirs"],
         docs_dirs=heuristic_dirs["docs_dirs"],
-        gaps=compose_gaps,
+        gaps=[
+            *compose_gaps,
+            *(
+                GapNote(category="file_not_stored", path=path, reason=reason)
+                for path, reason in sorted(not_stored)
+            ),
+        ],
         compose_documents=compose_documents,
+        configuration_texts=configuration_texts,
     )
 
 
@@ -479,18 +539,26 @@ def inventory_to_graph_dicts(
             if relative_path in manifest_paths
             else Path(relative_path).name
         )
-        nodes.append(
-            {
-                "relative_path": relative_path,
-                "canonical_id": relative_path,
-                "doc_type": doc_type,
-                "title": title,
-                "summary": "",
-                "source": relative_path,
-                "text": "",
-                "ingestion_id": ingestion_id,
-            }
-        )
+        text = inventory.configuration_texts.get(relative_path)
+        node = {
+            "relative_path": relative_path,
+            "canonical_id": relative_path,
+            "doc_type": doc_type,
+            "title": title,
+            "summary": "",
+            "source": relative_path,
+            "text": "",
+            "ingestion_id": ingestion_id,
+        }
+        if text is not None:
+            lines = text.count("\n") + (not text.endswith("\n")) if text else 0
+            node.update(
+                doc_type=CONFIGURATION_DOC_TYPE,
+                text=text,
+                start_line=1 if lines else None,
+                end_line=lines or None,
+            )
+        nodes.append(node)
 
     for service in inventory.services:
         service_canonical_id = f"compose:{service.compose_file}#{service.name}"

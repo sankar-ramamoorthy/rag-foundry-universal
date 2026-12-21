@@ -483,7 +483,7 @@ export interface components {
              * @default unclassified
              * @enum {string}
              */
-            source_kind?: "code" | "documentation" | "unclassified";
+            source_kind?: "code" | "documentation" | "configuration" | "unclassified";
             /** Start Line */
             start_line?: number | null;
             /** Text Sha256 */
@@ -732,7 +732,7 @@ export interface components {
              * @default unclassified
              * @enum {string}
              */
-            source_kind?: "code" | "documentation" | "unclassified";
+            source_kind?: "code" | "documentation" | "configuration" | "unclassified";
             /** Start Line */
             start_line: number;
             /** Text */
@@ -759,7 +759,7 @@ export interface components {
              * @default unclassified
              * @enum {string}
              */
-            source_kind?: "code" | "documentation" | "unclassified";
+            source_kind?: "code" | "documentation" | "configuration" | "unclassified";
             /** Start Line */
             start_line: number;
         };
@@ -772,7 +772,7 @@ export interface components {
              * @default unknown
              * @enum {string}
              */
-            evidence_basis?: "documentation_only" | "code" | "code_and_documentation" | "unknown";
+            evidence_basis?: "documentation_only" | "configuration_only" | "documentation_and_configuration" | "code" | "code_and_documentation" | "code_and_configuration" | "code_documentation_and_configuration" | "unknown";
             /** Statement */
             statement: string;
         };
@@ -834,6 +834,8 @@ export interface components {
             source_status: string;
             /** Total Lines */
             total_lines?: number | null;
+            /** Unavailable Reason */
+            unavailable_reason?: string | null;
         };
         /** LocateDefinition */
         LocateDefinition: {
@@ -1031,6 +1033,8 @@ export interface components {
             source_status: "available" | "unavailable";
             /** Total Lines */
             total_lines?: number | null;
+            /** Unavailable Reason */
+            unavailable_reason?: string | null;
         };
         /** ProductFiles */
         ProductFiles: {
@@ -1218,7 +1222,7 @@ export interface components {
              * @default unclassified
              * @enum {string}
              */
-            source_kind?: "code" | "documentation" | "unclassified";
+            source_kind?: "code" | "documentation" | "configuration" | "unclassified";
             /** Start Line */
             start_line: number;
             /** Text */

@@ -3,7 +3,7 @@ title: "ADR-055 supplement: generation-aware source navigation"
 date: 2026-11-16
 type: adr
 status: accepted
-summary: "Owner-approved direction and measured execution limits, implemented under #379. File navigation is distinct from deferred #282 batch/function-node access; production deployment remains operator-owned. A 2026-12-21 amendment (#430), accepted and implemented but not yet deployed, extends readable source to repository Markdown."
+summary: "Owner-approved direction and measured execution limits, implemented under #379. File navigation is distinct from deferred #282 batch/function-node access; production deployment remains operator-owned. A 2026-12-21 amendment (#430), accepted and implemented but not yet deployed, extends readable source to repository Markdown, and a second (#547) to listed configuration files."
 tags: [source-navigation, ag0, ingestion-service, source-provenance]
 related:
   - "[Source Navigation API #379](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/379)"
@@ -89,7 +89,9 @@ These distinctions require contract tests. This is an API eligibility rule
 over the existing schema, not a new persisted artifact-kind model.
 
 The accepted [2026-12-21 amendment](#amendment-2026-12-21-readable-repository-markdown)
-adds repository Markdown to this rule.
+adds repository Markdown to this rule, and a
+[second](#amendment-2026-12-21-readable-configuration-and-manifest-files) adds
+screened configuration files.
 
 ### Large artifacts and limits
 
@@ -138,8 +140,7 @@ investigation reading a README receives `SOURCE_UNAVAILABLE`.
 - Uploaded documents remain unreadable. They can carry the same stored type but
   hold no node text, so the non-null text condition excludes them.
 - All other types still fail closed. Configuration and manifest files are
-  [#547](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/547)
-  and would need their own amendment.
+  covered by the amendment below (#547).
 - Declaration inventories are not produced for Markdown, and responses keep
   saying so.
 - No re-ingestion, migration or new storage.
@@ -156,6 +157,42 @@ citation Foundry returns, as spec 024 requires.
 Stored Markdown gains a read path while ingestion has no secret screening
 ([#548](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/548)).
 The owner decided on 2026-12-21 that screening does not block this change.
+
+## Amendment 2026-12-21: readable configuration and manifest files
+
+**Status: accepted by the owner on 2026-12-21. Implemented under #547, not yet
+deployed.** Tracked by
+[#547](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/547),
+with requirements in
+[spec 025](/specs/025-configuration-source-read/spec.md).
+
+### Why
+
+Configuration and manifest files are listed by structural inventory but hold no
+text, so an investigation cannot read them.
+
+### Change
+
+- Repository ingestion stores exact text for the file names listed in spec 025
+  FR-001, and only those.
+- They are readable under the same generation fence, snapshot, digest, line
+  convention and limits as code.
+- They are stored for reading only: not chunked, embedded, summarised or
+  retrieved by Ask. This is an exception to embedding every artifact that has
+  text (ADR-039).
+- No text is stored before it has been screened for credentials. A file with a
+  likely credential stores nothing; there is no partial redaction. Files known by
+  name to hold secrets are not opened.
+- A file that is withheld, too large, not text, or a symbolic link stays
+  unavailable, with a reason. Older generations stay unavailable, not empty.
+- Citations to these files have the source kind configuration.
+
+### Consequence
+
+Screening is pattern-based and cannot find every credential. A missed value is
+stored, readable, and can reach the model an investigation uses. The owner
+requires that secrets and passwords are not stored or read (2026-12-21);
+screening reduces that risk and does not remove it.
 
 ## Evidence and limits
 

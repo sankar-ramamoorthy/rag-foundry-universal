@@ -394,6 +394,7 @@
             "enum": [
               "code",
               "documentation",
+              "configuration",
               "unclassified"
             ],
             "title": "Source Kind",
@@ -1243,6 +1244,7 @@
             "enum": [
               "code",
               "documentation",
+              "configuration",
               "unclassified"
             ],
             "title": "Source Kind",
@@ -1305,6 +1307,7 @@
             "enum": [
               "code",
               "documentation",
+              "configuration",
               "unclassified"
             ],
             "title": "Source Kind",
@@ -1338,8 +1341,12 @@
             "default": "unknown",
             "enum": [
               "documentation_only",
+              "configuration_only",
+              "documentation_and_configuration",
               "code",
               "code_and_documentation",
+              "code_and_configuration",
+              "code_documentation_and_configuration",
               "unknown"
             ],
             "title": "Evidence Basis",
@@ -1535,6 +1542,17 @@
               }
             ],
             "title": "Total Lines"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
           }
         },
         "required": [
@@ -2097,6 +2115,17 @@
               }
             ],
             "title": "Total Lines"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
           }
         },
         "required": [
@@ -2663,6 +2692,7 @@
             "enum": [
               "code",
               "documentation",
+              "configuration",
               "unclassified"
             ],
             "title": "Source Kind",
@@ -3174,7 +3204,7 @@
   },
   "info": {
     "title": "Foundry product API",
-    "version": "0.10.0"
+    "version": "0.11.0"
   },
   "openapi": "3.1.0",
   "paths": {

@@ -20,6 +20,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from shared.source_kind import (
+    BASES_WITHOUT_CODE,
     EvidenceBasis,
     SourceKind,
     evidence_basis,
@@ -285,10 +286,17 @@ async def _record(
         notes.append(f"investigation stopped: {run.stop_reason}")
     if run.evidence_mode == "fixture":
         notes.append("synthetic fixture data, not derived from the repository")
-    documented = sum(f.evidence_basis == "documentation_only" for f in findings)
-    if documented:
+    unconfirmed = [
+        f.evidence_basis for f in findings if f.evidence_basis in BASES_WITHOUT_CODE
+    ]
+    if unconfirmed:
+        rest = (
+            "rest on documentation only"
+            if set(unconfirmed) == {"documentation_only"}
+            else "cite no code"
+        )
         notes.append(
-            f"{documented} of {len(findings)} findings rest on documentation only "
+            f"{len(unconfirmed)} of {len(findings)} findings {rest} "
             "and are not confirmed in code"
         )
     coverage = (
