@@ -218,6 +218,14 @@ Repository-wide Pyright still has existing failures; local focused checks and
 the baseline comparison are disclosed there. No staged publication, historical
 graph API, ready zero-node publication, vector-filter change or quality claim.
 
+## Phase 6 tooling debt
+
+The [December 22 Pyright measurements](/DOCS/test_results/2026-12-22-pyright-baseline.md) explain
+why local Python commits can fail despite green CI. The [baseline investigation
+#567](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/567)
+is deferred alongside [local and CI enforcement #520](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/520).
+The hook and dependencies are unchanged.
+
 ## README maintenance and validation records
 
 The [README accuracy policy](/DOCS/standards/readme-accuracy.md) is formalized and
