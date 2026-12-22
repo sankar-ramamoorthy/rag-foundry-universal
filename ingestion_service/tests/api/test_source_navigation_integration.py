@@ -388,6 +388,32 @@ def test_markdown_from_a_real_repository_walk_is_readable(repos, client, tmp_pat
     assert (body["start_line"], body["end_line"]) == (1, 3)
 
 
+def test_case_insensitive_discovery_keeps_the_stored_path_for_reading(client, repos):
+    """#559: a lower-case query finds README.md; reading uses the exact path."""
+    repo = repos[0]
+    gen = publish(
+        repo,
+        [
+            ("README.md", "# Title\n", "markdown_module"),
+            ("docs/Readme.md", "x\n", "markdown_module"),
+            ("svc/dockerfile", "FROM x\n", "configuration"),
+            ("LICENSE", "", "file"),
+        ],
+    )
+    lower = files(client, repo, gen, pattern="**/readme.md").json()["files"]
+    upper = files(client, repo, gen, pattern="**/README.md").json()["files"]
+    assert [r["path"] for r in lower] == [r["path"] for r in upper]
+    assert [r["path"] for r in lower] == ["README.md", "docs/Readme.md"]
+    assert read(client, repo, gen, "README.md").json()["text"] == "# Title\n"
+    assert read(client, repo, gen, "readme.md").status_code == 404
+    found = {r["path"]: r for r in files(client, repo, gen).json()["files"]}
+    assert found["svc/dockerfile"]["source_status"] == "available"
+    assert found["LICENSE"]["unavailable_reason"] == "type_not_readable"
+    refused = read(client, repo, gen, "LICENSE")
+    assert refused.status_code == 422
+    assert refused.json()["details"] == {"reason": "type_not_readable"}
+
+
 def test_configuration_from_a_real_repository_walk(repos, client, tmp_path):
     """Spec 025: stored files read back exactly; withheld ones say why; a
     planted credential reaches no database row or response."""
@@ -437,7 +463,7 @@ def test_configuration_from_a_real_repository_walk(repos, client, tmp_path):
     assert rows["requirements.txt"]["total_lines"] == 0
     assert rows["docker-compose.yml"]["unavailable_reason"] == "credential_detected"
     assert rows["secrets.yml"]["unavailable_reason"] == "secret_file_name"
-    assert "unavailable_reason" not in rows["notes.txt"]
+    assert rows["notes.txt"]["unavailable_reason"] == "type_not_readable"
 
     body = read(client, repo, gen, "pyproject.toml").json()
     assert body["text"] == '[project]\nname = "x"\n'
@@ -450,7 +476,7 @@ def test_configuration_from_a_real_repository_walk(repos, client, tmp_path):
     assert refused.json()["details"] == {"reason": "credential_detected"}
     assert "credential" in refused.json()["message"]
     plain = read(client, repo, gen, "notes.txt").json()
-    assert plain["message"] == "Stored source unavailable"
+    assert plain["details"] == {"reason": "type_not_readable"}
 
     with get_sessionmaker()() as session:
         stored = session.execute(
@@ -534,6 +560,14 @@ def test_discovery_paging_globs_case_literal_metacharacters_and_bound_cursors(
         r["path"] for r in files(client, repo, gen, pattern="[1]%.py").json()["files"]
     ] == ["[1]%.py"]
     assert len(files(client, repo, gen, pattern="*.py").json()["files"]) == 3
+    # Case is ignored: the same query in any case lists both files that differ
+    # only by case, with their stored capitalization.
+    for pattern in ("**/a.py", "**/A.PY", "SRC/A.py"):
+        listed = files(client, repo, gen, pattern=pattern).json()["files"]
+        expected = ["A.py", "a.py", "src/a.py"]
+        if pattern.startswith("SRC"):
+            expected = ["src/a.py"]
+        assert [r["path"] for r in listed] == expected
     cursor = files(client, repo, gen, limit=1).json()["next_cursor"]
     assert files(client, repo, gen, cursor=cursor, pattern="*.py").status_code == 400
     next_gen = publish(repo, [("new.py", "new", "python source")])

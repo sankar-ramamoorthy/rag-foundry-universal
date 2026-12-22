@@ -1,7 +1,6 @@
 """#379 deterministic source access: offline contract and budget tests."""
 
 import json
-import re
 import uuid
 
 import pytest
@@ -89,12 +88,18 @@ def test_ranges_reassemble_exact_lf_source(monkeypatch, value):
         ("x/**/a?.py", "x/y/z/a1.py", True),
         ("[1]%.py", "[1]%.py", True),
         ("[1]%.py", "1a.py", False),
-        ("A.py", "a.py", False),
+        ("A.py", "a.py", True),
+        ("**/readme.md", "README.md", True),
+        ("**/README.md", "docs/readme.MD", True),
+        ("**/dockerfile", "svc/Dockerfile", True),
+        ("src/*.py", "SRC/a.py", True),
+        ("src/*.py", "src/sub/a.py", False),
         ("**/é.py", "src/é.py", True),
     ],
 )
 def test_glob_is_segment_aware_and_other_characters_are_literal(pattern, path, match):
-    assert bool(re.fullmatch(source.glob_regex(pattern), path)) is match
+    # Case is ignored (#559); segments and metacharacters are not.
+    assert source.path_matches(pattern, path) is match
 
 
 def test_cursors_bind_all_filters_and_reject_malformed_inputs():
