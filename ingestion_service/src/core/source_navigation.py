@@ -50,7 +50,11 @@ NOT_STORED_MESSAGES = {
     "unreadable": "not stored because it could not be read",
     "symbolic_link": "not read because it is a symbolic link",
     "screening_failed": "not stored because it could not be screened",
+    # #559: a listed-but-not-stored structural record, such as LICENSE.
+    "type_not_readable": "not stored because its file type is not one that can be read",
 }
+# Structural-inventory records for files whose text was never stored.
+UNSTORED_RECORD_TYPES = frozenset({"file", "manifest"})
 # A 404 for a file means "no indexed document for this path in this generation".
 # It does not distinguish a path that never existed from a file with an
 # unsupported type or one whose extraction failed (see #478).
@@ -99,7 +103,8 @@ def validate_path(value: str, *, pattern=False) -> str:
 
 
 def glob_regex(pattern: str) -> str:
-    """Only *, ?, and full-segment ** are syntax; all other text is literal."""
+    """Only *, ?, and full-segment ** are syntax; all other text is literal.
+    Matching ignores case (#559): see `path_matches` and the `~*` query."""
     validate_path(pattern, pattern=True)
     parts = pattern.split("/")
     output = "^"
@@ -114,6 +119,12 @@ def glob_regex(pattern: str) -> str:
             if index < len(parts) - 1:
                 output += "/"
     return output + "$"
+
+
+def path_matches(pattern: str, path: str) -> bool:
+    """Whether a stored path matches a glob, ignoring case. Files that differ
+    only by case both match, and results keep their stored capitalization."""
+    return re.fullmatch(glob_regex(pattern), path, re.IGNORECASE) is not None
 
 
 def readable(canonical_id, path, doc_type, has_text):
@@ -265,8 +276,13 @@ def add_not_stored_reasons(session, generation_id, budget, files) -> None:
         return
     reasons = not_stored_reasons(session, generation_id, budget)
     for entry in missing:
-        if entry["path"] in reasons:
-            entry["unavailable_reason"] = reasons[entry["path"]]
+        reason = reasons.get(entry["path"]) or default_reason(entry["doc_type"])
+        if reason:
+            entry["unavailable_reason"] = reason
+
+
+def default_reason(doc_type) -> str | None:
+    return "type_not_readable" if doc_type in UNSTORED_RECORD_TYPES else None
 
 
 def unavailable(status, code, message, reason):
@@ -304,7 +320,7 @@ def decode_cursor(cursor, repo, generation, pattern):
         if fields[:4] != [1, repo, generation, pattern]:
             invalid("Cursor belongs to different repository, generation or pattern")
         after = validate_path(fields[4])
-        if re.fullmatch(glob_regex(pattern), after) is None:
+        if not path_matches(pattern, after):
             invalid("Cursor path does not match filter")
         return after
     except (ValueError, TypeError, AttributeError, UnicodeError):
@@ -338,7 +354,7 @@ def find_files(
                 Node.ingestion_id == generation_id,
                 Node.canonical_id == Node.relative_path,
                 func.length(Node.relative_path) <= 1024,
-                path.op("~")(regex),
+                path.op("~*")(regex),
             )
             .order_by(path)
             .limit(limit + 1)
@@ -525,7 +541,8 @@ def read_source(
                 422,
                 "SOURCE_UNAVAILABLE",
                 "Stored source unavailable",
-                not_stored_reasons(session, generation_id, budget).get(path),
+                not_stored_reasons(session, generation_id, budget).get(path)
+                or default_reason(node.doc_type),
             )
         if complete_request and node.source_bytes > MAX_TEXT:
             raise text_limit(requested_bytes=node.source_bytes)

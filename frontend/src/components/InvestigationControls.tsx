@@ -6,7 +6,8 @@ type Choice = Schemas["Selection"];
 type Menu = Schemas["InvestigationOptions"];
 type Change = Schemas["InvestigationSetup"];
 
-const labels: Record<string, string> = {
+/** Names of the run settings, shared with the messages that point at them. */
+export const SETTING_LABELS: Record<string, string> = {
   action_mode: "Action mode",
   model_calls: "Model calls",
   tool_calls: "Tool calls",
@@ -24,6 +25,40 @@ const labels: Record<string, string> = {
   provider_context_tokens: "Provider context tokens",
   max_cost_usd: "Money budget (USD)",
 };
+const labels = SETTING_LABELS;
+
+/** #557: the choice and its run settings last for the browser session, so a
+ * reload does not send a changed value back to its default. Numbers and model
+ * names only; nothing secret is kept, and nothing outlives the tab. */
+const STORAGE_KEY = "foundry.investigate.run-settings";
+type Saved = { connection: string; model: string; fields: Record<string, string> };
+
+function loadSaved(): Saved {
+  const empty: Saved = { connection: "", model: "", fields: {} };
+  try {
+    const value: unknown = JSON.parse(
+      window.sessionStorage.getItem(STORAGE_KEY) ?? "null",
+    );
+    if (typeof value !== "object" || value === null) return empty;
+    const { connection, model, fields } = value as Record<string, unknown>;
+    if (typeof connection !== "string" || typeof model !== "string") return empty;
+    const kept: Record<string, string> = {};
+    if (typeof fields === "object" && fields !== null)
+      for (const [k, v] of Object.entries(fields))
+        if (typeof v === "string") kept[k] = v;
+    return { connection, model, fields: kept };
+  } catch {
+    return empty;
+  }
+}
+
+function save(value: Saved) {
+  try {
+    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(value));
+  } catch {
+    // Storage can be disabled or full. The settings then last for the page only.
+  }
+}
 
 function Operator({
   api,
@@ -173,9 +208,10 @@ export function InvestigationControls({
   const [menu, setMenu] = useState<Menu>();
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
-  const [connection, setConnection] = useState("");
-  const [model, setModel] = useState("");
-  const [fields, setFields] = useState<Record<string, string>>({});
+  const [saved] = useState(loadSaved);
+  const [connection, setConnection] = useState(saved.connection);
+  const [model, setModel] = useState(saved.model);
+  const [fields, setFields] = useState<Record<string, string>>(saved.fields);
   const targets = menu?.targets ?? [];
   const target = targets.find(
     (t) => t.connection === connection && t.model === model,
@@ -203,6 +239,21 @@ export function InvestigationControls({
       current = false;
     };
   }, [api, repoId, reload, onChoice]);
+  useEffect(() => {
+    save({ connection, model, fields });
+  }, [connection, model, fields]);
+  useEffect(() => {
+    // A remembered model that is no longer offered is dropped, not shown blank.
+    if (!menu || !connection) return;
+    const offered = targets.some(
+      (t) => t.connection === connection && (!model || t.model === model),
+    );
+    if (!offered) {
+      setConnection("");
+      setModel("");
+      setFields({});
+    }
+  }, [menu, targets, connection, model]);
   useEffect(() => {
     if (menu?.fixture) {
       onChoice(undefined);

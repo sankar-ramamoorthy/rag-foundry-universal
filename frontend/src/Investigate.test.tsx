@@ -597,3 +597,76 @@ describe("spec 025: configuration evidence is not presented as code-backed", () 
     expect(screen.getByText("configuration", { selector: ".source-kind" })).toBeInTheDocument();
   });
 });
+
+describe("#557: run settings survive a page load", () => {
+  function panel(api: FakeApi) {
+    return render(
+      <InvestigatePanel
+        api={api}
+        repoId={REPO_A}
+        generationId={GEN_A}
+        onOpenSource={() => {}}
+        onStale={() => {}}
+        pollMs={1}
+      />,
+    );
+  }
+  const withMenu = () =>
+    enabledApi({
+      investigationOptions: vi.fn(async () =>
+        ok(menu.body as Schemas["InvestigationOptions"]),
+      ),
+    });
+
+  it("restores the model and a changed value after the page is loaded again", async () => {
+    const user = userEvent.setup();
+    const first = panel(withMenu());
+    await user.selectOptions(
+      await screen.findByLabelText("Investigation connection"),
+      "near",
+    );
+    await user.selectOptions(screen.getByLabelText("Investigation model"), "org/chat");
+    await user.click(screen.getByText("Run settings and limits"));
+    await user.type(screen.getByLabelText(/Output tokens per call/), "65536");
+    first.unmount();
+
+    panel(withMenu());
+    expect(await screen.findByLabelText("Investigation connection")).toHaveValue("near");
+    expect(screen.getByLabelText("Investigation model")).toHaveValue("org/chat");
+    expect(screen.getByLabelText(/Output tokens per call/)).toHaveValue(65536);
+  });
+
+  it("drops a remembered model that is no longer offered", async () => {
+    window.sessionStorage.setItem(
+      "foundry.investigate.run-settings",
+      JSON.stringify({
+        connection: "near",
+        model: "gone/model",
+        fields: { max_tokens: "9" },
+      }),
+    );
+    panel(withMenu());
+    const connection = await screen.findByLabelText("Investigation connection");
+    await waitFor(() => expect(connection).toHaveValue(""));
+    expect(screen.getByLabelText("Investigation model")).toHaveValue("");
+  });
+
+  it("ignores damaged stored settings", async () => {
+    window.sessionStorage.setItem("foundry.investigate.run-settings", "{not json");
+    panel(withMenu());
+    expect(await screen.findByLabelText("Investigation connection")).toHaveValue("");
+  });
+});
+
+describe("#557: the context-limit stop names the setting", () => {
+  it("names the setting and the value that applied", () => {
+    const text = stopReasonLabel("context_exceeded", { planning_context_tokens: 16384 });
+    expect(text).toMatch(/context limit was reached/);
+    expect(text).toContain('"Planning context tokens"');
+    expect(text).toContain("it was 16384");
+  });
+
+  it("says the default applied when the run did not record a value", () => {
+    expect(stopReasonLabel("context_exceeded")).toMatch(/default applied/);
+  });
+});

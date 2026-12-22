@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Schemas } from "../api/client";
 import type { ApiError, ProductApi } from "../api/productApi";
-import { InvestigationControls, RunDetails } from "./InvestigationControls";
+import {
+  InvestigationControls,
+  RunDetails,
+  SETTING_LABELS,
+} from "./InvestigationControls";
 import { ErrorNotice } from "./ErrorNotice";
 import type { ViewerTarget } from "./SourceViewer";
 import {
@@ -60,8 +64,21 @@ const STOP_REASONS: Readonly<Record<string, string>> = {
  * its worker allowance. After this the user can ask again; the run goes on. */
 export const MAX_WAIT_MS = 330_000;
 
-export function stopReasonLabel(reason: string | null | undefined): string {
+export function stopReasonLabel(
+  reason: string | null | undefined,
+  settings?: Readonly<Record<string, number | string | null>>,
+): string {
   if (!reason) return "";
+  if (reason === "context_exceeded") {
+    // #557: say which setting to raise and what it was.
+    const name = SETTING_LABELS.planning_context_tokens;
+    const value = settings?.planning_context_tokens;
+    return (
+      `${STOP_REASONS.context_exceeded} Raise "${name}" under "Run settings and ` +
+      `limits"` +
+      (value != null ? ` (it was ${value}).` : " (the default applied).")
+    );
+  }
   return STOP_REASONS[reason] ?? `Stopped: ${reason}`;
 }
 
@@ -315,7 +332,12 @@ function RunView({
           ) : null}
           <p>
             <strong>{OUTCOMES[record.outcome ?? "unknown"] ?? "Result not classified"}</strong>
-            {record.stop_reason ? ` · ${stopReasonLabel(record.stop_reason)}` : ""}
+            {record.stop_reason
+              ? ` · ${stopReasonLabel(record.stop_reason, {
+                  ...record.execution?.effective?.limits,
+                  ...record.execution?.effective?.model_settings,
+                })}`
+              : ""}
           </p>
           {unconfirmed ? (
             <p role="note" className="notice">
