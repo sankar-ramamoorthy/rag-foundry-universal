@@ -438,9 +438,58 @@ verify_built_image_labels() {
 }
 
 # --- Step 11: deploy ----------------------------------------------------------
+# Services such as llm_service and ingestion_service install their
+# dependencies when the container starts, so `up -d` can report a failed
+# `depends_on: service_healthy` dependency while that container is still
+# starting normally (issue #555). `up -d` is idempotent, so retry it within
+# the --health-timeout-seconds budget, then require every container to be
+# running before any verification step starts.
 deploy() {
-  log "deploying: docker compose up -d"
-  compose up -d || fail "docker compose up -d failed"
+  log "deploying: docker compose up -d (up to ${HEALTH_TIMEOUT_SECONDS}s for slow starts)"
+  local start=$SECONDS
+  until compose up -d; do
+    if (( SECONDS - start >= HEALTH_TIMEOUT_SECONDS )); then
+      fail "docker compose up -d still failing after ${HEALTH_TIMEOUT_SECONDS}s; not running: $(containers_not_running)"
+    fi
+    log "up -d did not complete (a service may still be starting); retrying in ${HEALTH_POLL_INTERVAL_SECONDS}s"
+    sleep "$HEALTH_POLL_INTERVAL_SECONDS"
+  done
+  until [[ -z "$(containers_not_running)" ]]; do
+    if (( SECONDS - start >= HEALTH_TIMEOUT_SECONDS )); then
+      fail "containers not running after ${HEALTH_TIMEOUT_SECONDS}s: $(containers_not_running)"
+    fi
+    sleep "$HEALTH_POLL_INTERVAL_SECONDS"
+  done
+  log "all application containers are running"
+}
+
+containers_not_running() {
+  local name running out=""
+  for name in "${CONTAINERS[@]}"; do
+    running="$(docker inspect "$name" --format '{{.State.Running}}' 2>/dev/null || true)"
+    [[ "$running" == "true" ]] || out+="$name "
+  done
+  printf '%s' "${out% }"
+}
+
+# The Postgres image must be the one pinned in the checkout's .env, never a
+# floating tag (issue #555): the data directory carries the collation version
+# of the image it was created on.
+POSTGRES_IMAGE=""
+check_postgres_image() {
+  local pinned resolved
+  resolved="$(compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["postgres"]["image"])')" \
+    || fail "cannot resolve the Postgres image from the rendered Compose config"
+  POSTGRES_IMAGE="$resolved"
+  pinned="$(sed -n 's/^FOUNDRY_PGVECTOR_TAG=//p' "$REPO_ROOT/.env" 2>/dev/null | tail -n 1)"
+  if [[ -z "$pinned" ]]; then
+    log "Postgres image: $resolved (no FOUNDRY_PGVECTOR_TAG pinned in .env)"
+    return 0
+  fi
+  if [[ "$resolved" != "pgvector/pgvector:$pinned" ]]; then
+    fail "Postgres image resolves to '$resolved' but .env pins 'pgvector/pgvector:$pinned'; clear FOUNDRY_PGVECTOR_TAG from the shell"
+  fi
+  log "Postgres image: $resolved (matches the .env pin)"
 }
 
 # --- Step 12: verify running image revision labels --------------------------
@@ -637,6 +686,7 @@ ${pre_deploy_rows}
 ## Deployment validation (script-verified; reflects what actually happened, not an assumption)
 
 - Rendered Compose config + Postgres mount checked: ${CONFIG_CHECK}
+- Postgres image: ${POSTGRES_IMAGE:-not resolved}
 - Build completed: ${BUILD_CHECK}
 - Built-image OCI revision labels match ${GIT_SHA}: ${BUILT_LABELS_CHECK}
 - Running-container OCI revision labels match ${GIT_SHA}: ${RUNNING_LABELS_CHECK}
@@ -670,6 +720,7 @@ main() {
   set_release_metadata
   configure_linux
   render_and_check_config
+  check_postgres_image
   check_client_network
   build_images
   verify_built_image_labels
