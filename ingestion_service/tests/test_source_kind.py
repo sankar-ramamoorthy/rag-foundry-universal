@@ -40,6 +40,9 @@ def test_names_that_are_screened_rather_than_refused(path):
 
 
 def test_configuration_names_never_include_code_or_documentation():
+    assert kinds.is_configuration_path("svc/dockerfile")
+    assert kinds.is_configuration_path("DOCKERFILE.dev")
+    assert kinds.is_configuration_path("Requirements-dev.TXT")
     assert not kinds.is_configuration_path("Dockerfile.py")
     assert not kinds.is_configuration_path("Dockerfile.md")
 
