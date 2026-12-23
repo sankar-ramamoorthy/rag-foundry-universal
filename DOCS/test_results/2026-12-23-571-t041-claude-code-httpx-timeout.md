@@ -71,6 +71,12 @@ public httpx source text), `answer.md` (the agent's answer), `prompt.txt`, `comm
 stream was reduced to these: session id, local paths, the slash-command list and thinking-token
 events were dropped. The result texts are verbatim.
 
+**License.** The result texts contain excerpts of httpx source (BSD-3-Clause, Copyright 2019
+Encode OSS Ltd). The license's copyright notice, conditions and disclaimer are kept with them in
+[`NOTICE-httpx-BSD-3-Clause.md`](/DOCS/test_results/2026-12-23-571-t041-claude-code-evidence/NOTICE-httpx-BSD-3-Clause.md),
+copied verbatim from the project's `LICENSE.md` at the pinned commit. Only the files named in the
+notice are excerpted, and the project's name is not used to endorse anything.
+
 ## Remaining for T041
 
 The equivalent Codex run is being conducted separately by the owner and is not part of this report;
