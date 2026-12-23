@@ -22,14 +22,15 @@ and error mapping. No Foundry endpoint, contract, table or service changes.
 
 **Language/Version**: Python 3.12 (the repository's `ruff` target and CI interpreter).
 
-**Primary Dependencies**: the official `mcp` package (provisionally `1.30.0`, see
-research R1), `httpx` for the product API, `pydantic` for validation.
+**Primary Dependencies**: the official `mcp` package, 2.x line, release `2.4.1` selected
+after a compatibility check (research R1; fallback `1.30.0`), `httpx` for the product API,
+`pydantic` for validation.
 
 **Storage**: N/A. No state, no cache, no copy of repository content.
 
-**Testing**: `pytest` with `pytest-asyncio` or the SDK's anyio support; a fake Foundry
-over `httpx.MockTransport` that records every method and path; the SDK's in-memory
-client session for tool tests; one stdio subprocess test for protocol hygiene.
+**Testing**: `pytest` with anyio; a fake Foundry over `httpx.MockTransport` that records
+every method and path; the SDK's in-memory `Client(server)` for tool tests; one stdio
+subprocess test for protocol hygiene.
 
 **Target Platform**: the operator's workstation (Windows, Linux, macOS), launched by
 the client. Not part of the Docker Compose stack.
@@ -49,13 +50,13 @@ protocol; no logging of paths, text, secrets or cursors.
 | Principle | Result |
 |---|---|
 | I. Deterministic ingestion and identity | N/A. Ingestion and identity are untouched. |
-| II. Service and database boundaries | PASS, with a note. The adapter reaches no database and no service but the product API. It is an external client, not a Foundry service, so the central service URL file does not apply. Its origin is operator-supplied with no default. ADR-061 records this reading and asks the owner to confirm. |
+| II. Service and database boundaries | PASS. The adapter reaches no database and no service but the product API. It is an external product API client, not a Foundry service, so the central service URL file does not apply; its operator-supplied origin is appropriate. The owner accepted this reading on 2026-12-22 (no exception needed). |
 | III. Evidence before retrieval changes | N/A. No retrieval, ranking, generation, chunking or prompt change. |
 | IV. Model routing non-regression | N/A. No model call. |
 | V. Embedding lifecycle | N/A. No embedding. |
 | VI. Traces to an issue | #571, #570. |
 | VII. ADRs referenced, not restated | PASS. ADR-053, 054, 055 supplement, 059 and the draft 061 are referenced. |
-| VIII. Test-guided development | PASS. Tests precede each tool; the spec's cases are the test list. |
+| VIII. Test-guided development | PASS, and it applies in full: tests precede each tool and the spec's cases are the test list. No evaluation evidence is required because no retrieval or generation behaviour changes (Principle III). |
 
 ## Architecture Impact
 
@@ -76,13 +77,15 @@ the routes or fields the adapter relies on.
 **Relevant ADRs**: ADR-053, ADR-054, ADR-055 supplement, ADR-059, ADR-061 (draft).
 
 **Known conflicts**: spec 027 lists three (roadmap AG1 ordering, illustrative tool
-names, access). Also the constitution reading under Principle II above.
+names, access). The Principle II reading is accepted and is not a conflict.
 
 ## Evaluation Plan
 
 **Evaluation required**: No for this pilot (spec, Evaluation Evidence). The matched
-with/without comparison is defined in [evaluation-protocol.md](evaluation-protocol.md),
-must be frozen before implementation tasks begin, and is executed as MCP-4.
+with/without comparison is defined in [evaluation-protocol.md](evaluation-protocol.md).
+Its experimental design (section 7A) must be frozen before implementation begins;
+its execution readiness (section 7B) is completed before the evaluation runs and does
+not block `tasks.md`. It is executed as MCP-4.
 
 **Evidence location**: a completion report under `DOCS/test_results/` after the
 implementation, with client versions, setup, commands, results, risks, commit and CI run.
@@ -142,5 +145,4 @@ The root `ruff check .` already covers the new directory.
 
 ## Constitution Exceptions / Complexity Tracking
 
-None required. One reading for the owner to confirm: Principle II and an external
-client (above and in ADR-061).
+None required.

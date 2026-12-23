@@ -85,7 +85,7 @@ looks right.
 
 **Independent Test**: with a fake that turns the generation over between two
 calls, check that the second call stops and that no result from the new
-generation appears under the old scope.
+generation appears under the old pin.
 
 **Acceptance Scenarios**:
 
@@ -252,9 +252,11 @@ steps, the tool discovery output and one call to each tool.
 
 1. **Roadmap AG1 checklist.** It says the agent A/B experiment must be defined
    before the AG1 integration is built. It is defined before implementation, in
-   `evaluation-protocol.md`, and must be frozen before implementation tasks begin.
-   It is executed later, as MCP-4, with the owner's separate approval. This pilot
-   claims no benefit to an agent.
+   `evaluation-protocol.md`. Its experimental design (section 7A) is frozen before
+   implementation begins; its execution readiness (section 7B: sealed truth, final
+   client versions, disclosure approval, spending) is completed before the
+   evaluation runs and does not block building. It is executed later, as MCP-4,
+   with the owner's separate approval. This pilot claims no benefit to an agent.
 2. **Roadmap AG1 tool names.** The roadmap lists illustrative names such as a
    symbol finder, an execution tracer and an impact analyser and says they are not
    promised APIs. This is not a conflict: they are planned for MCP-2, after the
@@ -273,7 +275,7 @@ steps, the tool discovery output and one call to each tool.
   orient, find files, list declarations, and read source.
 - **FR-002**: Every tool MUST read through the supported product API only, and
   every upstream call MUST be a read.
-- **FR-003**: Opening MUST take an optional configured alias and no other scope.
+- **FR-003**: Opening MUST take an optional configured alias and no other input.
   It MUST return the approved repository id, the approved generation id, the
   commit (which may be absent) and whether the approved generation is still the
   one Foundry serves. It MAY ask Foundry for readiness to establish that.
@@ -314,7 +316,8 @@ steps, the tool discovery output and one call to each tool.
   outcome MUST stop the call and MUST require the operator to renew the approval
   before a new open. It MAY report the current generation only when it is
   available and authorized for disclosure, and MUST NOT expose an unapproved
-  generation identifier, including one that Foundry's own error carries.
+  generation identifier, including either of the two ways Foundry's own errors
+  carry one (the current generation, and the generation a mismatch was found at).
 - **FR-014**: A result set used for citation MUST NOT mix generations.
 - **FR-015**: A continuation MUST be bound to the repository, generation and
   filters it was issued for, and MUST be refused for any other.
@@ -366,14 +369,22 @@ steps, the tool discovery output and one call to each tool.
 
 **Errors and operation**
 
-- **FR-026**: Product error codes and their safe recovery hints MUST be preserved.
+- **FR-026**: A failure MUST keep the product error code Foundry returned
+  alongside the adapter's own recovery guidance, so neither replaces the other.
   Framework validation failures and transport failures MUST be reported as such.
-  A withheld file that Foundry reports like an outage MUST not be described as
+  A withheld file that Foundry reports like an outage MUST NOT be described as
   one by the adapter.
 - **FR-027**: The adapter MUST NOT retry automatically, MUST bound every request
   in time, and MUST honour client cancellation.
 - **FR-028**: The protocol channel MUST carry only protocol messages. Logs MUST
   NOT contain paths, source text, secrets or cursors.
+
+- **FR-029**: A failure MUST be built by the adapter from fields it has chosen to
+  permit: its own message and recovery guidance, the product code, and a closed
+  set of safe detail fields (the limit that applied and its value, and a reason
+  from Foundry's closed set of withheld-file reasons). Every other upstream field,
+  including any identifier of a generation, any path and any upstream message,
+  MUST be dropped, whether or not it is currently known to be sensitive.
 
 ### Key Entities
 
@@ -381,9 +392,10 @@ steps, the tool discovery output and one call to each tool.
   generation, with its alias, the commit when available, the disclosure
   destination, the approval time and the trusted Foundry origin. It lives outside
   the repository, and a new generation needs a new record.
-- **Opened scope**: the approved repository id and generation id, with the
-  commit, as returned at open. Every later call carries it.
-- **Continuation**: an opaque marker bound to one scope and one set of filters.
+- **Opened pin**: the approved repository id and generation id, with the commit,
+  as returned at open. Every later call carries it. (Named *pin* so that it is not
+  confused with the declaration coverage `scope` that Foundry returns.)
+- **Continuation**: an opaque marker bound to one pin and one set of filters.
 - **Evidence result**: a tool's structured answer, with Foundry's envelope and
   nullable fields unchanged.
 - **Tool failure**: a code, a message and a safe recovery hint, never source text.
@@ -402,7 +414,7 @@ steps, the tool discovery output and one call to each tool.
   the digest recomputed from the text, and a direct re-read of lines 494 to 571
   returns exactly those 78 lines.
 - **SC-004**: After a generation change in the fake, 0 results from the new
-  generation are returned under the old scope.
+  generation are returned under the old pin.
 - **SC-005**: In every oversize case (a very long line, a range over the evidence
   budget, a full page over the total budget), 0 results are shortened and 100%
   name the limit that applied.

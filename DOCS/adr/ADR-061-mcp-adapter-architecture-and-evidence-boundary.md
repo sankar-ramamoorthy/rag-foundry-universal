@@ -72,6 +72,10 @@ kept in the spec and plan, not here.
 - A local process does not prevent a client from sending returned text to a hosted
   model. The approval record states the destination the operator accepted; it does
   not enforce it.
+- Failures are authored by the adapter from permitted fields, and they keep both the
+  adapter's recovery guidance and Foundry's original error code. Foundry's own stale
+  errors carry the unapproved current generation under two different keys, so an
+  allow-list, not a filter, protects the approval boundary.
 - New read capabilities (symbols, relationships, trace, impact, retrieval) arrive
   as additive product routes first, then as tools, each with its own spec, as
   ADR-059 already requires.
@@ -82,10 +86,12 @@ kept in the spec and plan, not here.
   The adapter is not a Foundry service. It is an external client of the product
   API, like the browser frontend. Its origin comes from the operator's approval
   record and is never defaulted or hardcoded, consistent with the rule against
-  personal addresses in code. If the owner reads Principle II as covering it, this
-  decision needs the owner's ruling.
-- Principles III and VIII are not triggered: the adapter changes no retrieval,
-  ranking, chunking, embedding, prompt or generation behaviour.
+  personal addresses in code. This reading was accepted on 2026-12-22; no
+  constitutional exception is needed.
+- Principle III does not apply: the adapter changes no retrieval, ranking,
+  chunking, embedding, prompt or generation behaviour, so no evaluation evidence is
+  required for it. Principle VIII (test-guided development) applies in full: tests
+  precede each tool and acceptance is by deterministic tests.
 - Principle VII: this record references ADR-053, ADR-054 and ADR-059 and does not
   restate their rules.
 

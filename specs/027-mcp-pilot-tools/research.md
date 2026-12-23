@@ -5,29 +5,50 @@ Verified against package metadata and the repository at commit `0e86ce2` on
 
 ## R1. Which MCP SDK release
 
-**Facts (from the wheels' metadata):**
+**Owner direction (2026-12-22):** prefer the official stable 2.x line; select and lock
+the exact release after a small compatibility check; falling back to 1.30.0 is
+acceptable with documented evidence.
 
-| Release | Requires Python | Protocol constant | Notable dependencies |
+**Facts (wheel metadata, installed in a scratch environment outside the repository):**
+
+| Release | Requires Python | Latest protocol | Notable dependencies |
 |---|---|---|---|
-| `mcp 1.30.0` | >=3.10 | `2025-11-25` | `httpx>=0.27.1,<1.0`, `pydantic>=2.11` |
-| `mcp 2.4.1` (latest) | >=3.11 | not read | `httpx2`, `mcp-types==2.4.1`, `pydantic>=2.12`, OpenTelemetry |
+| `mcp 2.4.1` (latest) | >=3.11 | `2026-07-28` (negotiates down; default `2025-03-26`) | `mcp-types==2.4.1`, `httpx2` (Tom Christie, github.com/pydantic/httpx2), `pydantic>=2.12`, OpenTelemetry API |
+| `mcp 1.30.0` (last 1.x) | >=3.10 | `2025-11-25` | `httpx>=0.27.1,<1.0`, `pydantic>=2.11` |
 
-Both are official, marked production/stable, and both support structured output,
-tool annotations such as `readOnlyHint`, and stdio.
-`mcp.shared.memory.create_connected_server_and_client_session` exists in 1.30.0 for
-in-memory tests.
+**Compatibility check, run 2026-12-22 on Python 3.12.0 / Windows (scratch only):**
 
-**Decision (provisional)**: lock `mcp==1.30.0`. It is the last of the 1.x line, its
-`FastMCP` server API and in-memory test helper are known, and it needs no extra
-package set. 2.x is a new major version with a different package split, and I have
-not evaluated its API changes.
+- A `mcp 2.4.1` stdio server (`MCPServer`, read-only tool annotations, structured
+  output) was called by a **1.30.0 client** over stdio. Initialization negotiated
+  `2025-11-25`, both tools were listed with `readOnlyHint` and an output schema, a
+  structured call round-tripped `é€😀` exactly in both the structured and text blocks
+  (checked by equality, not by eye), and an `isError` result came back.
+  The same script against a 1.30.0 server gave the same results.
+- The 2.x in-memory `Client(server)` call worked. This replaces 1.x's
+  `create_connected_server_and_client_session` for tests.
+- `httpx` 0.29 and the SDK's `httpx2` install side by side without conflict.
+- 2.x masks an unhandled tool exception as `Error executing tool <name>` and logs it;
+  1.x includes the exception text. Either way the adapter should **return** an explicit
+  `CallToolResult(is_error=True, structured_content=...)` for every failure, which
+  works in 2.x as written and keeps wording and logging under our control.
 
-**Revisit trigger**: if a target client cannot discover or call the tools under 1.30.0,
-or if 1.x stops receiving fixes, evaluate 2.x in a spike and record the outcome.
+**Decision: lock the `mcp` 2.x line, release `2.4.1`, exact version pinned by `uv.lock`.**
+The adapter keeps using `httpx` (as the rest of this repository does) and does not
+depend on the SDK's internal HTTP client.
 
-**To verify at the start of implementation**: the exact Claude Code and Codex versions
-(this machine has Claude Code 2.1.353 and codex-cli 0.178.0), and that each negotiates
-the protocol version the pinned SDK speaks.
+**Not verified, and why:** that Claude Code 2.1.353 and codex-cli 0.178.0 (the versions
+on this machine) discover and call the tools. Doing so means adding the server to their
+configuration and driving a model, which is outside this instruction (no hosted
+inference). It is tasks T040 and T041 for the operator, with the SDK-level negotiation result
+above as the expectation: a 2.x server answered a 2025-11-25 client.
+
+**Fallback:** if either client cannot discover or call the tools under 2.4.1, pin
+`mcp==1.30.0`, record the client output as the evidence, and keep the tool code behind
+a thin registration module so the change is a few lines (names differ: `MCPServer` and
+`Client` in 2.x, `FastMCP` and `ClientSession` in 1.x).
+
+**Supply chain note:** 2.x adds `httpx2` and `mcp-types` to the lock. Review the lock
+diff at each upgrade.
 
 ## R2. Structured output and the text form
 
@@ -72,7 +93,7 @@ adapter does not hold the whole file.
   the product API; the adapter reports it as is.
 - The `files` route pages by path order with an opaque cursor bound to pattern and
   generation; the adapter additionally binds the cursor to the repository and tool,
-  and refuses a cursor from another scope before any request.
+  and refuses a cursor from another pin before any request.
 - `locate` is not part of the pilot, so the "paths only" limitation does not need
   tool text; `find_files` states that it finds files, not symbols.
 
@@ -85,6 +106,33 @@ new package. `pyright` is not in CI.
 ## R8. Open items for the owner
 
 1. Confirm the Principle II reading (ADR-061).
-2. Freeze the evaluation protocol rows before implementation tasks begin.
+2. Confirm the evaluation protocol's experimental design (section 7A) before implementation begins; section 7B can wait.
 3. Name the first approved generation and review the httpx checkout for credentials
    before any hosted client is pointed at it.
+
+## R9. What Foundry's errors carry (verified at `0e86ce2`)
+
+- Source reads that hit a generation change raise `GENERATION_MISMATCH` with
+  `expected_generation_id` and **`generation_id` set to the actual current generation**
+  (`ingestion_service/src/core/source_navigation.py`, around line 222).
+- The product API's own stale errors (`orient`, `ask`, `investigate`) carry
+  **`current_generation_id`** instead (`product_routes._stale`).
+- `_from_ingestion_body` copies the ingestion `details` dict into the product error
+  unchanged, so a stale answer through `files`, `declarations` or `source` exposes the
+  current, unapproved generation under the key `generation_id`.
+
+So there are two shapes, and stripping only `current_generation_id` would leave a leak.
+The adapter builds failures from an allow-list instead of filtering a deny-list
+(data-model.md, ToolFailure).
+
+## R10. Snapshot equivalence facts (verified at `0e86ce2`)
+
+- `text_sha256` is the SHA-256 of the UTF-8 bytes of the stored text and is returned
+  only when one response holds the complete file; a paged read returns only
+  `returned_text_sha256` for that page.
+- A whole-file read of more than 128 KiB is refused (`READ_TOO_LARGE`), so large files
+  can only be verified page by page.
+- Files Foundry does not hold as text (credentials, secret names, links, not text,
+  too large) are listed as unavailable with a reason, and files outside indexed
+  coverage (for example dot-directories and unsupported types) are not listed.
+These facts drive the equivalence procedure in `evaluation-protocol.md` section 2.

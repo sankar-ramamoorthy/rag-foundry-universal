@@ -17,10 +17,12 @@ Entities are in-memory and per-process. Nothing is persisted by the adapter.
 Validation: every field except `commit_sha` is required; UUIDs parse; the origin has
 no path, query, credentials or fragment. A missing or invalid field stops start-up.
 
-## OpenedScope
+## OpenedPin
 
 `repo_id`, `generation_id`, `commit_sha | null`, `still_current: bool`. Produced by
-`open_repository` and echoed in every later call's arguments.
+`open_repository` and echoed in every later call's arguments. The word *pin* is used
+deliberately: Foundry's declaration results already have a `scope` field (declaration
+coverage), and the two must not be confused.
 
 ## Continuation
 
@@ -31,12 +33,32 @@ before a request.
 ## EvidenceResult
 
 The upstream body, field for field, with: the envelope where present, nullable fields
-unchanged, `source_kind` and digests, plus the tool's own `scope` (repo, generation).
+unchanged, `source_kind` and digests, plus the tool's own `pin` (repo, generation).
 No added claims. Its serialized size is measured against both budgets.
 
 ## ToolFailure
 
-`code`, `message`, `recovery`, optional `details` limited to safe fields. Codes: the
-product codes (`unavailable`, `stale`, `invalid_range`, `resource_limit`, `not_found`,
-`invalid_request`) plus adapter codes `denied`, `approval_superseded`,
-`invalid_upstream`, `budget_exceeded`, `timeout`, `cancelled`. Never carries source text.
+| Field | Meaning |
+|---|---|
+| `code` | the adapter's code: `denied`, `approval_superseded`, `invalid_upstream`, `budget_exceeded`, `timeout`, `cancelled`, `invalid_request`, or `upstream` when Foundry's own classification stands |
+| `upstream_code` | the product error code Foundry returned (`unavailable`, `stale`, `invalid_range`, `resource_limit`, `not_found`, `invalid_request`), or null when the failure did not come from Foundry |
+| `message` | written by the adapter, one fixed sentence per code; never an upstream message |
+| `recovery` | what the agent or operator can do next, written by the adapter |
+| `details` | built from an allow-list only (below) |
+
+Both codes are kept on purpose: `stale` becomes `approval_superseded` for recovery,
+and `upstream_code` still says `stale`.
+
+**Allow-list for `details`** (everything else is dropped, including unknown keys):
+
+| Upstream code | Permitted detail fields |
+|---|---|
+| `resource_limit` | `limit_type`, `max_lines`, `max_text_bytes`, `max_response_bytes`, `max_queries`, `max_scan_bytes`, `max_seconds`, `requested_lines`, `requested_bytes` (numbers and the limit-type name only) |
+| `not_found`, `unavailable` | `reason`, only when it is one of Foundry's closed reasons (`credential_detected`, `secret_file_name`, `type_not_readable`, `too_large`, `not_text`, `unreadable`, `symbolic_link`, `screening_failed`) |
+| `stale` | none. The approved generation is already known to the caller |
+| `invalid_range`, `invalid_request` | none |
+
+**Identifiers are never forwarded.** Foundry's stale answers carry the unapproved
+current generation in two shapes: the product's own routes use `current_generation_id`;
+errors passed up from source reads carry `generation_id` (the generation found) and
+`expected_generation_id`. All three are dropped. A failure never carries source text.

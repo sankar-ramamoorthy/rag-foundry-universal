@@ -38,5 +38,5 @@
 - Approval granularity is decided (owner, 2026-12-22): a specific repository
   generation, renewed on every ingestion (FR-016, FR-018, FR-013).
 - Known conflicts 1 to 3 are stated in the spec per Principle VII. The evaluation
-  protocol is a draft with a freeze checklist that must be completed before
-  implementation tasks begin; that gate, and the draft ADR-061, need the owner.
+  protocol's experimental design (7A) must be confirmed by the owner before
+  implementation begins; its execution readiness (7B) does not block building.
