@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 from typing import Any
 
 from .config import canonical_uuid
@@ -12,7 +13,6 @@ from .errors import ToolFailure, build_failure
 
 MAX_PATH_CHARS = 1024
 MAX_GLOB_CHARS = 512
-MAX_CURSOR_CHARS = 4096
 
 FIND_FILES_DEFAULT, FIND_FILES_MAX = 20, 50
 DECLARATIONS_DEFAULT, DECLARATIONS_MAX = 20, 64
@@ -88,31 +88,69 @@ def require_lines(start: object, end: object) -> tuple[int, int]:
 
 # --- continuations -------------------------------------------------------------
 
+# Foundry issues and accepts upstream cursors of at most this many characters
+# (ingestion_service source and declaration navigation).
+UPSTREAM_CURSOR_MAX = 4096
+# What the adapter accepts from a client. A token holds the upstream cursor (at most
+# 4,096 characters) plus a fixed-size envelope (tool, ids, a filter digest), so its
+# length is bounded by about 5.9 thousand characters whatever the filters are. The
+# cap leaves room above that, and ``wrap_cursor`` refuses to issue a token this
+# function would not consume.
+MAX_CURSOR_CHARS = 8192
+
+
+_CURSOR_CHARS = re.compile(r"[A-Za-z0-9_=-]+")
+
+
+def _filter_digest(filters: dict[str, Any]) -> str:
+    canonical = json.dumps(
+        filters, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
 
 def wrap_cursor(
     tool: str,
     repo_id: str,
     generation_id: str,
     filters: dict[str, Any],
-    upstream: str | None,
+    upstream: object,
 ) -> str | None:
-    """An opaque marker bound to the tool, pin and filters it was issued for."""
+    """An opaque marker bound to the tool, pin and filters it was issued for.
+
+    The filters are bound by digest, so the token's size does not depend on them.
+    A token the adapter could not itself consume is never issued."""
     if upstream is None:
         return None
+    if (
+        not isinstance(upstream, str)
+        or not 0 < len(upstream) <= UPSTREAM_CURSOR_MAX
+        or not _CURSOR_CHARS.fullmatch(upstream)
+    ):
+        raise invalid_upstream()
     blob = {
-        "v": 1,
+        "v": 2,
         "t": tool,
         "r": repo_id,
         "g": generation_id,
-        "f": filters,
+        "f": _filter_digest(filters),
         "c": upstream,
     }
-    raw = json.dumps(blob, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    raw = json.dumps(
+        blob, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    token = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    if len(token) > MAX_CURSOR_CHARS:
+        raise invalid_upstream()
+    return token
 
 
 def unwrap_cursor(
-    token: object, tool: str, repo_id: str, generation_id: str, filters: dict[str, Any]
+    token: object,
+    tool: str,
+    repo_id: str,
+    generation_id: str,
+    filters: dict[str, Any],
 ) -> str | None:
     """Return the upstream cursor, or refuse a marker from anywhere else."""
     if token is None or token == "":
@@ -127,12 +165,13 @@ def unwrap_cursor(
         pass
     if (
         isinstance(blob, dict)
-        and blob.get("v") == 1
+        and blob.get("v") == 2
         and blob.get("t") == tool
         and blob.get("r") == repo_id
         and blob.get("g") == generation_id
-        and blob.get("f") == filters
+        and blob.get("f") == _filter_digest(filters)
         and isinstance(blob.get("c"), str)
+        and 0 < len(blob["c"]) <= UPSTREAM_CURSOR_MAX
     ):
         return blob["c"]
     raise invalid_request(

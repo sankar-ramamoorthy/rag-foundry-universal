@@ -1,10 +1,11 @@
 import json
 
+import httpx
 import pytest
 from textblocks import texts
 from mcp import Client
 
-from fake_foundry import COMMIT, GEN_ID, REPO_ID
+from fake_foundry import COMMIT, GEN_ID, REPO_ID, encode_cursor
 from helpers import PIN, call, failed, ok
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
@@ -97,7 +98,7 @@ async def test_withheld_files_stay_withheld_with_reason(server):
 async def test_find_files_pagination_with_bound_cursor(server, fake):
     first = ok(await call(server, "find_files", {**PIN, "glob": "**/*", "limit": 5}))
     assert len(first["files"]) == 5 and first["next_cursor"]
-    assert first["next_cursor"] != "o:5"  # wrapped, opaque
+    assert first["next_cursor"] != encode_cursor(5)  # wrapped, opaque
     second = ok(
         await call(
             server,
@@ -108,7 +109,7 @@ async def test_find_files_pagination_with_bound_cursor(server, fake):
     first_paths = {f["path"] for f in first["files"]}
     second_paths = {f["path"] for f in second["files"]}
     assert not first_paths & second_paths
-    assert fake.requests[-1].query["cursor"] == "o:5"
+    assert fake.requests[-1].query["cursor"] == encode_cursor(5)
 
 
 async def test_cursor_for_another_glob_refused_before_any_request(server, fake):
@@ -130,7 +131,7 @@ async def test_list_declarations_keeps_nullables_and_coverage(server):
     )
     assert body["occurrences"][1]["owner_ordinal"] == 0
     assert body["occurrences"][1]["start_line"] is None
-    assert body["coverage"] == "complete" and body["scope"] == "file"
+    assert body["coverage"] == "partial" and body["scope"] == "file"
 
 
 async def test_no_inventory_reported_unavailable_never_as_empty(server):
@@ -145,7 +146,8 @@ async def test_read_source_defaults_to_80_lines_and_sends_both_bounds(server, fa
     assert (q["start_line"], q["end_line"]) == ("1", "80")
     assert (body["start_line"], body["end_line"]) == (1, 80)
     assert body["next_start_line"] == 81 and body["complete_file"] is False
-    assert body["source_kind"] == "source"
+    assert body["source_kind"] == "code"
+    assert body["representation"] == "stored_source"
 
 
 async def test_direct_reread_of_a_range_is_exact(server):
@@ -201,6 +203,7 @@ async def test_citation_across_contiguous_pages_versus_a_gap(server):
 
 async def test_end_of_file_gives_total_lines_and_complete_digest(server):
     body = ok(await call(server, "read_source", {**PIN, "path": "README.md"}))
+    assert body["source_kind"] == "documentation"
     assert body["complete_file"] is True and body["total_lines"] == 2
     assert body["text_sha256"] == body["returned_text_sha256"]
     assert body["next_start_line"] is None
@@ -223,3 +226,32 @@ async def test_mixed_case_paths_are_distinct(server):
     a = ok(await call(server, "read_source", {**PIN, "path": "Case.py"}))
     b = ok(await call(server, "read_source", {**PIN, "path": "case.py"}))
     assert a["text"] == "x = 1\n" and b["text"] == "y = 2\n"
+
+
+async def test_a_long_upstream_cursor_is_continued_under_its_original_scope(
+    server, fake
+):
+    """Regression (review of PR #574): follow a 3,306-character upstream cursor
+    through the tool and back, and Foundry receives the original cursor."""
+    long_cursor = "A" * 3306
+    real = fake.route
+
+    def respond(request):
+        q = dict(request.url.params)
+        had_cursor = bool(q.pop("cursor", None))  # the fake cannot decode this one
+        body = json.loads(real("files", request.url.path, q).content)
+        body["next_cursor"] = None if had_cursor else long_cursor
+        return httpx.Response(200, json=body)
+
+    fake.overrides["files"] = respond
+    first = ok(await call(server, "find_files", {**PIN, "glob": "**/*", "limit": 5}))
+    assert first["next_cursor"] and first["next_cursor"] != long_cursor
+    second = ok(
+        await call(
+            server,
+            "find_files",
+            {**PIN, "glob": "**/*", "limit": 5, "cursor": first["next_cursor"]},
+        )
+    )
+    assert second["pin"]["generation_id"] == GEN_ID
+    assert fake.requests[-1].query["cursor"] == long_cursor

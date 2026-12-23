@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ..models import Files, dump, parse
 from ..validation import (
     FIND_FILES_DEFAULT,
     FIND_FILES_MAX,
@@ -43,7 +44,7 @@ async def run(
     size = require_limit(limit, FIND_FILES_DEFAULT, FIND_FILES_MAX)
     filters = {"glob": pattern}
     upstream_cursor = unwrap_cursor(cursor, TOOL, repo, gen, filters)
-    body = await deps.client.get(
+    upstream = await deps.client.get(
         repo,
         "files",
         {
@@ -53,20 +54,15 @@ async def run(
             "cursor": upstream_cursor,
         },
     )
+    body = dump(parse(Files, upstream))
     check_identity(body, repo, gen)
     check_envelope(body, repo, gen)
-    files = body.get("files")
-    if not isinstance(files, list) or len(files) > size:
-        raise invalid_upstream()
-    for item in files:
-        if not isinstance(item, dict) or not returned_path_ok(item.get("path")):
-            raise invalid_upstream()
-    next_cursor = body.get("next_cursor")
-    if next_cursor is not None and not isinstance(next_cursor, str):
+    files = body["files"]
+    if len(files) > size or not all(returned_path_ok(f["path"]) for f in files):
         raise invalid_upstream()
     out = {
         **body,
+        "next_cursor": wrap_cursor(TOOL, repo, gen, filters, body.get("next_cursor")),
         "pin": pin(deps),
-        "next_cursor": wrap_cursor(TOOL, repo, gen, filters, next_cursor),
     }
     return Outcome(out, files, "Use a smaller limit or a narrower glob.")

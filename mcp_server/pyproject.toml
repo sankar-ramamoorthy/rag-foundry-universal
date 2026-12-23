@@ -23,4 +23,5 @@ packages = ["src/foundry_mcp"]
 dev = [
     "pytest>=9.0.2",
     "anyio>=4",
+    "jsonschema>=4.23",  # contract tests: validate against the published OpenAPI schemas
 ]

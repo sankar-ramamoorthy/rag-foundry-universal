@@ -12,7 +12,7 @@ import sys
 from collections.abc import Awaitable, Callable
 
 from mcp.server import MCPServer
-from mcp.types import CallToolResult, TextContent, ToolAnnotations
+from mcp.types import CallToolResult, ToolAnnotations
 
 from . import budget
 from .client import ProductClient
@@ -41,11 +41,7 @@ async def _respond(call: Callable[[], Awaitable[Outcome]]) -> CallToolResult:
     try:
         outcome = await call()
         structured = {**outcome.body, "ok": True}
-        text = budget.enforce(structured, outcome.evidence, outcome.ask_less)
-        return CallToolResult(
-            content=[TextContent(type="text", text=text)],
-            structured_content=structured,
-        )
+        return budget.enforce(structured, outcome.evidence, outcome.ask_less)
     except ToolFailure as failure:
         # Only the code is logged: never a path, text, secret or cursor (FR-028).
         log.warning("tool failure: %s", failure.payload.get("code"))

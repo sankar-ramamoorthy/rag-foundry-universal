@@ -357,7 +357,9 @@ steps, the tool discovery output and one call to each tool.
 
 - **FR-024**: A result MUST be returned whole or refused. The pilot starts with an
   evidence budget of 24 KiB and a total budget of 64 KiB, both measured on the
-  final serialized result as sent, in bytes of UTF-8, after escaping. The
+  final serialized result as sent, in bytes of UTF-8, after escaping. The total is the
+  size of the complete response message on the wire, so text nested inside it (the
+  text form of the result) is counted as escaped there. The
   evidence size is that of the evidence-bearing payload (the source text for a
   read, the rows for a listing). The total size is that of the whole result: the
   structured content and every text content block counted together, so a

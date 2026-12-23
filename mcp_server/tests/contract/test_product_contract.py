@@ -1,7 +1,14 @@
-"""The adapter against the published product API artifact (spec 027 FR-021).
+"""The adapter against the published product API artifact (spec 027 FR-021, FR-023).
 
-The fake Foundry must not drift from the contract the real service publishes, and
-the adapter must only read fields that contract defines.
+Three things are checked, none by eye:
+
+1. the artifact is the pinned product API (hash);
+2. every body the fake Foundry serves, in every variant the tests use, validates
+   against the artifact's JSON Schemas (types, enums, constants, required fields,
+   nesting), and the validator is shown to reject the values it must reject;
+3. the adapter's own models (``foundry_mcp.models``) say the same thing as the
+   artifact: same fields, same required set, same nullability, same enums and
+   constants. A change to either side fails here.
 """
 
 import hashlib
@@ -9,18 +16,21 @@ import json
 from pathlib import Path
 
 import pytest
+from fake_foundry import (
+    ARTIFACT,
+    GEN_ID,
+    REPO_ID,
+    FakeFoundry,
+    assert_conforms,
+    schema_validator,
+)
 
-from fake_foundry import GEN_ID, REPO_ID, FakeFoundry
+from foundry_mcp import models
 
 pytestmark = pytest.mark.contract
 
-ARTIFACT = (
-    Path(__file__).resolve().parents[3]
-    / "frontend"
-    / "openapi"
-    / "product.openapi.json"
-)
 PINNED = Path(__file__).with_name("PRODUCT_API.sha256")
+Q = {"generation_id": GEN_ID}
 
 
 @pytest.fixture(scope="module")
@@ -30,8 +40,8 @@ def spec():
 
 def test_artifact_is_the_pinned_product_api(spec):
     digest = hashlib.sha256(
-        ARTIFACT.read_bytes().replace(b"\r\n", b"\n")
-    ).hexdigest()  # LF-normalised
+        ARTIFACT.read_bytes().replace(b"\r\n", b"\n")  # LF-normalised
+    ).hexdigest()
     assert spec["info"]["version"] == "0.11.0"
     assert digest == PINNED.read_text().split()[0], (
         "the published product API changed: review the adapter against it, "
@@ -55,66 +65,210 @@ def test_each_route_is_a_get_with_the_parameters_the_adapter_sends(spec, route, 
     assert sorted(p["name"] for p in item["get"]["parameters"]) == sorted(params)
 
 
-def schema_for(spec, ref):
-    return spec["components"]["schemas"][ref.rsplit("/", 1)[-1]]
+# --- 2. the fake conforms, and the validator bites -------------------------------
+
+VARIANTS = [
+    ("readiness", {}),
+    ("orient", Q),
+    ("files", {**Q, "pattern": "**", "limit": "50"}),
+    ("files", {**Q, "pattern": "**", "limit": "3"}),  # a page with a next cursor
+    ("files", {**Q, "pattern": "nothing/**"}),  # an empty page
+    ("declarations", {**Q, "path": "httpx/_client.py"}),  # partial
+    ("declarations", {**Q, "path": "Case.py"}),  # verified_empty
+    ("declarations", {**Q, "path": "README.md"}),  # unavailable
+    ("source", {**Q, "path": "README.md", "start_line": "1", "end_line": "80"}),
+    ("source", {**Q, "path": "httpx/_client.py", "start_line": "1", "end_line": "1"}),
+    ("source", {**Q, "path": "big/long.py", "start_line": "1", "end_line": "80"}),
+]
 
 
-def response_schema(spec, route):
-    op = spec["paths"][f"/v1/product/repos/{{repo_id}}/{route}"]["get"]
-    return schema_for(
-        spec, op["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
-    )
-
-
-def check(spec, schema, value, where):
-    """Required fields present, no undeclared fields, simple types agree."""
-    props = schema.get("properties", {})
-    for req in schema.get("required", []):
-        assert req in value, f"{where}: missing required {req}"
-    for key in value:
-        assert key in props, f"{where}: undeclared field {key}"
-
-
-@pytest.mark.parametrize(
-    "route,query",
-    [
-        ("readiness", {}),
-        ("orient", {"generation_id": GEN_ID}),
-        ("files", {"generation_id": GEN_ID, "pattern": "**", "limit": "50"}),
-        ("declarations", {"generation_id": GEN_ID, "path": "httpx/_client.py"}),
-        (
-            "source",
-            {
-                "generation_id": GEN_ID,
-                "path": "README.md",
-                "start_line": "1",
-                "end_line": "80",
-            },
-        ),
-    ],
-)
-def test_fake_bodies_conform_to_the_published_schemas(spec, route, query):
+@pytest.mark.parametrize("route,query", VARIANTS)
+def test_fake_bodies_conform_to_the_published_schemas(route, query):
     fake = FakeFoundry()
     resp = fake.route(route, f"/v1/product/repos/{REPO_ID}/{route}", query)
     assert resp.status_code == 200
-    body = json.loads(resp.content)
-    schema = response_schema(spec, route)
-    check(spec, schema, body, route)
-    if "envelope" in schema.get("properties", {}):
-        check(
-            spec,
-            schema_for(spec, "#/components/schemas/EvidenceEnvelope"),
-            body["envelope"],
-            route + ".envelope",
+    assert_conforms(route, 200, json.loads(resp.content))
+
+
+def test_fake_error_bodies_conform():
+    fake = FakeFoundry()
+    for status, code in [
+        (400, "invalid_request"),
+        (404, "not_found"),
+        (409, "stale"),
+        (413, "resource_limit"),
+        (416, "invalid_range"),
+        (503, "unavailable"),
+    ]:
+        resp = fake.error(status, code, details={"reason": "secret_file_name"})
+        assert_conforms("source", status, json.loads(resp.content))
+    stale = fake.stale(GEN_ID)
+    assert_conforms("source", stale.status_code, json.loads(stale.content))
+
+
+def served(fake, route, query):
+    resp = fake.route(route, f"/v1/product/repos/{REPO_ID}/{route}", query)
+    return json.loads(resp.content)
+
+
+@pytest.mark.parametrize(
+    "route,query,mutate",
+    [
+        (
+            "source",
+            {**Q, "path": "README.md", "start_line": "1", "end_line": "9"},
+            lambda b: b.update(source_kind="source"),
+        ),  # not in the enum
+        (
+            "source",
+            {**Q, "path": "README.md", "start_line": "1", "end_line": "9"},
+            lambda b: b.update(representation="exact"),
+        ),  # not the constant
+        (
+            "source",
+            {**Q, "path": "README.md", "start_line": "1", "end_line": "9"},
+            lambda b: b.update(start_line="1"),
+        ),  # wrong type
+        (
+            "source",
+            {**Q, "path": "README.md", "start_line": "1", "end_line": "9"},
+            lambda b: b.pop("text"),
+        ),  # missing required
+        (
+            "source",
+            {**Q, "path": "README.md", "start_line": "1", "end_line": "9"},
+            lambda b: b["envelope"].pop("repo_id"),
+        ),  # nested required
+        (
+            "source",
+            {**Q, "path": "README.md", "start_line": "1", "end_line": "9"},
+            lambda b: b["envelope"].update(coverage="complete!"),
+        ),  # nested enum
+        (
+            "declarations",
+            {**Q, "path": "httpx/_client.py"},
+            lambda b: b.update(coverage="complete"),
+        ),
+        (
+            "declarations",
+            {**Q, "path": "httpx/_client.py"},
+            lambda b: b["occurrences"][0].pop("owner_ordinal"),
+        ),  # nullable but required
+        (
+            "files",
+            {**Q, "pattern": "**", "limit": "2"},
+            lambda b: b["files"][0].update(source_status="gone"),
+        ),
+        (
+            "files",
+            {**Q, "pattern": "**", "limit": "2"},
+            lambda b: b["files"][0].update(total_lines="12"),
+        ),
+        ("readiness", {}, lambda b: b.update(status="pending")),
+        ("orient", Q, lambda b: b["languages"].update(python="many")),
+    ],
+)
+def test_the_validator_rejects_what_the_real_api_could_not_send(route, query, mutate):
+    body = served(FakeFoundry(), route, query)
+    mutate(body)
+    with pytest.raises(AssertionError):
+        assert_conforms(route, 200, body)
+
+
+@pytest.mark.anyio
+async def test_the_fake_refuses_to_serve_a_body_the_real_api_could_not():
+    """The fake validates what it serves, so a drifted fake fails every test that
+    uses it rather than quietly teaching the adapter the wrong shape."""
+    import httpx
+
+    fake = FakeFoundry()
+    real = fake.source_response
+
+    def drifted(q, gen):
+        resp = real(q, gen)
+        body = json.loads(resp.content)
+        body["source_kind"] = "source"  # the value the first version served
+        return httpx.Response(200, json=body)
+
+    fake.source_response = drifted  # type: ignore[method-assign]
+    async with httpx.AsyncClient(
+        transport=fake.transport(), base_url="http://foundry.test"
+    ) as http:
+        with pytest.raises(AssertionError, match="source_kind"):
+            await http.get(
+                f"/v1/product/repos/{REPO_ID}/source",
+                params={**Q, "path": "README.md", "start_line": 1, "end_line": 5},
+            )
+
+
+# --- 3. the adapter's models say what the artifact says --------------------------
+
+PAIRS = {
+    "Readiness": "Readiness",
+    "Orient": "ProductOrient",
+    "OrientGap": "OrientGap",
+    "OrientManifest": "OrientManifest",
+    "OrientService": "OrientService",
+    "Files": "ProductFiles",
+    "FileEntry": "ProductFile",
+    "Declarations": "ProductDeclarations",
+    "DeclarationItem": "DeclarationItem",
+    "Source": "ProductSource",
+    "Envelope": "EvidenceEnvelope",
+}
+BY_ARTIFACT = {v: k for k, v in PAIRS.items()}
+
+
+def shape(prop, names):
+    """Comparable essentials of one property: kinds, enum/const, item and ref names."""
+    if "anyOf" in prop:
+        return (
+            "any",
+            tuple(sorted(map(repr, (shape(p, names) for p in prop["anyOf"])))),
         )
-    for key in ("files", "occurrences"):
-        for item in body.get(key, []):
-            ref = schema["properties"][key]["items"]["$ref"]
-            check(spec, schema_for(spec, ref), item, f"{route}.{key}[]")
+    if "$ref" in prop:
+        return ("ref", names(prop["$ref"].rsplit("/", 1)[-1]))
+    kind = prop.get("type")
+    out = [kind]
+    if "enum" in prop:
+        out.append(("enum", tuple(sorted(prop["enum"]))))
+    if "const" in prop:
+        out.append(("const", prop["const"]))
+    if kind == "array":
+        out.append(("items", shape(prop["items"], names)))
+    if kind == "object" and "additionalProperties" in prop:
+        out.append(("values", shape(prop["additionalProperties"], names)))
+    return tuple(out)
+
+
+@pytest.mark.parametrize("mine,theirs", PAIRS.items())
+def test_each_model_matches_its_published_schema(spec, mine, theirs):
+    artifact = spec["components"]["schemas"][theirs]
+    model = getattr(models, mine).model_json_schema()
+    to_mine = lambda n: BY_ARTIFACT.get(n, n)  # noqa: E731 - artifact name -> mine
+    from_pydantic = lambda n: n  # noqa: E731 - pydantic $defs already use my names
+    assert set(model["properties"]) == set(artifact["properties"]), "fields differ"
+    assert set(model.get("required", [])) == set(artifact.get("required", [])), (
+        "required fields differ"
+    )
+    for name, prop in artifact["properties"].items():
+        assert shape(model["properties"][name], from_pydantic) == shape(
+            prop, to_mine
+        ), f"{mine}.{name} differs from {theirs}.{name}"
+
+
+def test_models_ignore_unknown_fields_and_keep_nothing_adapter_owned():
+    body = served(FakeFoundry(), "orient", Q)
+    body["pin"] = {"repo_id": "x"}
+    body["ok"] = False
+    body["surprise"] = 1
+    assert set(models.dump(models.parse(models.Orient, body))).isdisjoint(
+        {"pin", "ok", "surprise"}
+    )
 
 
 def test_error_body_shape_and_closed_codes(spec):
-    err = schema_for(spec, "#/components/schemas/ProductError")
+    err = spec["components"]["schemas"]["ProductError"]
     assert set(err["properties"]["code"]["enum"]) == {
         "unavailable",
         "stale",
@@ -126,26 +280,4 @@ def test_error_body_shape_and_closed_codes(spec):
     from foundry_mcp.errors import PRODUCT_CODES
 
     assert PRODUCT_CODES == set(err["properties"]["code"]["enum"])
-
-
-def test_adapter_reads_only_fields_the_contract_defines(spec):
-    """Every key the tools index by name exists in the published schemas."""
-    src = response_schema(spec, "source")["properties"]
-    for name in (
-        "text",
-        "returned_text_sha256",
-        "start_line",
-        "end_line",
-        "path",
-        "repo_id",
-        "generation_id",
-        "envelope",
-    ):
-        assert name in src
-    assert {"files", "next_cursor"} <= set(response_schema(spec, "files")["properties"])
-    assert {"occurrences", "next_cursor", "path", "coverage"} <= set(
-        response_schema(spec, "declarations")["properties"]
-    )
-    assert {"repo_id", "generation_id", "commit_sha"} <= set(
-        response_schema(spec, "readiness")["properties"]
-    )
+    assert schema_validator("ProductErrorResponse") is not None

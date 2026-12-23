@@ -134,7 +134,14 @@ rule), do not change the contract here.
 ## Phase 9: Evaluation support (optional, after the pilot; not gating)
 
 - [ ] T042 [P] Snapshot-equivalence check per evaluation-protocol section 2 as `scripts/check_snapshot_equivalence.py` with tests against a fake: commit, enumeration, stored-text rules characterised on a fixture (line endings, BOM, final newline), whole-file and paged comparison, unavailable and outside-coverage classification.
-- [ ] T043 Same cases as the fake, against a real local Foundry holding a synthetic repository (integration marker, skipped without the stack).
+- [X] T043 Same cases as the fake, against a real local Foundry holding a synthetic repository: `tests/integration/test_live_foundry.py` (marker `live`, skipped without `FOUNDRY_MCP_LIVE_APPROVAL`). Run 2026-12-23 against an isolated stack (scratch database in the stopped test Postgres container, three services as host processes on private ports, synthetic repository, local embedder), then torn down. 11 passed; with a real re-ingest, the stale case passed. See the completion report.
+
+## Review follow-up (PR #574, Codex review at `3249fe0`)
+
+- [X] R1 Budget: measure the complete JSON-RPC response as sent (`budget.wire_size`), not each form alone; regression tests in `tests/unit/test_budget.py` and a real-bytes check over stdio in `tests/integration/test_wire.py`.
+- [X] R2 Contract: the fake validates every body it serves against the artifact's JSON Schemas (types, enums, constants, required, nesting) and was corrected (`source_kind`, `representation`, declaration `coverage`); the validator is shown to reject bad values; the adapter's models are checked against the artifact (`tests/contract`).
+- [X] R3 Upstream validation: strict per-route models (`foundry_mcp.models`); unknown upstream fields are dropped so none can occupy `pin` or `ok`; missing required fields, wrong types, enums and constants are `invalid_upstream`; tests in `tests/integration/test_upstream_validation.py`.
+- [X] R4 Continuations: tokens bind filters by digest (size independent of them), carry an upstream cursor of at most 4,096 URL-safe characters, and are never issued unless consumable; regression tests for the 3,306-character case and the largest sizes.
 
 ## Phase 10: Polish and completion
 

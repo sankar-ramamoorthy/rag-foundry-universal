@@ -24,7 +24,8 @@ includes the pin (repository and generation) it was read at. Defaults and caps a
   `expected_generation_id`) is dropped, and the upstream message is never forwarded.
 - Failures are returned as explicit error results with structured content, not raised,
   so the SDK does not log or reword them.
-- A result over 24 KiB of evidence or 64 KiB in total is `budget_exceeded` with the
+- A result over 24 KiB of evidence or 64 KiB in total (the complete response message as
+  written to the client, nested escaping included) is `budget_exceeded` with the
   measured size, the limit and how to ask for less. Never clipped.
 - `find_files` text: `*` matches within one path component; `**` is recursive only
   as a whole component; the tool finds files, not symbols.

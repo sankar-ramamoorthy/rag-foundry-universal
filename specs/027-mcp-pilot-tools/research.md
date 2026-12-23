@@ -61,22 +61,29 @@ text form as the same JSON, unmodified, unless measurement in the first fixtures
 the doubling makes a legitimate 200-line read impossible within 64 KiB; then the plan
 changes the shape of the text form, never the evidence budget.
 
-**Measured (2026-12-23, `mcp_server`, T035).** A 200-line read of lines of a given
-width, evidence = the serialized text, total = structured plus the identical text block:
+**Measured (2026-12-23, `mcp_server`, T035; re-measured after the review of PR #574).**
+The first measurement counted the structured form and the text block separately and
+undercounted: the text block is the structured JSON carried *as a string inside the
+response message*, so every quote, backslash and newline in it is escaped a second time on
+the wire. The total budget is now measured on the complete JSON-RPC response exactly as the
+SDK's stdio transport writes it (`budget.wire_size`), and a test compares that measure with
+the real bytes of a real stdio process (the measure is at most 64 bytes above the truth: it
+uses a 19-digit request id). 200-line reads, evidence = the serialized text:
 
-| Width (chars/line) | Evidence bytes | Total bytes | Outcome |
+| Content (200 lines) | Width | Evidence bytes | Outcome |
 |---|---|---|---|
-| 60 | 12,402 | 26,738 | fits |
-| 100 | 20,402 | 42,738 | fits |
-| 120 | 24,402 | 50,738 | fits (evidence within 24 KiB = 24,576) |
-| 125 | 25,402 | 52,738 | refused: evidence |
-| 150 | 30,402 | 62,738 | refused: evidence |
+| plain | 60 | 12,402 | fits, 26,535 on the wire |
+| plain | 100 | 20,402 | fits, 42,535 |
+| plain | 120 | 24,402 | fits, 50,535 |
+| plain | 125 | 25,402 | refused: evidence over 24,576 |
+| quotes only | 60 | 24,402 | **refused: total, 74,535 over 65,536** (the review's case) |
 
-Non-text overhead is about 0.8 KB per result. For a read, the **evidence budget binds
-first**, at about 120 characters per line over 200 lines; the doubled text form never
-made a legitimate read impossible under the total. The total budget matters for
-listings. **Decision: keep the text form as the same JSON, unmodified; keep both
-budgets as specified.** A wider file is read in fewer lines (the refusal says so).
+For ordinary text the **evidence budget binds first** (about 120 characters per line over
+200 lines). For escape-heavy text (many quotes or backslashes) the **total** binds first,
+because the doubled form is escaped twice; such a read is refused with the measured size and
+told to ask for fewer lines. **Decision: keep the text form as the same JSON, and keep both
+budgets as specified.** A possible later improvement, not made here, is a text form that
+carries the source unescaped; it would change the contract and needs the owner.
 
 ## R3. Where the origin and approval live
 

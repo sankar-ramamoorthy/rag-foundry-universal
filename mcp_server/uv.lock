@@ -240,6 +240,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "anyio" },
+    { name = "jsonschema" },
     { name = "pytest" },
 ]
 
@@ -253,6 +254,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "anyio", specifier = ">=4" },
+    { name = "jsonschema", specifier = ">=4.23" },
     { name = "pytest", specifier = ">=9.0.2" },
 ]
 

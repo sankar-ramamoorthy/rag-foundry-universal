@@ -8,20 +8,71 @@ network: it is an ``httpx.MockTransport`` handler.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import re
 from dataclasses import dataclass, field
 from typing import Any, cast
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
+from jsonschema import Draft202012Validator
+
+ARTIFACT = (
+    Path(__file__).resolve().parents[2]
+    / "frontend"
+    / "openapi"
+    / "product.openapi.json"
+)
+_SPEC = json.loads(ARTIFACT.read_text(encoding="utf-8"))
+
+
+def schema_validator(name: str) -> Draft202012Validator:
+    """A validator for one component of the published product API schema."""
+    return Draft202012Validator(
+        {"$ref": f"#/components/schemas/{name}", "components": _SPEC["components"]}
+    )
+
+
+_RESPONSE_SCHEMAS = {
+    "readiness": "Readiness",
+    "orient": "ProductOrient",
+    "files": "ProductFiles",
+    "declarations": "ProductDeclarations",
+    "source": "ProductSource",
+}
+
+
+def assert_conforms(route: str, status: int, body: Any) -> None:
+    """Fail loudly if the fake serves something the real API could not."""
+    name = _RESPONSE_SCHEMAS[route] if status == 200 else "ProductErrorResponse"
+    errors = sorted(
+        schema_validator(name).iter_errors(body), key=lambda e: list(e.absolute_path)
+    )
+    assert not errors, f"fake {route} {status} violates {name}: " + "; ".join(
+        f"{'/'.join(map(str, e.absolute_path))}: {e.message[:120]}" for e in errors[:5]
+    )
+
 
 REPO_ID = "11111111-1111-4111-8111-111111111111"
 GEN_ID = "22222222-2222-4222-8222-222222222222"
 NEW_GEN_ID = "33333333-3333-4333-8333-333333333333"
 OTHER_REPO_ID = "44444444-4444-4444-8444-444444444444"
 COMMIT = "e347fb5e93b91f7cf63a575f595f33db8d90fe20"
+
+
+def encode_cursor(offset: int) -> str:
+    """Like Foundry's: opaque, URL-safe base64, no padding needed."""
+    return base64.urlsafe_b64encode(f"o:{offset}".encode()).decode().rstrip("=")
+
+
+def decode_cursor(cursor: str | None) -> int:
+    if not cursor:
+        return 0
+    raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode()
+    return int(raw.split(":")[1])
 
 
 def sha(text: str) -> str:
@@ -80,6 +131,9 @@ def default_files() -> dict[str, FakeFile]:
     }
 
 
+SOURCE_KINDS = {"code": "code", "doc": "documentation", "config": "configuration"}
+VERIFIED_EMPTY = {"Case.py"}
+
 DECLS: dict[str, list[dict[str, Any]]] = {
     "httpx/_client.py": [
         {
@@ -110,6 +164,7 @@ class FakeFoundry:
     overrides: dict[str, Any] = field(default_factory=dict)
     stale_style: str = "product"  # or "ingestion"
     sleep: float = 0.0
+    validate: bool = True  # check every served body against the artifact
 
     # -- helpers -----------------------------------------------------------
     def envelope(self, generation: str = GEN_ID) -> dict[str, Any]:
@@ -150,20 +205,24 @@ class FakeFoundry:
         return self.error(409, "stale", f"generation changed to {cur}", details)
 
     # -- transport -----------------------------------------------------------
-    def transport(self) -> httpx.MockTransport:
-        def handler(request: httpx.Request) -> httpx.Response:
-            parts = urlsplit(str(request.url))
-            query = {k: v[0] for k, v in parse_qs(parts.query).items()}
-            self.requests.append(Recorded(request.method, parts.path, query))
-            route = parts.path.rsplit("/", 1)[-1]
-            if route in self.overrides:
-                value = self.overrides[route]
-                if callable(value):
-                    return cast(httpx.Response, value(request))
-                return cast(httpx.Response, value)
-            return self.route(route, parts.path, query)
+    def serve(self, request: httpx.Request) -> httpx.Response:
+        """Record one request and answer it (overrides first, then the real routes)."""
+        parts = urlsplit(str(request.url))
+        query = {k: v[0] for k, v in parse_qs(parts.query).items()}
+        self.requests.append(Recorded(request.method, parts.path, query))
+        route = parts.path.rsplit("/", 1)[-1]
+        if route in self.overrides:
+            value = self.overrides[route]
+            if callable(value):
+                return cast(httpx.Response, value(request))
+            return cast(httpx.Response, value)
+        response = self.route(route, parts.path, query)
+        if self.validate and route in _RESPONSE_SCHEMAS:
+            assert_conforms(route, response.status_code, json.loads(response.content))
+        return response
 
-        return httpx.MockTransport(handler)
+    def transport(self) -> httpx.MockTransport:
+        return httpx.MockTransport(self.serve)
 
     def route(self, route: str, path: str, q: dict[str, str]) -> httpx.Response:
         if f"/v1/product/repos/{REPO_ID}/" not in path:
@@ -212,10 +271,10 @@ class FakeFoundry:
     def files_response(self, q: dict[str, str], gen: str) -> httpx.Response:
         rx = glob_to_regex(q.get("pattern", "**"))
         limit = int(q.get("limit", "50"))
-        offset = int(q["cursor"].split(":")[1]) if q.get("cursor") else 0
+        offset = decode_cursor(q.get("cursor"))
         matched = sorted(p for p in self.files if rx.match(p))
         page = matched[offset : offset + limit]
-        nxt = f"o:{offset + limit}" if offset + limit < len(matched) else None
+        nxt = encode_cursor(offset + limit) if offset + limit < len(matched) else None
         items = []
         for p in page:
             f = self.files[p]
@@ -249,10 +308,17 @@ class FakeFoundry:
         if path not in self.files:
             return self.error(404, "not_found")
         occ = DECLS.get(path, [])
+        if occ:
+            coverage, reason, reason_code = "partial", "declared names only", None
+        elif path in VERIFIED_EMPTY:
+            coverage, reason, reason_code = "verified_empty", "no declarations", None
+        else:
+            coverage, reason = "unavailable", "no inventory recorded"
+            reason_code = "inventory_not_available"
         limit = int(q.get("limit", "50"))
-        offset = int(q["cursor"].split(":")[1]) if q.get("cursor") else 0
+        offset = decode_cursor(q.get("cursor"))
         page = occ[offset : offset + limit]
-        nxt = f"o:{offset + limit}" if offset + limit < len(occ) else None
+        nxt = encode_cursor(offset + limit) if offset + limit < len(occ) else None
         return httpx.Response(
             200,
             json={
@@ -261,9 +327,9 @@ class FakeFoundry:
                 "commit_sha": COMMIT,
                 "path": path,
                 "occurrences": page,
-                "coverage": "complete" if occ else "unavailable",
-                "reason": "ok" if occ else "no inventory",
-                "reason_code": None,
+                "coverage": coverage,
+                "reason": reason,
+                "reason_code": reason_code,
                 "scope": "file",
                 "next_cursor": nxt,
                 "envelope": self.envelope(gen),
@@ -295,11 +361,11 @@ class FakeFoundry:
                 "canonical_id": f"c:{path}",
                 "document_id": "d-1",
                 "doc_type": f.doc_type,
-                "source_kind": "source",
+                "source_kind": SOURCE_KINDS[f.doc_type],
                 "start_line": start,
                 "end_line": end,
                 "text": text,
-                "representation": "exact",
+                "representation": "stored_source",
                 "returned_text_sha256": sha(text),
                 "text_sha256": sha(f.text) if complete else None,
                 "total_lines": len(lines) if eof else None,

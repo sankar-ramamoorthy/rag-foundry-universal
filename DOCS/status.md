@@ -36,7 +36,7 @@ under [#570](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/
 supported product API 0.11.0: `open_repository`, `orient_repository`, `find_files`,
 `list_declarations`, `read_source`. It is an external product API client, adds no
 Foundry endpoint and calls no model. Verified by offline unit, contract and integration
-tests (a fake Foundry checked against the published OpenAPI artifact; its own CI job).
+tests (a fake Foundry whose every response is validated against the published OpenAPI schemas; its own CI job), and by a run against an isolated local Foundry holding a synthetic repository (T043).
 See the [completion report](/DOCS/test_results/2026-12-23-571-mcp-pilot-completion.md).
 **Not done:** discovery and calls through the real Claude Code and Codex clients
 (operator tasks T040/T041, untested), any evaluation (MCP-4; protocol section 7A is

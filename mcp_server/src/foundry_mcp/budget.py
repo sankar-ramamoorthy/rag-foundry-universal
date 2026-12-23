@@ -1,7 +1,18 @@
 """Size budgets (spec 027 FR-024, FR-025; research R2).
 
-Both budgets are measured in UTF-8 bytes of the serialized result as it will be
-sent. Nothing is clipped: a result is returned whole or refused with the numbers.
+Both budgets are measured in UTF-8 bytes. The *evidence* size is that of the
+evidence-bearing payload serialized as JSON (the source text for a read, the rows for
+a listing). The *total* size is that of the **complete JSON-RPC response as written to
+the client**: the structured content and the text block, each escaped as they are
+nested on the wire, plus the framing. Nothing is clipped: a result is returned whole or
+refused with the measured size.
+
+The total is measured by building the same message the SDK's stdio transport writes
+(``JSONRPCResponse`` dumped with ``by_alias`` and ``exclude_unset``, then a newline),
+with the largest integer request id, so the measure is never below the real size. The
+text block carries the structured content a second time as a JSON string, so every
+quote, backslash and newline in it is escaped again; measuring each form separately
+(the first version of this module did) undercounts escape-heavy content badly.
 """
 
 from __future__ import annotations
@@ -9,19 +20,31 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from mcp.types import CallToolResult, TextContent
+from mcp_types import JSONRPCResponse
+
 from .errors import ToolFailure, build_failure
 
 EVIDENCE_BUDGET = 24 * 1024
 TOTAL_BUDGET = 64 * 1024
 
+_MAX_REQUEST_ID = 2**63 - 1
+
 
 def serialized_size(value: Any) -> int:
-    """Bytes of the compact JSON form, characters left unescaped (as sent)."""
+    """Bytes of the compact JSON form, characters left unescaped."""
     return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode())
 
 
-def text_blocks_size(blocks: list[str]) -> int:
-    return sum(len(b.encode("utf-8")) for b in blocks)
+def wire_size(result: CallToolResult) -> int:
+    """Bytes of the complete response message for this result, as sent."""
+    message = JSONRPCResponse(
+        jsonrpc="2.0",
+        id=_MAX_REQUEST_ID,
+        result=result.model_dump(mode="json", by_alias=True, exclude_none=True),
+    )
+    line = message.model_dump_json(by_alias=True, exclude_unset=True) + "\n"
+    return len(line.encode("utf-8"))
 
 
 def refuse(budget: str, limit: int, measured: int, how: str) -> ToolFailure:
@@ -42,18 +65,18 @@ def refuse(budget: str, limit: int, measured: int, how: str) -> ToolFailure:
     )
 
 
-def enforce(structured: dict[str, Any], evidence: Any, how_to_ask_for_less: str) -> str:
-    """Check both budgets; return the text block that will accompany the result.
-
-    ``evidence`` is the evidence-bearing payload (the source text for a read, the
-    rows for a listing). The total counts the structured content and every text
-    block together, so the duplicated text form counts in full.
-    """
+def enforce(
+    structured: dict[str, Any], evidence: Any, how_to_ask_for_less: str
+) -> CallToolResult:
+    """Check both budgets and return the result exactly as it will be sent."""
     evidence_size = serialized_size(evidence)
     if evidence_size > EVIDENCE_BUDGET:
         raise refuse("evidence", EVIDENCE_BUDGET, evidence_size, how_to_ask_for_less)
     text = json.dumps(structured, ensure_ascii=False, separators=(",", ":"))
-    total = serialized_size(structured) + text_blocks_size([text])
+    result = CallToolResult(
+        content=[TextContent(type="text", text=text)], structured_content=structured
+    )
+    total = wire_size(result)
     if total > TOTAL_BUDGET:
         raise refuse("total", TOTAL_BUDGET, total, how_to_ask_for_less)
-    return text
+    return result

@@ -2,6 +2,7 @@ import pytest
 
 from foundry_mcp.errors import ToolFailure
 from foundry_mcp.validation import (
+    MAX_CURSOR_CHARS,
     require_glob,
     require_limit,
     require_lines,
@@ -86,8 +87,8 @@ def test_uuid_canonicalised_and_refused():
 
 def test_cursor_roundtrip_and_binding():
     f = {"glob": "a/**"}
-    tok = wrap_cursor("find_files", REPO_ID, GEN_ID, f, "o:20")
-    assert unwrap_cursor(tok, "find_files", REPO_ID, GEN_ID, f) == "o:20"
+    tok = wrap_cursor("find_files", REPO_ID, GEN_ID, f, "b184MjA")
+    assert unwrap_cursor(tok, "find_files", REPO_ID, GEN_ID, f) == "b184MjA"
     assert wrap_cursor("find_files", REPO_ID, GEN_ID, f, None) is None
     assert unwrap_cursor(None, "find_files", REPO_ID, GEN_ID, f) is None
     for args in [
@@ -98,6 +99,46 @@ def test_cursor_roundtrip_and_binding():
     ]:
         with pytest.raises(ToolFailure):
             unwrap_cursor(tok, *args)
+
+
+def test_long_upstream_cursor_survives_wrapping():
+    """Regression (review of PR #574): a valid 3,306-character upstream cursor was
+    wrapped into a 4,588-character token that the adapter then refused."""
+    upstream = "A" * 3306
+    f = {"glob": "**/*"}
+    token = wrap_cursor("find_files", REPO_ID, GEN_ID, f, upstream)
+    assert token is not None
+    assert unwrap_cursor(token, "find_files", REPO_ID, GEN_ID, f) == upstream
+
+
+@pytest.mark.parametrize(
+    "tool,filters",
+    [
+        ("find_files", {"glob": "界" * 512}),
+        ("list_declarations", {"path": "\U0001f600" * 1024}),
+        ("list_declarations", {"path": 'q"' * 512}),
+    ],
+)
+def test_every_issued_continuation_is_consumable_at_the_largest_sizes(tool, filters):
+    """The largest upstream cursor Foundry issues (4,096) with the largest filters the
+    adapter accepts: the token is issued and consumed, or it is never issued."""
+    upstream = "Zm9v" * 1024  # 4,096 characters
+    token = wrap_cursor(tool, REPO_ID, GEN_ID, filters, upstream)
+    assert token is not None and len(token) <= MAX_CURSOR_CHARS
+    assert unwrap_cursor(token, tool, REPO_ID, GEN_ID, filters) == upstream
+
+
+def test_token_size_does_not_depend_on_the_filters():
+    small = wrap_cursor("find_files", REPO_ID, GEN_ID, {"glob": "a"}, "AAAA")
+    large = wrap_cursor("find_files", REPO_ID, GEN_ID, {"glob": "界" * 512}, "AAAA")
+    assert small is not None and large is not None and len(small) == len(large)
+
+
+@pytest.mark.parametrize("upstream", ["A" * 4097, "", 5, "has space", 'q"uote', "é"])
+def test_an_upstream_cursor_the_adapter_could_not_consume_is_never_issued(upstream):
+    with pytest.raises(ToolFailure) as exc:
+        wrap_cursor("find_files", REPO_ID, GEN_ID, {"glob": "a"}, upstream)
+    assert code(exc) == "invalid_upstream"
 
 
 @pytest.mark.parametrize("junk", ["!!!", "e30", "x" * 5000, 5])

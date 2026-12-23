@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from ..models import Declarations, dump, parse
 from ..validation import (
     DECLARATIONS_DEFAULT,
     DECLARATIONS_MAX,
@@ -44,7 +45,7 @@ async def run(
     size = require_limit(limit, DECLARATIONS_DEFAULT, DECLARATIONS_MAX)
     filters = {"path": file_path}
     upstream_cursor = unwrap_cursor(cursor, TOOL, repo, gen, filters)
-    body = await deps.client.get(
+    upstream = await deps.client.get(
         repo,
         "declarations",
         {
@@ -54,18 +55,16 @@ async def run(
             "cursor": upstream_cursor,
         },
     )
+    body = dump(parse(Declarations, upstream))
     check_identity(body, repo, gen)
     check_envelope(body, repo, gen)
     check_path(body, file_path)
-    occurrences = body.get("occurrences")
-    if not isinstance(occurrences, list) or len(occurrences) > size:
-        raise invalid_upstream()
-    next_cursor = body.get("next_cursor")
-    if next_cursor is not None and not isinstance(next_cursor, str):
+    occurrences = body["occurrences"]
+    if len(occurrences) > size:
         raise invalid_upstream()
     out = {
         **body,
+        "next_cursor": wrap_cursor(TOOL, repo, gen, filters, body["next_cursor"]),
         "pin": pin(deps),
-        "next_cursor": wrap_cursor(TOOL, repo, gen, filters, next_cursor),
     }
     return Outcome(out, occurrences, "Use a smaller limit.")

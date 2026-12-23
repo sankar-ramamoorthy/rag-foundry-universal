@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from ..config import canonical_uuid
 from ..errors import ToolFailure, build_failure
+from ..models import Readiness, dump, parse
 from .common import Deps, Outcome, pin
 
 DESCRIPTION = (
@@ -22,7 +23,7 @@ async def run(deps: Deps, alias: object = None) -> Outcome:
     approval = deps.approval
     if alias is not None and alias != approval.alias:
         raise ToolFailure(build_failure("denied"))
-    body = await deps.client.get(approval.repo_id, "readiness")
+    body = dump(parse(Readiness, await deps.client.get(approval.repo_id, "readiness")))
     if canonical_uuid(body.get("repo_id")) != approval.repo_id:
         raise ToolFailure(build_failure("invalid_upstream"))
     current = canonical_uuid(body.get("generation_id"))

@@ -87,10 +87,15 @@ approved above.
 
 - `find_files` default 20, maximum 50. `list_declarations` default 20, maximum 64.
   `read_source` defaults to 80 lines from `start_line` (1) and allows at most 200.
-- A result over 24 KiB of evidence or 64 KiB in total (UTF-8 bytes of what is sent,
-  counting the structured and text forms together) is refused with the measured size and
-  how to ask for less. It is never clipped. Measured: 200 lines fit up to about 120
-  characters per line.
+- A result over 24 KiB of evidence or 64 KiB in total is refused with the measured size
+  and how to ask for less. It is never clipped. The total is the complete JSON-RPC
+  response as written to the client (structured content plus the text form, which is
+  escaped again inside the message). Ordinary text: 200 lines fit up to about 120
+  characters per line. Text full of quotes or backslashes costs about three times its
+  size and is refused sooner, so ask for fewer lines.
+- Continuation tokens (`next_cursor`) are bound to the tool, repository, generation and
+  filters they were issued for, hold Foundry's own cursor (at most 4,096 characters), and
+  are never issued unless the adapter can consume them.
 - A failure carries the adapter's `code`, Foundry's `upstream_code` when there was one,
   and a recovery hint. Codes: `denied`, `approval_superseded`, `invalid_upstream`,
   `budget_exceeded`, `timeout`, `transport_error`, `invalid_request`, `upstream`.
@@ -102,10 +107,18 @@ approved above.
 cd mcp_server && uv run --locked pytest tests -q
 ```
 
-Offline only: a fake Foundry over `httpx.MockTransport` (checked against
-`frontend/openapi/product.openapi.json`), the SDK's in-memory client, and one stdio
-subprocess. The contract test pins the artifact's hash; if the product API changes,
-review the adapter against it, then update `tests/contract/PRODUCT_API.sha256`.
+Offline: a fake Foundry (over `httpx.MockTransport`, and over a real local socket for
+the stdio wire tests) whose every response is validated against the JSON Schemas in
+`frontend/openapi/product.openapi.json`, the SDK's in-memory client, and real stdio
+subprocesses. The contract test pins the artifact's hash and checks the adapter's own
+models (`foundry_mcp.models`) against it; if the product API changes, review the adapter
+against it, then update `tests/contract/PRODUCT_API.sha256`.
+
+Against a real, isolated Foundry holding a synthetic repository (T043, never a repository
+you care about): set `FOUNDRY_MCP_LIVE_APPROVAL` (an approval record whose origin is the
+orchestrator) and `FOUNDRY_MCP_LIVE_CHECKOUT` (the checkout, for exact comparison) and
+run `tests/integration/test_live_foundry.py`; add `FOUNDRY_MCP_LIVE_STALE=1` with an
+approval for an older generation for the stale case. Without them these tests skip.
 
 Real-client discovery and calls, and any evaluation, are separate and need the
 operator's authorization (see the spec's tasks T040 and T041).

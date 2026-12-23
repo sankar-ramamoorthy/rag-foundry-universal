@@ -3,7 +3,7 @@ title: "MCP-1 pilot (#571): completion report"
 date: 2026-12-23
 type: test_result
 status: current
-summary: "Offline verification of the read-only MCP adapter; real-client checks and evaluation not done"
+summary: "Offline and isolated-live verification of the read-only MCP adapter after the PR #574 review; real-client checks and evaluation not done"
 tags: [mcp, ag1, verification]
 related:
   - "[Spec 027](/specs/027-mcp-pilot-tools/spec.md)"
@@ -13,44 +13,71 @@ related:
 # MCP-1 pilot: completion report
 
 Issue #571 (parent #570), Phase 6 A, roadmap AG1. Package: `mcp_server/`. Product API
-0.11.0 (artifact SHA-256 prefix `67ee80de3ece`).
+0.11.0 (artifact SHA-256 prefix `67ee80de3ece`). First report at `3249fe0`; revised after
+the independent review of PR #574 (four findings, all confirmed and fixed).
 
-## What was verified (offline, on Windows, Python 3.12.0)
+## Review findings and what was done
 
-`cd mcp_server && uv run --locked pytest tests -q`: **173 passed**, including:
+| # | Finding | Cause | Fix | Regression evidence |
+|---|---|---|---|---|
+| 1 | FR-024 undercounts the response: an escape-heavy read gave 73,023 bytes against 65,536 | the structured form and the text block were measured separately; the text block is the same JSON carried as a *string inside the message*, so its quotes, backslashes and newlines are escaped again on the wire | the total is the complete JSON-RPC response as the SDK writes it (`budget.wire_size`, same call and options as the stdio transport, worst-case request id) | unit test where the old measure accepted and the true size is over; stdio test comparing the measure with the real line (39,159 bytes real, 39,201 measured); a 200-line quote-heavy read (evidence 24,402) is now refused at 74,535 |
+| 2 | The fake served `source_kind="source"` and `representation="exact"`, which the API cannot | the contract test checked field names and presence, not types, enums or constants | the fake validates every body it serves against the artifact's JSON Schemas and was corrected; the validator is shown to reject 12 bad shapes; the adapter's models are compared with the artifact (fields, required, nullability, enums, constants) | `tests/contract/test_product_contract.py` |
+| 3 | An upstream `pin` could overwrite the approved pin; missing evidence fields could pass | bodies were passed through as dicts and merged with the adapter's fields | strict per-route models (`foundry_mcp.models`): only declared fields pass, adapter-owned fields are written last, missing or wrongly typed or out-of-enum fields are `invalid_upstream` | `tests/integration/test_upstream_validation.py` (72 cases: every required field of every route and nested object, derived from the artifact, plus wrong types, enums and constants) |
+| 4 | A valid 3,306-character upstream cursor became a 4,588-character token the adapter then refused | the token embedded the filters and had a 4,096 cap shared with Foundry's cursor | the token binds filters by digest, so its size does not depend on them; an upstream cursor must be at most 4,096 URL-safe characters (Foundry's own cap); a token is never issued unless the adapter can consume it | the 3,306 case, the largest cursor with the largest filters, refusal at issue, and an end-to-end continuation |
 
-- unit: approval record, failure construction (allow-list, generation identifiers
-  dropped under `current_generation_id`, `generation_id`, `expected_generation_id` and
-  unknown keys), input validation, continuation binding, budgets, client (GET only, no
-  redirects, no retry, cancellation, size cap);
-- contract: the five routes and the fake's bodies against
-  `frontend/openapi/product.openapi.json`, with the artifact's hash pinned;
-- integration through the SDK's in-memory client: all five tools (defaults, caps,
-  nullables, envelope, nested directories, duplicate and case-differing names, paging,
-  withheld files, a range across contiguous pages versus a one-line gap, a direct
-  494-571 reread, escaped Unicode, empty-file `invalid_range`), stale turnover in both
-  error shapes, denial before any request, only the five GET routes ever requested,
-  budgets, and each failure class;
-- a real stdio subprocess: stdout carries only protocol messages, nothing planted
-  (path, cursor, secret) reaches the log, and start-up refuses without a complete record.
+## What was verified
 
-`ruff check .` and `scripts/check_private_addresses.py` pass.
+`cd mcp_server && uv run --locked pytest tests -q`: **293 passed, 12 skipped** (the skips
+are the live tests, which need a running Foundry). `ruff check .` and
+`scripts/check_private_addresses.py` pass; pyright reports **0 errors** on `mcp_server`
+with its own interpreter (the repo-wide hook baseline is #520 and the commit used the
+owner-approved one-time skip).
 
-## Measured
+## T043: isolated live run (2026-12-23)
 
-200-line reads: the evidence budget binds first, at about 120 characters per line
-(spec research R2). The text form is the same JSON as the structured form.
+An isolated stack on this machine: a scratch database created inside the *stopped test*
+Postgres container (`ingestion-db-test`, port 5433), migrated to head; the vector store,
+ingestion and orchestrator services run as host processes on private ports; the local
+Ollama embedder; a synthetic 13-file git repository outside the project tree (nested
+`_transports`-style directories, duplicate file names, a 300-line file, Unicode, a
+`.env`, a file holding a token-shaped string). `ingestion-db` (5434) was not touched. After
+the run the processes were stopped, the scratch database dropped and the test container
+stopped.
+
+Results: **11 passed** against the real product API: open, orient, nested and paged
+`find_files` (no duplicates across pages), `list_declarations` coverage, and `read_source`
+for five files **equal to the checkout** (a range in the middle, a continuation to the end
+with `total_lines`, escaped and real Unicode through the whole stack, quotes), the
+digest, and denial of another generation. Then a **real re-ingest** produced a new
+generation and the stale test passed: all four evidence tools returned
+`approval_superseded` with `upstream_code: stale`, and no generation identifier other than
+the approved one appeared anywhere in any result. The real stale bodies had the two shapes
+the allow-list was built for (`orient`: `current_generation_id`; `files`, `declarations`,
+`source`: `generation_id` plus `expected_generation_id`).
+
+### Observed on the real Foundry (not visible to the fake)
+
+- **Stored text has LF line endings** even when the checkout has CRLF (observed on files
+  written with CRLF). The snapshot-equivalence procedure in the frozen evaluation protocol
+  (section 2, step 4) says to characterise this; it is now characterised: compare after
+  CRLF to LF. The frozen protocol was **not** edited; this goes into its next dated version.
+- **`.env` was not listed** at all (outside indexed coverage, or hidden); the 12 other files
+  were `available`.
+- **A code file containing a token-shaped string (`pkg/fake_token.py`) was listed as
+  available and readable.** Credential screening for source code is not built (#548, parked),
+  so the adapter will serve such a file; the README tells the operator to review the checkout
+  first. This is the known gap, now demonstrated through the adapter, not a new defect.
+- `ProductSource.source_kind` came back as `code` / `documentation`, and `representation`
+  as `stored_source`, matching the artifact.
 
 ## Not done, stated plainly
 
-- **Real clients untested:** Claude Code 2.1.353 and codex-cli 0.178.0 were not
-  connected to the server. Discovery (`mcp list`) and calls are tasks T040/T041 for the
-  operator; calls drive a possibly hosted model and need separate authorization.
-  SDK-level negotiation (a 2.4.1 server with a 1.30.0 client at `2025-11-25`) was
-  verified in a scratch environment.
-- **No run against a real Foundry** (T043); the fake is checked against the published
-  contract, not against a live service.
-- **No evaluation, no hosted inference, no external transmission.**
-- **No claim of benefit to an agent.** MCP-1 is an interoperability and evidence
-  pilot; the AG1 improvement gate is MCP-4.
+- **Real clients untested:** Claude Code 2.1.353 and codex-cli 0.178.0 were not connected
+  (T040/T041, operator; calls drive a possibly hosted model and need authorization).
+- **No evaluation, no hosted inference, no external transmission.** The live run used only a
+  local embedder and a synthetic repository.
+- **No claim of benefit to an agent.** MCP-1 is an interoperability and evidence pilot; the
+  AG1 improvement gate is MCP-4.
 - Optional T042 (snapshot-equivalence tooling) is not built.
+- The live tests are not in CI (they need a running stack); they are documented in
+  `mcp_server/README.md` and skip without it.
