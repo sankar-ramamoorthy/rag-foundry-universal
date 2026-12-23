@@ -97,7 +97,7 @@ The same repository and generation approval, stale stop, disclosure boundary and
 - A generation that was deleted or failed between pin check and answer: `stale` or `unavailable`, never a result.
 - A second repository with identical paths: nothing from it appears and a continuation from it is refused.
 - A node outside the visible class: its edges are removed whole, flagged only by `limited_visibility`, never traversed, and its evidence never returned through an incoming query.
-- Duplicate stored triples: reported, not silently merged (the assembler emits one per pair today; #572 pins this).
+- Duplicate stored triples: reported, not silently merged. They cannot arise through persistence (the table is unique on (from, to, type) and the first record wins), so this is defence in depth, pinned by a characterization test.
 - An empty relation selection, an unsupported type (including `DOCUMENTS`), or a direction other than `outgoing`/`incoming`: `invalid_request`.
 
 ## Non-Goals

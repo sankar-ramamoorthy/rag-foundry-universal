@@ -109,7 +109,7 @@ Rules: breadth-first; at equal depth, discovery order; relation types alphabetic
 
 ## Export and snapshot additions (ingestion, additive, S0)
 
-Graph export node: `start_line` (integer or null), `end_line` (integer or null). (`symbol_path` is not added: the column is never populated and the orchestrator derives and verifies the symbol, spec 028 D11.) Generation snapshot: `node_count`, `relationship_count`, `relationship_metadata_bytes`. Existing consumers ignore the additions; the orchestrator's validator accepts old and new shapes.
+Graph export node: `start_line` (integer or null), `end_line` (integer or null). (`symbol_path` is not added: the column is never populated and the orchestrator derives and verifies the symbol, spec 028 D11.) Size route (called on a cache miss only): `GET /v1/graph/repos/{repo_id}/size?expected_generation_id=` returns `node_count`, `relationship_count`, `node_identity_bytes`, `relationship_metadata_bytes` with the generation identity from one snapshot, and 409 when the generation is not the current ready one. The generation snapshot is unchanged (it is read on every warm request). Existing consumers ignore the additions; the orchestrator's validator accepts old and new shapes.
 
 ## Versioning and compatibility
 

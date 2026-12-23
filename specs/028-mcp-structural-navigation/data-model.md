@@ -4,7 +4,7 @@ Field names are the product contract's (snake_case). "Source" says where each va
 
 ## VisibilityClass
 
-Code symbol nodes (stored `doc_type` in the source-language set, stored `relative_path`, identity reconstructed from path and derived symbol, symbol not an import record), file nodes of code files (identity equals path), and the placeholder kinds (`doc_type` external) as targets only. Everything else, and any node whose identity cannot be reconstructed, is withheld. One replaceable predicate over stored facts.
+Code symbol nodes (stored `doc_type` in the source-language set, stored `relative_path`, identity reconstructed from path and derived symbol, symbol not an import record), file nodes of code files (identity equals path), import records and the placeholder kinds (`doc_type` external) as edge endpoints only, never as anchors. Everything else (Markdown, configuration, unknown types), and any node whose identity cannot be reconstructed, is withheld. One replaceable predicate over stored facts.
 
 ## SymbolCandidate
 

@@ -26,10 +26,19 @@ class Node:
         file_path: str,
         lineno: Optional[int] = None,
         provenance: Optional[dict] = None,
+        doc_type: Optional[str] = None,
+        start_line: Optional[int] = None,
+        end_line: Optional[int] = None,
     ):
         self.canonical_id = canonical_id
         self.file_path = file_path
         self.lineno = lineno
+        # Spec 028 (#578): stored facts the product graph operations need.
+        # None for a Node built without them (every legacy fixture) and, for
+        # the range, for any node whose range was never verified (#412).
+        self.doc_type = doc_type
+        self.start_line = start_line
+        self.end_line = end_line
         # Issue #199 (ADR-053, Stage C prerequisite): transport only, from
         # the graph API's GraphNode.provenance. None for a pre-B1 row or a
         # Node constructed without it (e.g. every existing test fixture).
@@ -63,6 +72,15 @@ class CodebaseGraph:
         # traversal_selector.py) keeps working unchanged; only a caller
         # that explicitly wants metadata (trace_impact.py) looks here.
         self.edge_metadata: Dict[tuple[str, str, str], dict] = {}
+        # Spec 028 (#578): directed (from, to, type) triples the export stored
+        # more than once. `add_edge` keeps one record per triple (the last
+        # metadata wins), so a duplicate is recorded here instead of being
+        # merged silently; the product operations report it. Empty for every
+        # graph the current assembler writes (one record per pair).
+        self.duplicate_triples: set[tuple[str, str, str]] = set()
+        # Spec 028: the cost estimate the product accessor admitted this graph
+        # under (bytes); None for a graph loaded by a legacy path.
+        self.admitted_cost: Optional[int] = None
 
     def add_node(self, node: Node):
         self.nodes[node.canonical_id] = node
@@ -367,6 +385,57 @@ def _validate_relationships(relationships, cids: set[str]) -> None:
                 _invalid_graph()
 
 
+def _stored_range(node: dict) -> tuple[Optional[int], Optional[int]]:
+    """The export's verified range (spec 028), or (None, None).
+
+    Tolerant on purpose: the field is additive, absent in older exports and
+    NULL for unverified nodes. A malformed value is dropped rather than failing
+    the whole graph for consumers that never read it; a dropped range is
+    reported as an unavailable location, never guessed.
+    """
+    start, end = node.get("start_line"), node.get("end_line")
+    ok = (
+        type(start) is int
+        and type(end) is int
+        and 1 <= start <= end
+    )
+    return (start, end) if ok else (None, None)
+
+
+def get_graph_size_from_api(repo_id: str, expected_generation_id: str) -> Dict:
+    """Spec 028 (#578), D2: the size of `expected_generation_id`'s graph export,
+    without loading it. 409 means that generation is no longer the ready one."""
+    url = f"{ingestion_service_url}/v1/graph/repos/{repo_id}/size"
+    try:
+        response = requests.get(
+            url,
+            params={"expected_generation_id": expected_generation_id},
+            timeout=(5, 20),
+        )
+        if response.status_code == 409:
+            raise GraphSnapshotError(409, "Repository generation changed")
+        if response.status_code != 200:
+            raise GraphSnapshotError(503, "Repository graph size unavailable")
+        body = response.json()
+    except (requests.RequestException, ValueError) as exc:
+        raise GraphSnapshotError(503, "Repository graph size unavailable") from exc
+    counts = (
+        "node_count",
+        "relationship_count",
+        "node_identity_bytes",
+        "relationship_metadata_bytes",
+    )
+    if (
+        not isinstance(body, dict)
+        or body.get("repo_id") != repo_id
+        or body.get("generation_status") != "ready"
+        or body.get("ingestion_id") != expected_generation_id
+        or any(type(body.get(name)) is not int or body[name] < 0 for name in counts)
+    ):
+        raise GraphSnapshotError(502, "Invalid repository graph size")
+    return body
+
+
 def _validate_graph_snapshot(data: Dict, repo_id: str, expected: Optional[str]) -> str:
     """Validate before constructing a graph or discarding metadata."""
     if not isinstance(data, dict) or data.get("repo_id") != repo_id:
@@ -398,15 +467,24 @@ def load_graph_for_repo(
     graph = CodebaseGraph()
     graph.repo_id, graph.ingestion_id = repo_id, generation
     for node in data["nodes"]:
+        start_line, end_line = _stored_range(node)
         graph.add_node(
             Node(
                 canonical_id=node["canonical_id"],
                 file_path=node["relative_path"],
                 provenance=node.get("provenance"),
+                doc_type=node["doc_type"],
+                start_line=start_line,
+                end_line=end_line,
             )
         )
+    seen: set[tuple[str, str, str]] = set()
     for from_cid, edges in data["relationships"].items():
         for edge in edges:
+            triple = (from_cid, edge["to_canonical_id"], edge["relation_type"])
+            if triple in seen:
+                graph.duplicate_triples.add(triple)
+            seen.add(triple)
             graph.add_edge(
                 from_cid,
                 edge["to_canonical_id"],
