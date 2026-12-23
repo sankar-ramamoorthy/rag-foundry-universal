@@ -88,8 +88,10 @@ the allow-list was built for (`orient`: `current_generation_id`; `files`, `decla
 
 ## Not done, stated plainly
 
-- **Real clients untested:** Claude Code 2.1.353 and codex-cli 0.178.0 were not connected
-  (T040/T041, operator; calls drive a possibly hosted model and need authorization).
+- **Real clients:** at the time of this report neither was connected. Later the same day T040
+  (discovery only, no model) passed for Claude Code 2.1.357 and Codex 0.179.0; see the
+  [T040 report](/DOCS/test_results/2026-12-23-571-t040-discovery.md). **Tool calls (T041) remain
+  untested** and need authorization.
 - **No evaluation, no hosted inference, no external transmission.** The live run used only a
   local embedder and a synthetic repository.
 - **No claim of benefit to an agent.** MCP-1 is an interoperability and evidence pilot; the

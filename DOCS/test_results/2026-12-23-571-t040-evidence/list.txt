@@ -1,0 +1,2 @@
+Name     Command                                               Args                                                                      Env  Cwd  Status   Auth
+foundry  $HOME/.cache/foundry-mcp-venv/bin/foundry-mcp  --approval $HOME/.config/foundry-mcp/t040-synthetic-approval.json  -    -    enabled  Unsupported

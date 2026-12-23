@@ -1,0 +1,249 @@
+{
+  "data": [
+    {
+      "name": "foundry",
+      "environmentId": null,
+      "runtimeStatus": null,
+      "pluginId": null,
+      "httpOrigin": null,
+      "httpUrl": null,
+      "serverInfo": {
+        "name": "foundry-mcp",
+        "title": null,
+        "version": "",
+        "description": null,
+        "icons": null,
+        "websiteUrl": null
+      },
+      "serverCapabilities": {
+        "prompts": {
+          "listChanged": true
+        },
+        "resources": {
+          "subscribe": true,
+          "listChanged": true
+        },
+        "tools": {
+          "listChanged": true
+        }
+      },
+      "toolListMeta": {
+        "io.modelcontextprotocol/serverInfo": {
+          "name": "foundry-mcp",
+          "version": ""
+        }
+      },
+      "tools": {
+        "orient_repository": {
+          "name": "orient_repository",
+          "description": "A first look at the approved repository: file counts, languages, services, manifests, documentation and test directories, and gaps in coverage. Some fields are heuristics; `heuristic_fields` names them. It does not read source and makes no claim beyond Foundry's evidence limits in `envelope`.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "repo_id": {
+                "type": "string"
+              },
+              "generation_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "repo_id",
+              "generation_id"
+            ]
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+          }
+        },
+        "list_declarations": {
+          "name": "list_declarations",
+          "description": "List the declarations (functions, classes, methods and similar) Foundry recorded for ONE file, by its exact path. Each has an ordinal, a qualified name, a kind, the ordinal of its owner when it has one, and line numbers that may be null. Read `coverage` and `reason` before drawing a conclusion: partial or unavailable coverage is NOT proof that a file has no declarations. (`scope` here is Foundry's declaration scope, not the repository pin.) It does not search by name across files. `limit` defaults to 20 (maximum 64); pass `next_cursor` back as `cursor` to continue.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "repo_id": {
+                "type": "string"
+              },
+              "generation_id": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "limit": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            },
+            "required": [
+              "repo_id",
+              "generation_id",
+              "path"
+            ]
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+          }
+        },
+        "read_source": {
+          "name": "read_source",
+          "description": "Read the exact, unmodified text of one file from the approved repository, one-based inclusive lines. `start_line` defaults to 1 and `end_line` to start_line + 79; a read is at most 200 lines. Returns the lines actually returned, the digests, `total_lines` when known, `complete_file`, and `next_start_line` to continue. Cite the returned range; do not quote lines that were not returned. Content Foundry withholds (credentials, secret files, unreadable types) stays withheld, with the reason it gave. It reads one file; it does not search.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "repo_id": {
+                "type": "string"
+              },
+              "generation_id": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "start_line": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "end_line": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            },
+            "required": [
+              "repo_id",
+              "generation_id",
+              "path"
+            ]
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+          }
+        },
+        "open_repository": {
+          "name": "open_repository",
+          "description": "Open the repository this adapter was approved for. Returns its repository id and the approved generation id (use both on every other tool), the source commit when known, and `still_current`: whether Foundry still serves the approved generation. If `still_current` is false, Foundry has moved on: reads at the approved generation will be refused and the operator must renew the approval. Takes an optional `alias`. Lists no other repository.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "alias": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            }
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+          }
+        },
+        "find_files": {
+          "name": "find_files",
+          "description": "Find files in the approved repository by path pattern. This finds FILES, not symbols: it does not search file contents or look up a function or class name. In the glob, `*` matches within one path component and `**` is recursive only as a complete component (for example `pkg/**/*.py`; `a**b` is not recursive). Paths keep their original case. Each file shows whether its source is available, the reason when it is not, and its line count when known. `limit` defaults to 20 (maximum 50); pass `next_cursor` back as `cursor` to continue the same search.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "repo_id": {
+                "type": "string"
+              },
+              "generation_id": {
+                "type": "string"
+              },
+              "glob": {
+                "type": "string"
+              },
+              "limit": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            },
+            "required": [
+              "repo_id",
+              "generation_id",
+              "glob"
+            ]
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+          }
+        }
+      },
+      "toolsError": null,
+      "resources": [],
+      "resourceTemplates": [],
+      "authStatus": "unsupported"
+    }
+  ],
+  "nextCursor": null
+}

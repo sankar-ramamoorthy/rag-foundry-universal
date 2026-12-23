@@ -1,0 +1,25 @@
+cd $FOUNDRY_CHECKOUT
+uname -sm
+git rev-parse HEAD
+command -v codex
+codex --version
+V=$HOME/.cache/foundry-mcp-venv
+A=$HOME/.config/foundry-mcp/t040-synthetic-approval.json
+stat -c '%a %U %n' "$A" "$V/bin/foundry-mcp"
+"$V/bin/python" -B -c 'import foundry_mcp,sys,importlib.metadata as m;print(sys.version,foundry_mcp.__file__,[(n,m.version(n)) for n in ("foundry-mcp","mcp","pydantic","httpx")])'
+# Recorded sequence in a newly created private directory. The files now contain evidence.
+cd $WORK
+export CODEX_HOME=$PWD/home
+mkdir home
+codex mcp add foundry -- "$V/bin/foundry-mcp" --approval "$A"
+codex mcp get foundry --json
+codex mcp list
+strace -f -e trace=execve,connect -o list.trace codex mcp list | tee list.txt
+codex app-server generate-json-schema --out schema
+mkdir wire
+export CODEX_HOME=$PWD/wire
+codex mcp add foundry -- /bin/bash "$PWD/capture.sh" "$V/bin/foundry-mcp" --approval "$A"
+# Successful runs after sandbox timeouts. run.sh sets HOME and CODEX_HOME for each child.
+# capture.sh appends. Final capture started with absent requests.jsonl and responses.jsonl.
+bash run.sh home && bash run.sh wire
+python3 verify.py
