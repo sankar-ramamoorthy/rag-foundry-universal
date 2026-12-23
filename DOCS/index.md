@@ -117,6 +117,8 @@ experiment (#276). Accepting it authorizes no implementation by itself.
 
 [ADR-059: supported API for external agents](/DOCS/adr/ADR-059-product-api-is-the-supported-interface-for-external-agents.md) covers the product API and the outstanding PeriAgent interface reconciliation.
 
+[ADR-061: MCP adapter architecture and evidence boundary](/DOCS/adr/ADR-061-mcp-adapter-architecture-and-evidence-boundary.md) is accepted for the read-only MCP pilot (spec 027, #571); the package is `mcp_server/`.
+
 [ADR-060: gateway authentication, approved connections, signed pins and runtime settings](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md)
 is accepted for the tool-capable gateway (#516). Slice 1, the control plane, is merged
 ([verification](/DOCS/test_results/2026-12-08-516-slice-1-verification.md)); slice 2, the

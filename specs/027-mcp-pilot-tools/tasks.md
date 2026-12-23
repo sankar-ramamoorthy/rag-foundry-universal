@@ -62,72 +62,72 @@ rule), do not change the contract here.
 ## Phase 0: Gates (no code)
 
 - [X] T001 Owner confirmed on 2026-12-23: spec 027 accepted; ADR-061 accepted; evaluation-protocol.md section 7A frozen (with the inconclusive rule and the parity-versus-improvement clarification; 7B deferred); the Principle II reading; SDK selection (`mcp` 2.4.1). Recorded in the PR for #571.
-- [ ] T002 Branch `feature/571-mcp-pilot` from the merged spec PR on `main`. Record the base commit and confirm `frontend/openapi/product.openapi.json` is still product API 0.11.0 (hash recorded in `mcp_server/tests/contract/PRODUCT_API.sha256`).
+- [X] T002 Branch `feature/571-mcp-pilot` from the merged spec PR on `main`. Record the base commit and confirm `frontend/openapi/product.openapi.json` is still product API 0.11.0 (hash recorded in `mcp_server/tests/contract/PRODUCT_API.sha256`).
 
 **Checkpoint**: implementation starts only after T001.
 
 ## Phase 1: Setup
 
-- [ ] T003 Create the package: `mcp_server/pyproject.toml` (Python `>=3.12`; `mcp==2.4.1`, `httpx`, `pydantic`; dev `pytest`, `anyio`), `uv lock` inside `mcp_server/`, `mcp_server/README.md` skeleton, `src/foundry_mcp/__init__.py`, `__main__.py`.
-- [ ] T004 [P] CI job `mcp-server` in `.github/workflows/ci.yml` modelled on the `llm_service` steps (`uv sync --locked`, `uv run --locked pytest`). It must be a required check once green.
-- [ ] T005 [P] `mcp_server/tests/conftest.py`: fake Foundry over `httpx.MockTransport` that records method, path and query of every request and can inject stale, error, malformed and slow responses; pytest markers `unit`, `contract`, `integration`.
-- [ ] T006 [P] Synthetic fixture repository in `mcp_server/tests/fixtures/`: nested `pkg/_transports/` files, duplicate file names in different folders, names differing only in case, a withheld file with each reason, a file over 500 lines (for 494-571), an empty file, escaped-Unicode text, a single very long line, a declaration whose owner is on another page, a file with no inventory.
-- [ ] T007 Confirm the new package passes root `ruff check .` and `scripts/check_private_addresses.py` unchanged.
+- [X] T003 Create the package: `mcp_server/pyproject.toml` (Python `>=3.12`; `mcp==2.4.1`, `httpx`, `pydantic`; dev `pytest`, `anyio`), `uv lock` inside `mcp_server/`, `mcp_server/README.md` skeleton, `src/foundry_mcp/__init__.py`, `__main__.py`.
+- [X] T004 [P] CI job `mcp-server` in `.github/workflows/ci.yml` modelled on the `llm_service` steps (`uv sync --locked`, `uv run --locked pytest`). It must be a required check once green.
+- [X] T005 [P] `mcp_server/tests/conftest.py`: fake Foundry over `httpx.MockTransport` that records method, path and query of every request and can inject stale, error, malformed and slow responses; pytest markers `unit`, `contract`, `integration`.
+- [X] T006 [P] Synthetic fixture repository in `mcp_server/tests/fixtures/`: nested `pkg/_transports/` files, duplicate file names in different folders, names differing only in case, a withheld file with each reason, a file over 500 lines (for 494-571), an empty file, escaped-Unicode text, a single very long line, a declaration whose owner is on another page, a file with no inventory.
+- [X] T007 Confirm the new package passes root `ruff check .` and `scripts/check_private_addresses.py` unchanged.
 
 ## Phase 2: Foundational (blocks all stories)
 
-- [ ] T008 Tests for the approval record in `mcp_server/tests/unit/test_config.py`: every required field missing or malformed stops start-up and names what is missing; path comes from an environment variable or argument with no default; origin has no path, query, credentials or fragment; UUIDs canonicalised.
-- [ ] T009 `config.py`: load and validate the approval record (data-model.md).
-- [ ] T010 Tests for failure construction in `tests/unit/test_errors.py`: fixed adapter messages; `upstream_code` preserved alongside the adapter `code`; allow-listed details only; `current_generation_id`, `generation_id`, `expected_generation_id`, upstream `message`, paths and an unknown key are all dropped; `resource_limit` keeps its numbers; withheld `reason` kept only if in the closed set; a failure never contains source text.
-- [ ] T011 `errors.py`: build failures from the allow-list; return explicit error results with structured content.
-- [ ] T012 [P] Tests for input validation in `tests/unit/test_validation.py`: UUIDs, path rules (no absolute, drive, dot segments, backslash, NUL), glob, line bounds, limits, cursor binding to pin, tool and filters.
-- [ ] T013 [P] `validation.py`: inputs, continuation wrapping, upstream identity (repo, generation, path, envelope) and returned-text digest checks.
-- [ ] T014 [P] Tests for budgets in `tests/unit/test_budget.py`: UTF-8 bytes of the final serialized result; evidence versus total; structured plus every text block counted together; refusal reports limit, measured size and how to ask for less; nothing clipped; escaped Unicode round-trips with matching digest; a single huge line.
-- [ ] T015 [P] `budget.py`.
-- [ ] T016 Tests for the product client in `tests/unit/test_client.py`: one fixed origin; GET only; redirects not followed and a 3xx is `invalid_upstream`; no client-supplied header or URL; per-request time limit; cancellation ends the request; no retry (request count).
-- [ ] T017 `client.py`: one function per product route.
-- [ ] T018 [P] Contract tests in `tests/contract/test_product_contract.py`: the five routes exist as GET with the parameters used, and the response fields the adapter reads exist in `frontend/openapi/product.openapi.json`; the fake's bodies validate against the artifact's schemas; fail on drift (compare `PRODUCT_API.sha256`).
-- [ ] T019 `server.py`: `MCPServer` skeleton, lifecycle, read-only annotations, logging to stderr only. Tests in `tests/integration/test_stdio.py`: a stdio subprocess writes only protocol messages to stdout; logs never contain a path, source text, secret or cursor (planted values).
+- [X] T008 Tests for the approval record in `mcp_server/tests/unit/test_config.py`: every required field missing or malformed stops start-up and names what is missing; path comes from an environment variable or argument with no default; origin has no path, query, credentials or fragment; UUIDs canonicalised.
+- [X] T009 `config.py`: load and validate the approval record (data-model.md).
+- [X] T010 Tests for failure construction in `tests/unit/test_errors.py`: fixed adapter messages; `upstream_code` preserved alongside the adapter `code`; allow-listed details only; `current_generation_id`, `generation_id`, `expected_generation_id`, upstream `message`, paths and an unknown key are all dropped; `resource_limit` keeps its numbers; withheld `reason` kept only if in the closed set; a failure never contains source text.
+- [X] T011 `errors.py`: build failures from the allow-list; return explicit error results with structured content.
+- [X] T012 [P] Tests for input validation in `tests/unit/test_validation.py`: UUIDs, path rules (no absolute, drive, dot segments, backslash, NUL), glob, line bounds, limits, cursor binding to pin, tool and filters.
+- [X] T013 [P] `validation.py`: inputs, continuation wrapping, upstream identity (repo, generation, path, envelope) and returned-text digest checks.
+- [X] T014 [P] Tests for budgets in `tests/unit/test_budget.py`: UTF-8 bytes of the final serialized result; evidence versus total; structured plus every text block counted together; refusal reports limit, measured size and how to ask for less; nothing clipped; escaped Unicode round-trips with matching digest; a single huge line.
+- [X] T015 [P] `budget.py`.
+- [X] T016 Tests for the product client in `tests/unit/test_client.py`: one fixed origin; GET only; redirects not followed and a 3xx is `invalid_upstream`; no client-supplied header or URL; per-request time limit; cancellation ends the request; no retry (request count).
+- [X] T017 `client.py`: one function per product route.
+- [X] T018 [P] Contract tests in `tests/contract/test_product_contract.py`: the five routes exist as GET with the parameters used, and the response fields the adapter reads exist in `frontend/openapi/product.openapi.json`; the fake's bodies validate against the artifact's schemas; fail on drift (compare `PRODUCT_API.sha256`).
+- [X] T019 `server.py`: `MCPServer` skeleton, lifecycle, read-only annotations, logging to stderr only. Tests in `tests/integration/test_stdio.py`: a stdio subprocess writes only protocol messages to stdout; logs never contain a path, source text, secret or cursor (planted values).
 
 **Checkpoint**: foundation ready.
 
 ## Phase 3: User Story 1 - explore and read exact source (P1) MVP
 
-- [ ] T020 [US1] Tests in `tests/integration/test_tools_navigation.py` for the five tools through the in-memory `Client`: defaults and caps (20/50, 20/64, start 1, end start+79, max 200 lines); both line bounds always sent upstream; nullable fields and envelope preserved (readiness carries none, none invented); `source_kind` and digests returned; `next_start_line` and `next_cursor`; original-case paths; nested `pkg/_transports/` found by a recursive glob; duplicate file names; names differing only by case; owner on another page; no inventory and unsupported language reported as `unavailable`, never as empty; an empty-file read reports `invalid_range` as Foundry does.
-- [ ] T021 [P] [US1] `tools/open_repository.py` (readiness; approved generation and `still_current`).
-- [ ] T022 [P] [US1] `tools/orient_repository.py`.
-- [ ] T023 [P] [US1] `tools/find_files.py` (description states `*` within one component, `**` recursive only as a whole component, and that it finds files, not symbols).
-- [ ] T024 [P] [US1] `tools/list_declarations.py`.
-- [ ] T025 [US1] `tools/read_source.py` (explicit bounds; digest recomputed).
-- [ ] T026 [US1] Tests for the citation cases: a range across two pages versus a one-line gap between pages; a direct `494-571` reread returns exactly those 78 lines with matching digest.
-- [ ] T027 [US1] Test that each tool description contains its limitation sentence (fixture test).
+- [X] T020 [US1] Tests in `tests/integration/test_tools_navigation.py` for the five tools through the in-memory `Client`: defaults and caps (20/50, 20/64, start 1, end start+79, max 200 lines); both line bounds always sent upstream; nullable fields and envelope preserved (readiness carries none, none invented); `source_kind` and digests returned; `next_start_line` and `next_cursor`; original-case paths; nested `pkg/_transports/` found by a recursive glob; duplicate file names; names differing only by case; owner on another page; no inventory and unsupported language reported as `unavailable`, never as empty; an empty-file read reports `invalid_range` as Foundry does.
+- [X] T021 [P] [US1] `tools/open_repository.py` (readiness; approved generation and `still_current`).
+- [X] T022 [P] [US1] `tools/orient_repository.py`.
+- [X] T023 [P] [US1] `tools/find_files.py` (description states `*` within one component, `**` recursive only as a whole component, and that it finds files, not symbols).
+- [X] T024 [P] [US1] `tools/list_declarations.py`.
+- [X] T025 [US1] `tools/read_source.py` (explicit bounds; digest recomputed).
+- [X] T026 [US1] Tests for the citation cases: a range across two pages versus a one-line gap between pages; a direct `494-571` reread returns exactly those 78 lines with matching digest.
+- [X] T027 [US1] Test that each tool description contains its limitation sentence (fixture test).
 
 ## Phase 4: User Story 2 - a change of generation stops the work (P1)
 
-- [ ] T028 [US2] Tests in `tests/integration/test_generation.py`: Foundry turns the generation over between two calls (both error shapes from research R9: product `stale` and source-read `GENERATION_MISMATCH`); the call stops with `approval_superseded` and `upstream_code: stale`; the unapproved generation id appears nowhere in the result; no result from the new generation under the old pin; the adapter never switches; a continuation used with another repository, generation, glob or path is refused before any request.
-- [ ] T029 [US2] Common generation guard used by every tool; supersession handling in `errors.py`/`server.py`.
+- [X] T028 [US2] Tests in `tests/integration/test_generation.py`: Foundry turns the generation over between two calls (both error shapes from research R9: product `stale` and source-read `GENERATION_MISMATCH`); the call stops with `approval_superseded` and `upstream_code: stale`; the unapproved generation id appears nowhere in the result; no result from the new generation under the old pin; the adapter never switches; a continuation used with another repository, generation, glob or path is refused before any request.
+- [X] T029 [US2] Common generation guard used by every tool; supersession handling in `errors.py`/`server.py`.
 
 ## Phase 5: User Story 3 - only the approved repository and generation (P1)
 
-- [ ] T030 [US3] Tests in `tests/integration/test_authorization.py`: an unapproved repository or generation is `denied` before any upstream request (the fake records zero), with a message that does not say whether it exists; no tool lists repositories; the registered input schemas contain no URL, header, origin or local path parameter; withheld files stay withheld with Foundry's reason and nothing is read around them.
-- [ ] T031 [US3] Tests that the recorded upstream requests across the whole suite are only the five GET routes, and that no write, generation, embedding, provider, Ask, Investigate, model, settings, ingestion or gateway route is ever requested (the AC-34 pattern, applied to the adapter).
-- [ ] T032 [US3] Implement the approval check and denial path; startup refusal for an incomplete record (with T009).
+- [X] T030 [US3] Tests in `tests/integration/test_authorization.py`: an unapproved repository or generation is `denied` before any upstream request (the fake records zero), with a message that does not say whether it exists; no tool lists repositories; the registered input schemas contain no URL, header, origin or local path parameter; withheld files stay withheld with Foundry's reason and nothing is read around them.
+- [X] T031 [US3] Tests that the recorded upstream requests across the whole suite are only the five GET routes, and that no write, generation, embedding, provider, Ask, Investigate, model, settings, ingestion or gateway route is ever requested (the AC-34 pattern, applied to the adapter).
+- [X] T032 [US3] Implement the approval check and denial path; startup refusal for an incomplete record (with T009).
 
 ## Phase 6: User Story 4 - bounded, never clipped (P2)
 
-- [ ] T033 [US4] Tests in `tests/integration/test_budgets.py`: a range over the evidence budget, a full page over the total, a single huge line and escaped Unicode; each returns whole or `budget_exceeded` with the numbers; no part of the source and no row dropped.
-- [ ] T034 [US4] Wire `budget.py` into every tool result.
-- [ ] T035 [US4] Measure real 200-line reads from the fixture (structured plus text) and record the result and the chosen text-form shape in `research.md` (R2). Do not lower the 24 KiB evidence budget.
+- [X] T033 [US4] Tests in `tests/integration/test_budgets.py`: a range over the evidence budget, a full page over the total, a single huge line and escaped Unicode; each returns whole or `budget_exceeded` with the numbers; no part of the source and no row dropped.
+- [X] T034 [US4] Wire `budget.py` into every tool result.
+- [X] T035 [US4] Measure real 200-line reads from the fixture (structured plus text) and record the result and the chosen text-form shape in `research.md` (R2). Do not lower the 24 KiB evidence budget.
 
 ## Phase 7: User Story 5 - failures reported faithfully and safely (P2)
 
-- [ ] T036 [US5] Tests in `tests/integration/test_failures.py`: each product error code; framework validation versus transport errors; a withheld file that Foundry reports like an outage is not described as one; malformed body; mismatched identifier, path or envelope; wrong digest; slow upstream; cancellation; no automatic retry (request count).
-- [ ] T037 [US5] Implement mapping and the time and cancellation handling in `client.py` and `errors.py`.
+- [X] T036 [US5] Tests in `tests/integration/test_failures.py`: each product error code; framework validation versus transport errors; a withheld file that Foundry reports like an outage is not described as one; malformed body; mismatched identifier, path or envelope; wrong digest; slow upstream; cancellation; no automatic retry (request count).
+- [X] T037 [US5] Implement mapping and the time and cancellation handling in `client.py` and `errors.py`.
 
 ## Phase 8: User Story 6 - interoperability with both target clients (P2)
 
-- [ ] T038 [US6] `mcp_server/README.md`: exact setup for Claude Code and for Codex (approval record path, command, no network defaults), the approval record format, and what the operator must review first.
-- [ ] T039 [US6] Add a model-free smoke script or test using the SDK client over stdio to list and call all five tools against the fake, as the client-side reference.
+- [X] T038 [US6] `mcp_server/README.md`: exact setup for Claude Code and for Codex (approval record path, command, no network defaults), the approval record format, and what the operator must review first.
+- [X] T039 [US6] Model-free client-side reference: the SDK client lists and calls all five tools in `tests/integration` (in memory, against the fake) and lists and calls over a real stdio subprocess in `tests/integration/test_stdio.py` (against an unreachable origin, so calls return `transport_error`). A stdio run against a live HTTP fake is part of T043.
 - [ ] T040 [US6] (operator) Discovery check with each real client, without a model: `claude mcp list` and `codex mcp list` against a locally configured server. Record versions and output.
 - [ ] T041 [US6] (operator, separately authorized) One call to each tool through Claude Code, then through Codex. Record client version, model destination approved, calls and results. A client not exercised is reported as untested.
 
@@ -138,9 +138,9 @@ rule), do not change the contract here.
 
 ## Phase 10: Polish and completion
 
-- [ ] T044 Documentation: `DOCS/status.md` (MCP pilot state), `DOCS/audit/07-Roadmap.md` AG1 line (pointer to spec 027), `DOCS/index.md` entry, ADR-061 status, README mention only if the product description changes (README accuracy policy).
-- [ ] T045 Run all suites and `ruff check .`; the existing CI jobs stay green; the product OpenAPI artifact is unchanged.
-- [ ] T046 Completion report under `DOCS/test_results/`: client versions, setup, commands, results, outstanding risks, commit and CI run, and any untested client stated plainly.
+- [X] T044 Documentation: `DOCS/status.md` (MCP pilot state), `DOCS/audit/07-Roadmap.md` AG1 line (pointer to spec 027), `DOCS/index.md` entry, ADR-061 status, README mention only if the product description changes (README accuracy policy).
+- [X] T045 Run all suites and `ruff check .`; the existing CI jobs stay green; the product OpenAPI artifact is unchanged.
+- [X] T046 Completion report under `DOCS/test_results/`: client versions, setup, commands, results, outstanding risks, commit and CI run, and any untested client stated plainly.
 - [ ] T047 Open the implementation PR (issue #571); merge only on green CI on the current head.
 
 ---

@@ -61,8 +61,22 @@ text form as the same JSON, unmodified, unless measurement in the first fixtures
 the doubling makes a legitimate 200-line read impossible within 64 KiB; then the plan
 changes the shape of the text form, never the evidence budget.
 
-Rough arithmetic to be replaced by measurement: 200 lines at about 120 bytes is 24 KB
-of text; JSON escaping adds some; doubled it approaches the 64 KiB total.
+**Measured (2026-12-23, `mcp_server`, T035).** A 200-line read of lines of a given
+width, evidence = the serialized text, total = structured plus the identical text block:
+
+| Width (chars/line) | Evidence bytes | Total bytes | Outcome |
+|---|---|---|---|
+| 60 | 12,402 | 26,738 | fits |
+| 100 | 20,402 | 42,738 | fits |
+| 120 | 24,402 | 50,738 | fits (evidence within 24 KiB = 24,576) |
+| 125 | 25,402 | 52,738 | refused: evidence |
+| 150 | 30,402 | 62,738 | refused: evidence |
+
+Non-text overhead is about 0.8 KB per result. For a read, the **evidence budget binds
+first**, at about 120 characters per line over 200 lines; the doubled text form never
+made a legitimate read impossible under the total. The total budget matters for
+listings. **Decision: keep the text form as the same JSON, unmodified; keep both
+budgets as specified.** A wider file is read in fewer lines (the refusal says so).
 
 ## R3. Where the origin and approval live
 

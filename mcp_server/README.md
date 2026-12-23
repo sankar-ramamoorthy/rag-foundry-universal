@@ -1,0 +1,111 @@
+# foundry-mcp
+
+A read-only [MCP](https://modelcontextprotocol.io) adapter over Foundry's supported
+product API (product API 0.11.0, ADR-059). It lets a local MCP client (Claude Code,
+Codex) explore **one approved repository at one approved generation** with five tools.
+It is a pilot: [spec 027](../specs/027-mcp-pilot-tools/spec.md),
+[ADR-061](../DOCS/adr/ADR-061-mcp-adapter-architecture-and-evidence-boundary.md),
+issue #571. It is an external client of the product API, not a Foundry service: it
+reads no database, calls no model, and adds no Foundry endpoint.
+
+| Tool | Reads | Notes |
+|---|---|---|
+| `open_repository` | `/readiness` | approved repo and generation, `still_current` |
+| `orient_repository` | `/orient` | counts, languages, services, manifests, gaps |
+| `find_files` | `/files` | glob over paths; **files, not symbols** |
+| `list_declarations` | `/declarations` | one file's declarations; partial coverage is not "empty" |
+| `read_source` | `/source` | exact text for a line range (at most 200 lines) |
+
+Not in this increment: symbol search, trace, impact, retrieval, Ask, Investigate,
+repository listing, anything that writes.
+
+## Before you use it: what you are approving
+
+Local stdio does **not** stop a hosted model from receiving what the tools return. When
+a client sends tool results to a hosted model, repository text leaves your machine.
+Approving a repository here means approving that disclosure, to the destination you
+name. Review the exact checkout for credentials first (code screening is not yet
+complete, see issue #548). The adapter returns only what Foundry already holds as
+readable text, and withheld files stay withheld, but it cannot judge what is sensitive.
+
+## The approval record
+
+A JSON file you own, **outside the repository**. The adapter will not start without it
+and every field except `commit_sha` is required.
+
+```json
+{
+  "alias": "httpx-dev",
+  "repo_id": "<repository UUID>",
+  "generation_id": "<UUID of the generation you approve>",
+  "commit_sha": "<full source commit, optional>",
+  "disclosure_destination": "<the client and model destination you accept>",
+  "approved_at": "2026-12-23T09:00:00Z",
+  "foundry_origin": "http://<host>:<port>"
+}
+```
+
+- `foundry_origin` is the one origin contacted: scheme, host and optional port only. It
+  has no default anywhere in this repository.
+- Approval is **per generation**. Every new ingestion needs a new approval, even for the
+  same commit, because ingestion and screening behaviour can change. When Foundry moves
+  on, calls stop with `approval_superseded`; review the new generation, edit the record,
+  restart the adapter, and open again. The adapter never switches generation itself.
+- Find the generation id with the product API's `/v1/product/repos/{repo_id}/readiness`.
+
+## Running it
+
+```
+cd mcp_server
+uv sync --locked
+uv run --locked foundry-mcp --approval /path/to/approval.json
+```
+
+The path may instead come from `FOUNDRY_MCP_APPROVAL`. The adapter speaks MCP over
+stdio: stdout carries only protocol messages; logs go to stderr and never contain
+paths, source text, secrets or cursors.
+
+### Claude Code
+
+```
+claude mcp add foundry -- uv run --locked --project /path/to/rag-foundry-universal/mcp_server foundry-mcp --approval /path/to/approval.json
+claude mcp list
+```
+
+### Codex
+
+```
+codex mcp add foundry -- uv run --locked --project /path/to/rag-foundry-universal/mcp_server foundry-mcp --approval /path/to/approval.json
+codex mcp list
+```
+
+`mcp list` connects and lists tools without asking a model anything. Calling a tool
+through a client drives a model, which may be hosted: that is the disclosure you
+approved above.
+
+## Limits and failures
+
+- `find_files` default 20, maximum 50. `list_declarations` default 20, maximum 64.
+  `read_source` defaults to 80 lines from `start_line` (1) and allows at most 200.
+- A result over 24 KiB of evidence or 64 KiB in total (UTF-8 bytes of what is sent,
+  counting the structured and text forms together) is refused with the measured size and
+  how to ask for less. It is never clipped. Measured: 200 lines fit up to about 120
+  characters per line.
+- A failure carries the adapter's `code`, Foundry's `upstream_code` when there was one,
+  and a recovery hint. Codes: `denied`, `approval_superseded`, `invalid_upstream`,
+  `budget_exceeded`, `timeout`, `transport_error`, `invalid_request`, `upstream`.
+- No retries; a per-request time limit; cancellation ends the request.
+
+## Tests
+
+```
+cd mcp_server && uv run --locked pytest tests -q
+```
+
+Offline only: a fake Foundry over `httpx.MockTransport` (checked against
+`frontend/openapi/product.openapi.json`), the SDK's in-memory client, and one stdio
+subprocess. The contract test pins the artifact's hash; if the product API changes,
+review the adapter against it, then update `tests/contract/PRODUCT_API.sha256`.
+
+Real-client discovery and calls, and any evaluation, are separate and need the
+operator's authorization (see the spec's tasks T040 and T041).

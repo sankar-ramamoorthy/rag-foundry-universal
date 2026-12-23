@@ -26,6 +26,23 @@ This is where ADR/issue/PR-numbered detail belongs — `README.md` links
 here rather than embedding it, so the README stays a stable reference
 document.
 
+## Read-only MCP pilot (2026-12-23)
+
+Phase 6 A (AG1), [#571](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/571)
+under [#570](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/570),
+[spec 027](/specs/027-mcp-pilot-tools/spec.md),
+[ADR-061](/DOCS/adr/ADR-061-mcp-adapter-architecture-and-evidence-boundary.md) (accepted).
+`mcp_server/` is a separate local stdio package with five read-only tools over the
+supported product API 0.11.0: `open_repository`, `orient_repository`, `find_files`,
+`list_declarations`, `read_source`. It is an external product API client, adds no
+Foundry endpoint and calls no model. Verified by offline unit, contract and integration
+tests (a fake Foundry checked against the published OpenAPI artifact; its own CI job).
+See the [completion report](/DOCS/test_results/2026-12-23-571-mcp-pilot-completion.md).
+**Not done:** discovery and calls through the real Claude Code and Codex clients
+(operator tasks T040/T041, untested), any evaluation (MCP-4; protocol section 7A is
+frozen, 7B deferred), and MCP-2 (symbols, relationships, trace, impact). This pilot
+shows interoperability and evidence delivery, not benefit to an agent.
+
 ## Readable configuration and manifest files (2026-12-21)
 
 Phase 6 [#547](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/547),
