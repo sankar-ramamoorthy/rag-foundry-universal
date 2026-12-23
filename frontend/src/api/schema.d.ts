@@ -332,6 +332,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/product/repos/{repo_id}/symbols": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Symbols
+         * @description Indexed code symbols matching an exact name, with where each is.
+         */
+        get: operations["symbols_v1_product_repos__repo_id__symbols_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1232,6 +1252,35 @@ export interface components {
             /** Total Lines */
             total_lines?: number | null;
         };
+        /** ProductSymbols */
+        ProductSymbols: {
+            /**
+             * Candidate Count
+             * @description Exact size of the whole filtered set.
+             */
+            candidate_count: number;
+            /** Candidates */
+            candidates: components["schemas"]["SymbolCandidate"][];
+            /** Commit Sha */
+            commit_sha?: string | null;
+            envelope: components["schemas"]["EvidenceEnvelope"];
+            /** Generation Id */
+            generation_id: string;
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Path */
+            path?: string | null;
+            /** Query */
+            query: string;
+            /** Repo Id */
+            repo_id: string;
+            /**
+             * Resolution
+             * @description Over the ENTIRE filtered set, independent of the page size: none, unique, or ambiguous (two or more).
+             * @enum {string}
+             */
+            resolution: "none" | "unique" | "ambiguous";
+        };
         /** Rates */
         Rates: {
             /** Input Per Million */
@@ -1334,6 +1383,47 @@ export interface components {
             model: string;
             /** Reason */
             reason: string;
+        };
+        /** SymbolCandidate */
+        SymbolCandidate: {
+            /** Canonical Id */
+            canonical_id: string;
+            /**
+             * Kind
+             * @description Null unless established from the declaration inventory.
+             */
+            kind?: string | null;
+            /** Kind Basis */
+            kind_basis?: "declaration_inventory" | null;
+            location: components["schemas"]["SymbolLocation"];
+            /** Path */
+            path: string;
+            /** Symbol Path */
+            symbol_path: string;
+        };
+        /** SymbolLocation */
+        SymbolLocation: {
+            /** Basis */
+            basis?: ("stored_span" | "declaration_inventory") | null;
+            /**
+             * Declaration Check
+             * @enum {string}
+             */
+            declaration_check: "one_occurrence" | "multiple_occurrences" | "not_in_inventory" | "scan_incomplete" | "not_checked" | "inventory_unavailable" | "range_mismatch";
+            /** End Line */
+            end_line?: number | null;
+            /** Inventory Coverage */
+            inventory_coverage?: ("partial" | "verified_empty" | "unavailable") | null;
+            /** Occurrence Count */
+            occurrence_count?: number | null;
+            /** Start Line */
+            start_line?: number | null;
+            /**
+             * Status
+             * @description verified_range: a complete scan of the file's recorded declarations found one occurrence of this name (unique among the RECORDED declarations when coverage is partial). range_unconfirmed: the range stored for the node, which may be one of several same-named definitions. multiple_occurrences: two or more were found, no single range. unavailable: nothing verified and no stored range.
+             * @enum {string}
+             */
+            status: "verified_range" | "range_unconfirmed" | "multiple_occurrences" | "unavailable";
         };
         /** Target */
         Target: {
@@ -2707,6 +2797,97 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProductSource"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Requested Range Not Satisfiable */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+        };
+    };
+    symbols_v1_product_repos__repo_id__symbols_get: {
+        parameters: {
+            query: {
+                generation_id: string;
+                query: string;
+                path?: string | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path: {
+                repo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductSymbols"];
                 };
             };
             /** @description Bad Request */

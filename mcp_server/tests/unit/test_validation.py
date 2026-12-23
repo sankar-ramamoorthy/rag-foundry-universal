@@ -153,3 +153,13 @@ def test_digest_is_utf8_sha256():
         sha256_text("\u00e9")
         == "4a99557e4033c3539de2eb65472017cad5f9557f7a0625a09f1c3f6e2ba69c4c"
     )
+
+
+def test_require_query_is_opaque_text_without_control_characters():
+    from foundry_mcp.validation import require_query
+
+    assert require_query("Client.get") == "Client.get"
+    assert require_query("a/b#c.py#X.y") == "a/b#c.py#X.y"
+    for bad in ("", None, 5, "a\nb", "a\x00b", "a\x7fb", "x" * 1601):
+        with pytest.raises(ToolFailure):
+            require_query(bad)

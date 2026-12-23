@@ -2,9 +2,10 @@
 """
 Spec 028 (MCP-2, #578): the product graph operations' view of a stored node.
 
-Pure functions over `CodebaseGraph` / `Node` (no I/O). This slice (S0) holds the
-identity and visibility rules every later operation depends on; candidate
-search, edge enumeration and the trace are added in later slices.
+Pure functions over `CodebaseGraph` / `Node` (no I/O). S0 holds the identity
+and visibility rules every operation depends on; S1 adds the name index and the
+exact candidate search behind `symbols`; edge enumeration and the trace come in
+later slices.
 
 Why the symbol path is derived, not read (research E8, D11). The persisted
 `symbol_path` column is NULL for every node the current assembler writes, so it
@@ -17,13 +18,14 @@ closed). This works for every generation, including those written before the
 export carried ranges, with no re-ingestion.
 """
 
+from bisect import bisect_right
 from dataclasses import dataclass
 from enum import Enum
-from typing import Callable
+from typing import Callable, Optional
 
 from shared.source_kind import CODE_DOC_TYPES
 
-from src.retrieval.codebase_queries import Node
+from src.retrieval.codebase_queries import CodebaseGraph, Node
 
 PLACEHOLDER_DOC_TYPE = "external"
 SYMBOL_PLACEHOLDER_PREFIX = "EXTERNAL_SYMBOL:"
@@ -135,3 +137,130 @@ def default_visibility(classified: Classified, role: Role) -> bool:
     ):
         return role is not Role.ANCHOR
     return False  # Markdown, configuration, unreconstructible identities
+
+
+# The one place visibility is decided. Operations call `visible`, never
+# `default_visibility` directly, so replacing this predicate (tests do, and a
+# future screening restriction will) takes effect everywhere.
+VISIBILITY: VisibilityPredicate = default_visibility
+
+
+def visible(classified: Classified, role: Role) -> bool:
+    return VISIBILITY(classified, role)
+
+
+# --- S1: the name index and exact candidate search ------------------------------
+
+# The largest candidate set one query may produce. A name shared by more
+# entities than this is a limit, never a truncated list presented as complete.
+MAX_MATCHES = 10_000
+
+
+@dataclass(frozen=True)
+class SymbolEntry:
+    canonical_id: str
+    path: str  # the stored relative path
+    symbol_path: str  # derived and verified (D11)
+    start_line: Optional[int]  # the stored range, if any (verified at ingestion)
+    end_line: Optional[int]
+
+
+class SymbolIndex:
+    """Visible code symbols of one generation, keyed for exact lookup. Built once
+    when the graph is admitted; lookups are O(matches), never a graph scan."""
+
+    def __init__(self) -> None:
+        self.by_canonical: dict[str, SymbolEntry] = {}
+        self.by_qualified: dict[str, list[SymbolEntry]] = {}
+        self.by_bare: dict[str, list[SymbolEntry]] = {}
+
+    @property
+    def symbol_count(self) -> int:
+        return len(self.by_canonical)
+
+
+def bare_name(symbol_path: str) -> str:
+    return symbol_path.rsplit(".", 1)[-1]
+
+
+def build_symbol_index(graph: CodebaseGraph) -> SymbolIndex:
+    index = SymbolIndex()
+    for canonical_id in sorted(graph.nodes):  # sorted: every list below is ordered
+        node = graph.nodes[canonical_id]
+        classified = classify(node)
+        if classified.kind is not NodeClass.CODE_SYMBOL:
+            continue
+        if not visible(classified, Role.ANCHOR):
+            continue
+        symbol = classified.symbol_path
+        assert symbol is not None
+        entry = SymbolEntry(
+            canonical_id, node.file_path, symbol, node.start_line, node.end_line
+        )
+        index.by_canonical[canonical_id] = entry
+        index.by_qualified.setdefault(symbol, []).append(entry)
+        index.by_bare.setdefault(bare_name(symbol), []).append(entry)
+    return index
+
+
+def ensure_symbol_index(graph: CodebaseGraph) -> SymbolIndex:
+    index = graph.symbol_index
+    if not isinstance(index, SymbolIndex):
+        index = build_symbol_index(graph)
+        graph.symbol_index = index
+    return index
+
+
+class TooManyMatches(Exception):
+    def __init__(self, measured: int):
+        super().__init__("too many matches")
+        self.measured = measured
+
+
+@dataclass(frozen=True)
+class SymbolMatches:
+    """Every match for one query, in canonical-identity order. `entries` is the
+    whole set (the count is exact); a page is a slice of it."""
+
+    entries: list[SymbolEntry]
+
+    @property
+    def count(self) -> int:
+        return len(self.entries)
+
+    @property
+    def resolution(self) -> str:
+        return (
+            "none"
+            if not self.entries
+            else "unique"
+            if len(self.entries) == 1
+            else "ambiguous"
+        )
+
+    def page(self, after: Optional[str], limit: int) -> list[SymbolEntry]:
+        """Up to `limit` entries whose identity sorts after `after` (a stable
+        key, not an offset)."""
+        ids = [e.canonical_id for e in self.entries]
+        start = 0 if after is None else bisect_right(ids, after)
+        return self.entries[start : start + limit]
+
+
+def search_symbols(
+    index: SymbolIndex, query: str, path: Optional[str] = None
+) -> SymbolMatches:
+    """Entities whose canonical identity, graph-qualified name or bare name is
+    exactly `query` (case-sensitive), optionally only in the stored file `path`.
+    Raises `TooManyMatches` instead of building an oversized set."""
+    direct = index.by_canonical.get(query)
+    if direct is not None:
+        found = [direct]
+    else:
+        merged = {e.canonical_id: e for e in index.by_qualified.get(query, [])}
+        merged.update((e.canonical_id, e) for e in index.by_bare.get(query, []))
+        found = [merged[k] for k in sorted(merged)]
+    if path is not None:
+        found = [e for e in found if e.path == path]
+    if len(found) > MAX_MATCHES:
+        raise TooManyMatches(len(found))
+    return SymbolMatches(found)

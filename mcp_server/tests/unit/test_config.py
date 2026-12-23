@@ -86,3 +86,12 @@ def test_load_from_file_and_bad_files(tmp_path):
         load_approval(bad)
     with pytest.raises(ConfigError):
         load_approval(tmp_path / "missing.json")
+
+
+def test_structural_metadata_approval_defaults_to_off_and_must_be_a_boolean():
+    assert parse_approval(approval_data()).structural_metadata_approved is False
+    on = parse_approval(approval_data(structural_metadata_approved=True))
+    assert on.structural_metadata_approved is True
+    for bad in ("true", 1, None, "yes"):
+        with pytest.raises(ConfigError):
+            parse_approval(approval_data(structural_metadata_approved=bad))

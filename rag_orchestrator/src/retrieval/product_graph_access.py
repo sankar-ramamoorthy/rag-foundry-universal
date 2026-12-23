@@ -57,7 +57,7 @@ from dataclasses import dataclass
 from time import monotonic
 from typing import Callable, Mapping, Optional
 
-from src.retrieval import codebase_queries, codebase_utils
+from src.retrieval import codebase_queries, codebase_utils, product_graph
 from src.retrieval.codebase_queries import CodebaseGraph, GraphSnapshotError
 
 logger = logging.getLogger(__name__)
@@ -123,8 +123,10 @@ class AdmissionLimits:
     # points. It is 1% to 8% ABOVE the measurement on eight of them, 95% above
     # on a base-name-heavy one and about 13% BELOW on the smallest (about 1 MB,
     # where fixed interpreter overhead dominates). It is not a bound at small
-    # sizes; the limits above are what bound large ones.
-    bytes_per_node: int = 2_500
+    # sizes; the limits above are what bound large ones. The node figure is the
+    # fitted 2,500 plus 400 for the symbol index (S1: 40.2 MB retained for
+    # 99,995 nodes whose names are all distinct, the worst case).
+    bytes_per_node: int = 2_900
     bytes_per_relationship: int = 1_400
     metadata_factor: float = 8.0
     identity_factor: float = 8.0
@@ -235,8 +237,12 @@ class ProductGraphAccess:
         generation_lookup: Optional[GenerationLookup] = None,
         size_lookup: Optional[SizeLookup] = None,
         loader: Optional[Loader] = None,
+        indexer: Optional[Callable[[CodebaseGraph], object]] = None,
     ):
         self.limits = limits or AdmissionLimits()
+        # Built once per admitted graph, before it is published, so a request
+        # never pays for it (and never scans the graph to answer a name query).
+        self._index = indexer or product_graph.ensure_symbol_index
         self._generation = generation_lookup or (
             lambda repo: codebase_utils.get_repo_generation(repo)
         )
@@ -282,9 +288,19 @@ class ProductGraphAccess:
                 {"current_generation_id": current},
             )
 
-    def acquire(self, repo_id: str, generation_id: str) -> CodebaseGraph:
-        """The validated graph of exactly `generation_id`, or a product error."""
-        deadline = monotonic() + self.limits.cold_wait_seconds
+    def acquire(
+        self,
+        repo_id: str,
+        generation_id: str,
+        wait_seconds: Optional[float] = None,
+    ) -> CodebaseGraph:
+        """The validated graph of exactly `generation_id`, or a product error.
+        A cold load is waited for at most `wait_seconds` (default: the
+        configured cold wait; a caller with less request time left passes less)."""
+        wait = self.limits.cold_wait_seconds
+        if wait_seconds is not None:
+            wait = min(wait, wait_seconds)
+        deadline = monotonic() + wait
         self.ensure_current(repo_id, generation_id)
         graph = self._cached(repo_id, generation_id)
         if graph is not None:
@@ -449,6 +465,7 @@ class ProductGraphAccess:
                 )
             # The final observation, then ordered publication: a turnover during
             # the load, or a newer graph published meanwhile, ends `stale`.
+            self._index(graph)
             _, _, ticket = self._observe(repo_id)
             graph.admitted_cost = cost
             self._publish(repo_id, generation_id, graph, ticket)

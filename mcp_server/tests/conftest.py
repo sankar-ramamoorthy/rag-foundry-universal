@@ -23,6 +23,19 @@ def approval():
 
 
 @pytest.fixture
+def structural_approval():
+    return parse_approval(approval_data(structural_metadata_approved=True))
+
+
+@pytest.fixture
+def structural_server(fake, structural_approval):
+    client = ProductClient(
+        structural_approval.foundry_origin, transport=fake.transport()
+    )
+    return build_server(structural_approval, client)
+
+
+@pytest.fixture
 def server(fake, approval):
     client = ProductClient(approval.foundry_origin, transport=fake.transport())
     return build_server(approval, client)

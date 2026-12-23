@@ -14,7 +14,10 @@ from .errors import ToolFailure, build_failure
 MAX_PATH_CHARS = 1024
 MAX_GLOB_CHARS = 512
 
+MAX_QUERY_CHARS = 1600  # a path (1024), a separator and a symbol
+
 FIND_FILES_DEFAULT, FIND_FILES_MAX = 20, 50
+SYMBOLS_DEFAULT, SYMBOLS_MAX = 10, 50
 DECLARATIONS_DEFAULT, DECLARATIONS_MAX = 20, 64
 READ_DEFAULT_LINES, READ_MAX_LINES = 80, 200
 
@@ -53,6 +56,17 @@ def require_path(value: object) -> str:
     if "" in path.split("/") or path.endswith("/"):
         raise invalid_request("path must name a file, with no empty segments.")
     return path
+
+
+def require_query(value: object) -> str:
+    """An exact name or canonical identity: opaque text, no control characters."""
+    if not isinstance(value, str) or not value:
+        raise invalid_request("query must be a non-empty string.")
+    if len(value) > MAX_QUERY_CHARS:
+        raise invalid_request(f"query is longer than {MAX_QUERY_CHARS} characters.")
+    if any(ord(c) < 32 or ord(c) == 127 for c in value):
+        raise invalid_request("query must not contain control characters.")
+    return value
 
 
 def require_glob(value: object) -> str:

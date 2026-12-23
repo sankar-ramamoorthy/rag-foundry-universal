@@ -85,6 +85,9 @@ class CodebaseGraph:
         # admitted (loaded by a legacy path), so the shared memory budget can
         # count it without walking it again.
         self.estimated_cost: Optional[int] = None
+        # Spec 028 S1: the name index the symbols operation searches, built once
+        # when the graph is admitted (`product_graph.ensure_symbol_index`).
+        self.symbol_index: Optional[object] = None
 
     def add_node(self, node: Node):
         self.nodes[node.canonical_id] = node

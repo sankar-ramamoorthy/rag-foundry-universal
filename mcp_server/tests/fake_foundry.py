@@ -42,6 +42,7 @@ _RESPONSE_SCHEMAS = {
     "files": "ProductFiles",
     "declarations": "ProductDeclarations",
     "source": "ProductSource",
+    "symbols": "ProductSymbols",
 }
 
 
@@ -129,6 +130,75 @@ def default_files() -> dict[str, FakeFile]:
         "unicode.py": FakeFile('s = "\\u00e9"\nt = "é€😀"\n'),
         "huge_line.py": FakeFile("x = '" + "a" * 30000 + "'\n"),
     }
+
+
+def _loc(status, check, start=None, end=None, basis=None, count=None, cov=None):
+    return {
+        "status": status,
+        "declaration_check": check,
+        "start_line": start,
+        "end_line": end,
+        "basis": basis,
+        "occurrence_count": count,
+        "inventory_coverage": cov,
+    }
+
+
+# (path, symbol_path, kind, kind_basis, location): what the fake graph holds.
+SYMBOLS: list[tuple[str, str, str | None, str | None, dict[str, Any]]] = [
+    (
+        "httpx/_client.py",
+        "Client",
+        "class",
+        "declaration_inventory",
+        _loc("verified_range", "one_occurrence", 1, 2, "stored_span", 1, "partial"),
+    ),
+    (
+        "httpx/_client.py",
+        "Client.get",
+        None,
+        None,
+        _loc("range_unconfirmed", "not_in_inventory", 3, 9, "stored_span"),
+    ),
+    (
+        "httpx/_transports/asgi.py",
+        "A.get",
+        None,
+        None,
+        _loc(
+            "multiple_occurrences",
+            "multiple_occurrences",
+            None,
+            None,
+            None,
+            2,
+            "partial",
+        ),
+    ),
+    (
+        "other/mod.py",
+        "get",
+        None,
+        None,
+        _loc("unavailable", "inventory_unavailable"),
+    ),
+]
+SYMBOL_CURSOR_TAG = "s:"
+
+
+def encode_symbol_cursor(last: str) -> str:
+    return (
+        base64.urlsafe_b64encode((SYMBOL_CURSOR_TAG + last).encode())
+        .decode()
+        .rstrip("=")
+    )
+
+
+def decode_symbol_cursor(cursor: str | None) -> str | None:
+    if not cursor:
+        return None
+    raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode()
+    return raw[len(SYMBOL_CURSOR_TAG) :]
 
 
 SOURCE_KINDS = {"code": "code", "doc": "documentation", "config": "configuration"}
@@ -266,7 +336,55 @@ class FakeFoundry:
             return self.decls_response(q, gen)
         if route == "source":
             return self.source_response(q, gen)
+        if route == "symbols":
+            return self.symbols_response(q, gen)
         return self.error(404, "not_found")
+
+    def symbols_response(self, q: dict[str, str], gen: str) -> httpx.Response:
+        query, path = q["query"], q.get("path")
+        limit = int(q.get("limit", "10"))
+        after = decode_symbol_cursor(q.get("cursor"))
+        matched = []
+        for p, symbol, kind, basis, loc in SYMBOLS:
+            cid = f"{p}#{symbol}"
+            if query not in (cid, symbol, symbol.rsplit(".", 1)[-1]):
+                continue
+            if path is not None and p != path:
+                continue
+            matched.append(
+                {
+                    "canonical_id": cid,
+                    "path": p,
+                    "symbol_path": symbol,
+                    "kind": kind,
+                    "kind_basis": basis,
+                    "location": loc,
+                }
+            )
+        matched.sort(key=lambda c: c["canonical_id"])
+        rest = [c for c in matched if after is None or c["canonical_id"] > after]
+        page = rest[:limit]
+        more = len(rest) > limit
+        resolution = (
+            "none" if not matched else "unique" if len(matched) == 1 else "ambiguous"
+        )
+        return httpx.Response(
+            200,
+            json={
+                "repo_id": REPO_ID,
+                "generation_id": gen,
+                "commit_sha": COMMIT,
+                "query": query,
+                "path": path,
+                "resolution": resolution,
+                "candidate_count": len(matched),
+                "candidates": page,
+                "next_cursor": encode_symbol_cursor(page[-1]["canonical_id"])
+                if more
+                else None,
+                "envelope": self.envelope(gen),
+            },
+        )
 
     def files_response(self, q: dict[str, str], gen: str) -> httpx.Response:
         rx = glob_to_regex(q.get("pattern", "**"))

@@ -70,6 +70,7 @@ async def test_no_input_schema_accepts_url_header_origin_or_local_path(server):
         assert not forbidden & set(t.input_schema.get("properties", {}))
     assert {t.name for t in tools} == {
         "find_files",
+        "find_symbols",
         "list_declarations",
         "open_repository",
         "orient_repository",

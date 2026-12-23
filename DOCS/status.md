@@ -48,9 +48,12 @@ shows interoperability and evidence delivery, not benefit to an agent.
 [spec 028](/specs/028-mcp-structural-navigation/spec.md) (spec, research and decisions,
 plan, proposed product API and tool contracts, acceptance matrix). Characterization of
 graph traversal stays in [#572](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/572).
-S0 (foundations on synthetic fixtures) is done locally and awaits independent review; no
-product route is published and the product API is still 0.11.0. Evidence:
-[persistence characterization, measurements and proposed limits](/DOCS/test_results/2026-12-23-578-s0-foundations.md).
+S0 (foundations on synthetic fixtures) was conditionally approved and its two review
+findings are fixed; S1 (the `symbols` route and `find_symbols`, product API 0.12.0) is
+done locally on synthetic fixtures and awaits independent review before S2; nothing is
+pushed and no live repository was used. Evidence:
+[S0 characterization, measurements and limits](/DOCS/test_results/2026-12-23-578-s0-foundations.md),
+[S1 route, tool, event-loop and deadline measurements](/DOCS/test_results/2026-12-23-578-s1-symbols.md).
 
 ## Readable configuration and manifest files (2026-12-21)
 

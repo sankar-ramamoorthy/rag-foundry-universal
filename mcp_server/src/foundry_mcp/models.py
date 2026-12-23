@@ -1,7 +1,7 @@
 """What the adapter accepts from the product API (spec 027 FR-023).
 
 One strict model per route, written against ``frontend/openapi/product.openapi.json``
-(product API 0.11.0). A successful upstream body is parsed through its model and only
+(product API 0.12.0). A successful upstream body is parsed through its model and only
 the fields the model declares are passed on:
 
 - a field the contract requires but the body lacks, or one of the wrong type, enum
@@ -145,6 +145,50 @@ class Source(_Model):
     )
     text_sha256: StrictStr | None = None
     total_lines: StrictInt | None = None
+
+
+class SymbolLocation(_Model):
+    status: Literal[
+        "verified_range", "range_unconfirmed", "multiple_occurrences", "unavailable"
+    ]
+    declaration_check: Literal[
+        "one_occurrence",
+        "multiple_occurrences",
+        "not_in_inventory",
+        "scan_incomplete",
+        "not_checked",
+        "inventory_unavailable",
+        "range_mismatch",
+    ]
+    start_line: StrictInt | None = None
+    end_line: StrictInt | None = None
+    basis: Literal["stored_span", "declaration_inventory"] | None = None
+    occurrence_count: StrictInt | None = None
+    inventory_coverage: Literal["partial", "verified_empty", "unavailable"] | None = (
+        None
+    )
+
+
+class SymbolCandidate(_Model):
+    canonical_id: StrictStr
+    path: StrictStr
+    symbol_path: StrictStr
+    location: SymbolLocation
+    kind: StrictStr | None = None
+    kind_basis: Literal["declaration_inventory"] | None = None
+
+
+class Symbols(_Model):
+    repo_id: StrictStr
+    generation_id: StrictStr
+    query: StrictStr
+    resolution: Literal["none", "unique", "ambiguous"]
+    candidate_count: StrictInt
+    candidates: list[SymbolCandidate]
+    envelope: Envelope
+    commit_sha: StrictStr | None = None
+    path: StrictStr | None = None
+    next_cursor: StrictStr | None = None
 
 
 def parse[M: _Model](model: type[M], body: object) -> M:

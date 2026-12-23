@@ -1,0 +1,19 @@
+{
+  "description": "The repository graph exceeds the supported size.",
+  "request": {
+    "method": "GET",
+    "path": "/v1/product/repos/{repo_id}/symbols"
+  },
+  "status": 413,
+  "body": {
+    "error": {
+      "code": "resource_limit",
+      "message": "repository graph exceeds the supported size",
+      "details": {
+        "limit": "nodes",
+        "measured": 1000000000,
+        "allowed": 100000
+      }
+    }
+  }
+}

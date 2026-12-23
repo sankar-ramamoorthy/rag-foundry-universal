@@ -14,7 +14,7 @@ Order: validate; readiness and requested generation; admission; shared graph loa
 | anchor absent from this generation, **or** a placeholder, import record, Markdown or configuration node, **or** a withheld node | `not_found` | 404 | none; one identical response, so no error distinguishes a withheld node from an absent one |
 | generation differs from the request at any step | `stale` | 409 | `current_generation_id` |
 | graph unavailable, failed, building, or still loading | `unavailable` | 503 | `retry_after_seconds` when loading |
-| admission bound or work bound exceeded | `resource_limit` | 413 | `limit`, `measured` (counts, never identifiers) |
+| admission bound or work bound exceeded | `resource_limit` | 413 | `limit`, `measured`, `allowed` (counts, never identifiers) |
 
 `relation_types` is a repeated query parameter, a subset of `CALL`, `DEFINES`, `IMPORTS`, `INHERITS`, `OVERRIDES`; default `CALL`; duplicates collapse; no implicit expansion. `direction` is `outgoing` or `incoming`, default `outgoing`.
 

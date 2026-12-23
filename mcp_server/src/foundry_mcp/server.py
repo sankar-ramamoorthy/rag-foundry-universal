@@ -1,4 +1,4 @@
-"""Server assembly: five read-only tools, results always built here (spec 027).
+"""Server assembly: read-only tools, results always built here (spec 027, 028).
 
 Every tool returns an explicit CallToolResult. A failure is a result with
 ``is_error`` set and the structured failure built by ``errors``; an exception is
@@ -21,6 +21,7 @@ from .config import ApprovalRecord
 from .errors import ToolFailure, build_failure, to_result
 from .tools import (
     find_files,
+    find_symbols,
     list_declarations,
     open_repository,
     orient_repository,
@@ -152,6 +153,27 @@ def build_server(
         return await _respond(
             lambda: read_source.run(
                 deps, repo_id, generation_id, path, start_line, end_line
+            ),
+            _request_id(ctx),
+        )
+
+    @mcp.tool(
+        name="find_symbols",
+        description=find_symbols.DESCRIPTION,
+        annotations=_READ_ONLY,
+    )
+    async def find_symbols_tool(
+        ctx: Context,
+        repo_id: str,
+        generation_id: str,
+        query: str,
+        path: str | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+    ) -> CallToolResult:
+        return await _respond(
+            lambda: find_symbols.run(
+                deps, repo_id, generation_id, query, path, limit, cursor
             ),
             _request_id(ctx),
         )

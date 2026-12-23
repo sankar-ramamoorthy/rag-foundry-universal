@@ -42,7 +42,7 @@ def test_artifact_is_the_pinned_product_api(spec):
     digest = hashlib.sha256(
         ARTIFACT.read_bytes().replace(b"\r\n", b"\n")  # LF-normalised
     ).hexdigest()
-    assert spec["info"]["version"] == "0.11.0"
+    assert spec["info"]["version"] == "0.12.0"
     assert digest == PINNED.read_text().split()[0], (
         "the published product API changed: review the adapter against it, "
         "then update PRODUCT_API.sha256"
@@ -55,6 +55,7 @@ ROUTES = {
     "files": ["repo_id", "generation_id", "pattern", "limit", "cursor"],
     "declarations": ["repo_id", "generation_id", "path", "limit", "cursor"],
     "source": ["repo_id", "generation_id", "path", "start_line", "end_line"],
+    "symbols": ["repo_id", "generation_id", "query", "path", "limit", "cursor"],
 }
 
 
@@ -79,6 +80,11 @@ VARIANTS = [
     ("source", {**Q, "path": "README.md", "start_line": "1", "end_line": "80"}),
     ("source", {**Q, "path": "httpx/_client.py", "start_line": "1", "end_line": "1"}),
     ("source", {**Q, "path": "big/long.py", "start_line": "1", "end_line": "80"}),
+    ("symbols", {**Q, "query": "Client"}),  # unique, verified range, a kind
+    ("symbols", {**Q, "query": "get"}),  # ambiguous, every location state
+    ("symbols", {**Q, "query": "get", "limit": "1"}),  # a page with a next cursor
+    ("symbols", {**Q, "query": "get", "path": "other/mod.py"}),
+    ("symbols", {**Q, "query": "nothing_here"}),  # none
 ]
 
 
@@ -164,6 +170,26 @@ def served(fake, route, query):
             {**Q, "pattern": "**", "limit": "2"},
             lambda b: b["files"][0].update(total_lines="12"),
         ),
+        (
+            "symbols",
+            {**Q, "query": "get"},
+            lambda b: b.update(resolution="several"),
+        ),  # not in the enum
+        (
+            "symbols",
+            {**Q, "query": "get"},
+            lambda b: b["candidates"][0]["location"].update(status="exact"),
+        ),
+        (
+            "symbols",
+            {**Q, "query": "get"},
+            lambda b: b["candidates"][0]["location"].pop("declaration_check"),
+        ),  # required
+        (
+            "symbols",
+            {**Q, "query": "get"},
+            lambda b: b.update(candidate_count="2"),
+        ),  # wrong type
         ("readiness", {}, lambda b: b.update(status="pending")),
         ("orient", Q, lambda b: b["languages"].update(python="many")),
     ],
@@ -215,6 +241,9 @@ PAIRS = {
     "DeclarationItem": "DeclarationItem",
     "Source": "ProductSource",
     "Envelope": "EvidenceEnvelope",
+    "Symbols": "ProductSymbols",
+    "SymbolCandidate": "SymbolCandidate",
+    "SymbolLocation": "SymbolLocation",
 }
 BY_ARTIFACT = {v: k for k, v in PAIRS.items()}
 

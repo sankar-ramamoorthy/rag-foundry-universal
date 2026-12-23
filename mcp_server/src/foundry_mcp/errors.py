@@ -50,6 +50,9 @@ _LIMIT_FIELDS = (
     "max_seconds",
     "requested_lines",
     "requested_bytes",
+    # Spec 028: what a graph or a result exceeded, as numbers only.
+    "measured",
+    "allowed",
 )
 
 _MESSAGES = {
@@ -96,23 +99,34 @@ _UPSTREAM_RECOVERY = {
 }
 
 
+def _resource_limit_details(raw: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for name in ("limit_type", "limit"):
+        value = raw.get(name)
+        if isinstance(value, str) and value.isidentifier():
+            out[name] = value[:64]
+    for key in _LIMIT_FIELDS:
+        value = raw.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            out[key] = value
+    return out
+
+
 def _upstream_details(upstream_code: str | None, raw: object) -> dict[str, Any]:
     """Details built from the allow-list only (data-model.md)."""
     if not isinstance(raw, dict):
         return {}
     out: dict[str, Any] = {}
     if upstream_code == "resource_limit":
-        limit_type = raw.get("limit_type")
-        if isinstance(limit_type, str) and limit_type.isidentifier():
-            out["limit_type"] = limit_type[:64]
-        for key in _LIMIT_FIELDS:
-            value = raw.get(key)
-            if isinstance(value, (int, float)) and not isinstance(value, bool):
-                out[key] = value
+        out.update(_resource_limit_details(raw))
     elif upstream_code in ("not_found", "unavailable"):
         reason = raw.get("reason")
         if isinstance(reason, str) and reason in WITHHELD_REASONS:
             out["reason"] = reason
+    if upstream_code == "unavailable":
+        retry = raw.get("retry_after_seconds")
+        if type(retry) is int and 1 <= retry <= 300:
+            out["retry_after_seconds"] = retry
     return out
 
 
