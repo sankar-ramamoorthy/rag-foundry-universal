@@ -13,6 +13,7 @@ from src.retrieval.codebase_queries import CodebaseGraph, GraphSnapshotError, No
 from src.retrieval.product_graph_access import (
     AdmissionLimits,
     GraphSize,
+    _Entry,
     ProductGraphAccess,
     ProductGraphError,
 )
@@ -82,7 +83,15 @@ class World:
 
 
 def access(world, **limits):
-    base = {"cold_wait_seconds": 5.0, **limits}
+    big = 1 << 30
+    # A test that shrinks a budget must shrink the per-graph bound with it, as
+    # AdmissionLimits requires (one admitted graph has to fit both budgets).
+    graph_bound = min(
+        limits.get("max_graph_bytes", big),
+        limits.get("max_inflight_bytes", big),
+        limits.get("max_resident_bytes", big),
+    )
+    base = {"cold_wait_seconds": 5.0, "max_graph_bytes": graph_bound, **limits}
     return ProductGraphAccess(
         AdmissionLimits(**base),
         generation_lookup=world.generation,
@@ -135,7 +144,7 @@ def test_a_loader_that_serves_another_generation_is_refused_and_not_cached():
     with pytest.raises(ProductGraphError) as raised:
         a.acquire("r1", G1)
     assert raised.value.code == "stale"
-    assert "r1" not in codebase_utils._repo_graphs
+    assert a.cached_generation("r1") is None
 
 
 def test_turnover_during_the_load_is_stale_and_not_cached():
@@ -145,29 +154,20 @@ def test_turnover_during_the_load_is_stale_and_not_cached():
         w.current[repo] = G2  # the export for G1 completes after the turnover
 
     w.load_hook = turn
+    a = access(w)
     with pytest.raises(ProductGraphError) as raised:
-        access(w).acquire("r1", G1)
+        a.acquire("r1", G1)
     assert raised.value.code == "stale"
     assert raised.value.details == {"current_generation_id": G2}
-    assert "r1" not in codebase_utils._repo_graphs
-
-
-def test_a_newer_cached_graph_is_not_replaced_by_a_late_older_load():
-    w = world_with()
-    codebase_utils._repo_graphs["r1"] = (G2, graph("r1", G2))
-    w.current["r1"] = G1  # a lagging lookup still says G1
-    a = access(w)
-    got = a.acquire("r1", G1)  # cache holds G2 != G1, so this loads G1 afresh
-    assert got.ingestion_id == G1
-    # the request was for G1 and was served G1; G2 was never returned for it
-    assert w.load_calls == [("r1", G1)]
+    assert a.cached_generation("r1") is None
 
 
 def test_a_cached_graph_of_another_generation_is_never_served():
     w = world_with(gen=G1)
-    codebase_utils._repo_graphs["r1"] = (G2, graph("r1", G2))
+    a = access(w)
+    a._cache["r1"] = _Entry(G2, graph("r1", G2), ticket=1)
     with pytest.raises(ProductGraphError) as raised:
-        access(w).acquire("r1", G2)  # G2 is not the ready generation
+        a.acquire("r1", G2)  # G2 is not the ready generation
     assert raised.value.code == "stale"
     assert raised.value.details == {"current_generation_id": G1}
 
@@ -279,7 +279,7 @@ def test_a_caller_waits_a_bounded_time_and_the_load_still_finishes():
     assert raised.value.details["retry_after_seconds"] >= 1
     release.set()
     deadline = time.monotonic() + 5
-    while time.monotonic() < deadline and "r1" not in codebase_utils._repo_graphs:
+    while time.monotonic() < deadline and a.cached_generation("r1") is None:
         time.sleep(0.02)
     assert a.acquire("r1", G1).ingestion_id == G1  # now warm
     assert len(w.load_calls) == 1
@@ -395,7 +395,7 @@ def test_resident_bound_evicts_least_recently_used_graphs():
     a.acquire("a", G1)
     a.acquire("b", G1)
     a.acquire("c", G1)
-    assert list(codebase_utils._repo_graphs) == ["b", "c"]
+    assert list(a._cache) == ["b", "c"]
 
 
 def test_the_legacy_wrapper_is_not_used_for_product_loads(monkeypatch):
@@ -409,3 +409,228 @@ def test_the_legacy_wrapper_is_not_used_for_product_loads(monkeypatch):
     monkeypatch.setattr(codebase_utils, "get_cached_graph", boom)
     w = world_with()
     assert access(w).acquire("r1", G1).ingestion_id == G1
+
+
+# --- review findings on 78cd9d7 --------------------------------------------------
+
+
+def test_a_graph_in_the_legacy_cache_is_never_served_without_admission():
+    """Finding 1: an oversized graph is refused `resource_limit` on a cold
+    request; the same graph preloaded into the shared legacy cache must not
+    turn that refusal into a success."""
+    w = world_with()
+    w.size_body = size(nodes=11)
+    a = access(w, max_nodes=10)
+    with pytest.raises(ProductGraphError) as cold:
+        a.acquire("r1", G1)
+    assert cold.value.code == "resource_limit"
+
+    codebase_utils._repo_graphs["r1"] = (G1, graph("r1", G1))
+    with pytest.raises(ProductGraphError) as warm:
+        a.acquire("r1", G1)
+    assert warm.value.code == "resource_limit"
+    assert warm.value.details == cold.value.details
+    assert w.load_calls == []
+
+
+def test_an_admissible_legacy_graph_is_replaced_not_reused():
+    w = world_with()
+    legacy = graph("r1", G1)
+    codebase_utils._repo_graphs["r1"] = (G1, legacy)
+    a = access(w)
+    got = a.acquire("r1", G1)
+    assert got is not legacy and got.admitted_cost is not None
+    assert w.size_calls == [("r1", G1)]  # it was admitted, not assumed
+
+
+def _g1_final_lookup_returns_late(w, a_gen_g1_started, release):
+    """A lookup whose FIRST call after `armed` returns G1 only after `release`,
+    having read the answer before the turnover."""
+    state = {"armed": False, "blocked": False}
+
+    def lookup(repo):
+        value = w.current.get(repo)
+        if state["armed"] and not state["blocked"] and value == G1:
+            state["blocked"] = True
+            a_gen_g1_started.set()
+            release.wait(5)
+        return (value, "ready") if value else (None, "unknown")
+
+    return lookup, state
+
+
+def test_a_late_g1_load_cannot_overwrite_a_newer_cached_g2():
+    """Finding 2, the reproduced interleaving. G1's load finishes; its final
+    generation lookup has read G1 but has not returned. The repository turns
+    over, a G2 request loads and publishes G2, and only then does G1's lookup
+    return. G1 must end `stale` and the cache must still hold G2."""
+    w = world_with()
+    started, release = threading.Event(), threading.Event()
+    lookup, state = _g1_final_lookup_returns_late(w, started, release)
+    a = ProductGraphAccess(
+        AdmissionLimits(cold_wait_seconds=10.0, max_concurrent_loads=2),
+        generation_lookup=lookup,
+        size_lookup=w.size,
+        loader=w.load,
+    )
+
+    def arm(repo, gen):  # runs inside the G1 loader, before it returns
+        state["armed"] = True
+
+    w.load_hook = arm
+    outcome = {}
+
+    def g1_request():
+        try:
+            outcome["g1"] = a.acquire("r1", G1)
+        except ProductGraphError as exc:
+            outcome["g1"] = exc
+
+    t = threading.Thread(target=g1_request)
+    t.start()
+    assert started.wait(5), "G1's final lookup never started"
+    w.current["r1"] = G2
+    w.load_hook = None
+    g2 = a.acquire("r1", G2)  # completes entirely while G1's lookup is parked
+    assert a.cached_generation("r1") == G2
+    release.set()
+    t.join(5)
+
+    assert isinstance(outcome["g1"], ProductGraphError)
+    assert outcome["g1"].code == "stale"
+    assert outcome["g1"].details == {"current_generation_id": G2}
+    assert a.cached_generation("r1") == G2
+    assert a._cache["r1"].graph is g2
+
+
+def test_publication_never_replaces_an_entry_from_a_newer_observation():
+    """The second rule, in isolation: even if the newest observation is the
+    older generation's, an entry published on a newer ticket is kept."""
+    w = world_with()
+    a = access(w)
+    newer = graph("r1", G2)
+    a._cache["r1"] = _Entry(G2, newer, ticket=50)
+    a._obs["r1"] = (60, G1, "ready")
+    with pytest.raises(ProductGraphError) as raised:
+        a._publish("r1", G1, graph("r1", G1), ticket=40)
+    assert raised.value.code == "stale"
+    assert a._cache["r1"].graph is newer
+
+
+def test_an_older_lookup_cannot_move_the_recorded_observation_backwards():
+    w = world_with()
+    gate, entered = threading.Event(), threading.Event()
+    order = []
+
+    def lookup(repo):
+        value = w.current[repo]
+        order.append(value)
+        if len(order) == 1:
+            entered.set()
+            gate.wait(5)  # the first-issued lookup returns last
+        return value, "ready"
+
+    a = ProductGraphAccess(
+        AdmissionLimits(), generation_lookup=lookup, size_lookup=w.size, loader=w.load
+    )
+    t = threading.Thread(target=lambda: a._observe("r1"))
+    t.start()
+    assert entered.wait(5)
+    w.current["r1"] = G2
+    a._observe("r1")  # newer ticket, records G2
+    gate.set()
+    t.join(5)
+    assert a._obs["r1"][1] == G2
+
+
+def test_the_memory_budget_counts_the_legacy_cache_and_evicts_it_first():
+    w = World()
+    for r in ("legacy", "p1", "p2"):
+        w.current[r] = G1
+    w.size_body = size(nodes=100, rels=0, ident=0, meta=0)
+    limits = AdmissionLimits()
+    per = limits.estimate(GraphSize(100, 0, 0, 0))
+    legacy_graph = graph("legacy", G1)
+    for i in range(100):
+        legacy_graph.add_node(Node(f"l{i}.py#f", f"l{i}.py"))
+    codebase_utils._repo_graphs["legacy"] = (G1, legacy_graph)
+    legacy_cost = limits.estimate_graph(legacy_graph)
+    assert legacy_cost > 0 and legacy_graph.estimated_cost == legacy_cost  # memoised
+
+    a = access(w, max_resident_bytes=legacy_cost + per + 1)
+    a.acquire("p1", G1)  # fits beside the legacy graph
+    assert "legacy" in codebase_utils._repo_graphs
+    a.acquire("p2", G1)  # over budget: the legacy graph goes first
+    assert "legacy" not in codebase_utils._repo_graphs
+    assert list(a._cache) == ["p1", "p2"]
+    assert a.resident_estimate() <= a.limits.max_resident_bytes
+
+
+def test_the_graph_just_published_is_never_evicted_by_its_own_publication():
+    w = world_with()
+    w.size_body = size(nodes=100, rels=0, ident=0, meta=0)
+    per = AdmissionLimits().estimate(GraphSize(100, 0, 0, 0))
+    a = access(w, max_resident_bytes=per)  # room for exactly one
+    a.acquire("r1", G1)
+    assert a.cached_generation("r1") == G1
+
+
+# --- configurable limits ------------------------------------------------------
+
+
+def test_the_reviewed_development_defaults():
+    d = AdmissionLimits()
+    assert (d.max_concurrent_loads, d.max_queued_loads) == (1, 4)
+    assert (d.max_nodes, d.max_relationships) == (100_000, 200_000)
+    assert d.max_graph_bytes == 1 << 30
+    assert d.max_metadata_bytes == 110 * 1024 * 1024
+    assert d.max_inflight_bytes == 1 << 30 and d.max_resident_bytes == 1 << 30
+    assert d.cold_wait_seconds == 12.0
+
+
+def test_limits_are_configurable_from_the_environment():
+    limits = AdmissionLimits.from_environ(
+        {
+            "PRODUCT_GRAPH_MAX_NODES": "500000",
+            "PRODUCT_GRAPH_MAX_GRAPH_BYTES": "2147483648",
+            "PRODUCT_GRAPH_MAX_INFLIGHT_BYTES": "4294967296",
+            "PRODUCT_GRAPH_MAX_RESIDENT_BYTES": "8589934592",
+            "PRODUCT_GRAPH_MAX_CONCURRENT_LOADS": "3",
+            "PRODUCT_GRAPH_COLD_WAIT_SECONDS": "20.5",
+            "UNRELATED": "x",
+        }
+    )
+    assert limits.max_nodes == 500_000 and limits.max_concurrent_loads == 3
+    assert limits.max_graph_bytes == 2 << 30 and limits.cold_wait_seconds == 20.5
+    assert limits.max_queued_loads == 4  # untouched variables keep the default
+    assert AdmissionLimits.from_environ({}) == AdmissionLimits()
+
+
+@pytest.mark.parametrize(
+    "env,needle",
+    [
+        ({"PRODUCT_GRAPH_MAX_NODES": "many"}, "PRODUCT_GRAPH_MAX_NODES"),
+        ({"PRODUCT_GRAPH_MAX_NODES": "0"}, "max_nodes"),
+        ({"PRODUCT_GRAPH_MAX_QUEUED_LOADS": "-1"}, "max_queued_loads"),
+        ({"PRODUCT_GRAPH_COLD_WAIT_SECONDS": "0"}, "cold_wait_seconds"),
+        ({"PRODUCT_GRAPH_MAX_RESIDENT_BYTES": "1000"}, "max_resident_bytes"),
+        ({"PRODUCT_GRAPH_MAX_INFLIGHT_BYTES": "1000"}, "max_inflight_bytes"),
+    ],
+)
+def test_a_bad_or_inconsistent_limit_fails_loudly(env, needle):
+    with pytest.raises(ValueError) as raised:
+        AdmissionLimits.from_environ(env)
+    assert needle in str(raised.value)
+
+
+def test_publication_requires_the_newest_observation_to_name_the_generation():
+    """The first rule, in isolation: with no cached entry at all, a graph for
+    a generation that is no longer the newest observation is not published."""
+    w = world_with()
+    a = access(w)
+    a._obs["r1"] = (9, G2, "ready")
+    with pytest.raises(ProductGraphError) as raised:
+        a._publish("r1", G1, graph("r1", G1), ticket=5)
+    assert raised.value.code == "stale"
+    assert raised.value.details == {"current_generation_id": G2}
+    assert a.cached_generation("r1") is None

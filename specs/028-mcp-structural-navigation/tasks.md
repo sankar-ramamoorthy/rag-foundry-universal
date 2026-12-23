@@ -35,6 +35,8 @@ Format: `- [ ] ID [P] [Story] description with path`. `[P]` = can run in paralle
 
 **Checkpoint (S0)**: F0, D1a, D2, D2a, A7, B8 (detection) pass; the export additions are contract-tested on both services; legacy graph consumers' tests are unchanged and green; the report contains persistence characterization, resource measurements and proposed limits.
 
+**S0 review (Codex, on 78cd9d7): conditionally approved; conditions met.** D11, the 12 s cold wait and one concurrent plus four queued loads adopted; limits are development defaults configurable through `PRODUCT_GRAPH_*` (110 MiB metadata, 1 GiB per graph, 1 GiB in flight, 1 GiB cached; production sizing is set separately on the Linux host); the accessor owns its cache and never serves a legacy-cache graph (admission bypass fixed); publication is ordered by observation ticket (G1 can no longer overwrite a newer G2); the shared memory budget counts the legacy cache; the report's estimator and metadata qualifications are corrected. Regression tests are in `rag_orchestrator/tests/test_product_graph_access.py`. **Open for S1:** measure event-loop responsiveness through the real route under a CPU-heavy cold load, and verify the end-to-end request deadline (the adapter allows 20 s, the loader 60 s export plus 70 s read).
+
 ## Phase 2: S1 `symbols` and `find_symbols` (NOT STARTED, needs S0 review)
 
 - [ ] T020 Contract tests first: `frontend/openapi` fixtures and the fake's schema for `symbols` (contract 0.12.0), including the identical `not_found` for absent, placeholder and withheld anchors (E3a). `rag_orchestrator/tests/api/test_product_symbols_contract.py`.

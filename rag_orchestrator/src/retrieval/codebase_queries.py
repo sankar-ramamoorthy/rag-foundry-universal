@@ -81,6 +81,10 @@ class CodebaseGraph:
         # Spec 028: the cost estimate the product accessor admitted this graph
         # under (bytes); None for a graph loaded by a legacy path.
         self.admitted_cost: Optional[int] = None
+        # Spec 028: memoised count-based estimate for a graph that was never
+        # admitted (loaded by a legacy path), so the shared memory budget can
+        # count it without walking it again.
+        self.estimated_cost: Optional[int] = None
 
     def add_node(self, node: Node):
         self.nodes[node.canonical_id] = node

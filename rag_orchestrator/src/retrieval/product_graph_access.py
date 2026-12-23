@@ -12,30 +12,50 @@ callers are unchanged). Differences that matter:
   newer label (research E13). Here the requested generation is passed to the
   size read and to the export as the expected generation, a cached graph is
   used only if its generation equals it, and a loaded graph whose identity is
-  anything else is refused. The size that was admitted is therefore the size
-  of the graph that is served, or the request ends `stale`.
+  anything else is refused.
+* Only ADMITTED graphs are served. The product cache is this module's own: a
+  graph in the shared legacy cache (loaded with no size check) is never
+  returned here, however it got there. It does count toward the memory budget
+  below.
 * Admission precedes materialisation: the size read (counts and byte volumes)
   is compared with explicit limits before any export is requested.
 * One load per (repository, generation) is shared by every simultaneous
-  caller, and cold loads of ALL repositories pass one global gate: a fixed
-  number of loader threads, a bounded queue, and a bound on the combined
-  estimated size of graphs being loaded, so many repositories cannot be
-  materialised at once.
+  caller, and cold loads of ALL repositories pass one global gate.
+* Publication is ordered. Every generation lookup takes a ticket when it is
+  issued, and only the newest ticket is recorded. A graph is cached only if the
+  newest recorded observation still names its generation, and never over an
+  entry published on a newer observation. A slow G1 load can therefore not
+  replace a G2 graph published in the meantime.
 * A caller waits a bounded time. If the load is not done it gets
   `unavailable` with a retry hint, and the load still finishes into the cache.
 
-All values in `AdmissionLimits` are PROPOSED from the S0 measurements and stay
-provisional until that report is reviewed (tasks T011 to T013). Nothing here
-promises large-repository support.
+Memory accounting (one rule, two bounds). `estimate` is a conservative PEAK
+figure. Each load reserves its estimate against `max_inflight_bytes` from
+admission until it finishes. A published graph then counts its estimate against
+`max_resident_bytes` together with every graph in the legacy cache (estimated
+from its counts, never admitted); when the total is over, the legacy cache is
+evicted first, then least-recently-used product graphs, never the graph just
+published. In-flight and resident are separate budgets, so the process can hold
+both at once. Legacy loads are not gated by this module: a legacy graph that
+arrives after a product publication is counted at the next one.
+
+All limits are DEVELOPMENT DEFAULTS, configurable through `PRODUCT_GRAPH_*`
+environment variables (`AdmissionLimits.from_environ`). They come from
+synthetic measurements on a Windows workstation
+(DOCS/test_results/2026-12-23-578-s0-foundations.md) and are not a product
+statement about repository size; production sizing is set separately on the
+Linux deployment host.
 """
 
 import logging
+import os
 import threading
+from collections import OrderedDict
 from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass
 from time import monotonic
-from typing import Callable, Optional
+from typing import Callable, Mapping, Optional
 
 from src.retrieval import codebase_queries, codebase_utils
 from src.retrieval.codebase_queries import CodebaseGraph, GraphSnapshotError
@@ -69,31 +89,94 @@ class GraphSize:
     relationship_metadata_bytes: int
 
 
+_ENV_FIELDS = {
+    "max_nodes": ("PRODUCT_GRAPH_MAX_NODES", int),
+    "max_relationships": ("PRODUCT_GRAPH_MAX_RELATIONSHIPS", int),
+    "max_metadata_bytes": ("PRODUCT_GRAPH_MAX_METADATA_BYTES", int),
+    "max_graph_bytes": ("PRODUCT_GRAPH_MAX_GRAPH_BYTES", int),
+    "max_inflight_bytes": ("PRODUCT_GRAPH_MAX_INFLIGHT_BYTES", int),
+    "max_resident_bytes": ("PRODUCT_GRAPH_MAX_RESIDENT_BYTES", int),
+    "max_concurrent_loads": ("PRODUCT_GRAPH_MAX_CONCURRENT_LOADS", int),
+    "max_queued_loads": ("PRODUCT_GRAPH_MAX_QUEUED_LOADS", int),
+    "cold_wait_seconds": ("PRODUCT_GRAPH_COLD_WAIT_SECONDS", float),
+}
+
+
 @dataclass(frozen=True)
 class AdmissionLimits:
-    """Proposed defaults; the reviewed S0 report may replace them."""
+    """Development defaults, all overridable (see `from_environ`)."""
 
-    # Provisional limits proposed from the S0 measurements
-    # (DOCS/test_results/2026-12-23-578-s0-foundations.md). The largest graph
-    # measured was 100,000 nodes and 200,000 relationships (about 786 MB peak
-    # process growth, 3.9 s cold build) and the largest metadata volume 110 MB
-    # (about 855 MB). Nothing larger has been measured, so nothing larger is
-    # admitted.
+    # Defaults from the reviewed S0 measurements: the largest graph measured was
+    # 100,000 nodes and 200,000 relationships (about 786 MB peak growth, 3.9 s
+    # cold build on a Windows workstation). They are starting points for
+    # development, not product limits.
     max_nodes: int = 100_000
     max_relationships: int = 200_000
-    max_metadata_bytes: int = 128 * 1024 * 1024
+    max_metadata_bytes: int = 110 * 1024 * 1024
     max_graph_bytes: int = 1024 * 1024 * 1024  # estimated peak, one graph
-    max_inflight_bytes: int = 1536 * 1024 * 1024  # all loads running together
-    max_resident_bytes: int = 2048 * 1024 * 1024  # all cached graphs
-    max_concurrent_loads: int = 2
+    max_inflight_bytes: int = 1024 * 1024 * 1024  # loads running together
+    max_resident_bytes: int = 1024 * 1024 * 1024  # cached graphs, both caches
+    max_concurrent_loads: int = 1
     max_queued_loads: int = 4
     cold_wait_seconds: float = 12.0
-    # Estimator of peak process growth in bytes, fitted conservatively to nine
-    # measured points (within 10% below to 70% above each measurement).
+    # Estimator of peak process growth in bytes, fitted to nine measured
+    # points. It is 1% to 8% ABOVE the measurement on eight of them, 95% above
+    # on a base-name-heavy one and about 13% BELOW on the smallest (about 1 MB,
+    # where fixed interpreter overhead dominates). It is not a bound at small
+    # sizes; the limits above are what bound large ones.
     bytes_per_node: int = 2_500
     bytes_per_relationship: int = 1_400
     metadata_factor: float = 8.0
     identity_factor: float = 8.0
+    # Legacy graphs carry no byte volumes; each stored list element (a call
+    # site, a base name) is estimated at 8 x about 5 serialized bytes.
+    bytes_per_metadata_element: int = 40
+
+    def __post_init__(self) -> None:
+        positive = (
+            "max_nodes",
+            "max_relationships",
+            "max_metadata_bytes",
+            "max_graph_bytes",
+            "max_inflight_bytes",
+            "max_resident_bytes",
+            "max_concurrent_loads",
+        )
+        for name in positive:
+            if getattr(self, name) < 1:
+                raise ValueError(f"{name} must be at least 1")
+        if self.max_queued_loads < 0:
+            raise ValueError("max_queued_loads must not be negative")
+        if self.cold_wait_seconds <= 0:
+            raise ValueError("cold_wait_seconds must be positive")
+        # A graph the per-graph bound admits must fit both budgets, or it could
+        # never be loaded or never be kept.
+        if self.max_graph_bytes > self.max_inflight_bytes:
+            raise ValueError("max_graph_bytes must not exceed max_inflight_bytes")
+        if self.max_graph_bytes > self.max_resident_bytes:
+            raise ValueError("max_graph_bytes must not exceed max_resident_bytes")
+
+    @classmethod
+    def from_environ(
+        cls, environ: Optional[Mapping[str, str]] = None
+    ) -> "AdmissionLimits":
+        """Defaults overridden by `PRODUCT_GRAPH_*`; a malformed or
+        inconsistent value raises `ValueError` naming the variable, so a
+        misconfiguration fails at start-up instead of silently using a default."""
+        env = os.environ if environ is None else environ
+        values: dict = {}
+        for field, (variable, kind) in _ENV_FIELDS.items():
+            raw = env.get(variable)
+            if raw is None or raw == "":
+                continue
+            try:
+                values[field] = kind(raw)
+            except ValueError:
+                raise ValueError(f"{variable} must be a number, got {raw!r}") from None
+        try:
+            return cls(**values)
+        except ValueError as exc:
+            raise ValueError(f"invalid product graph limits: {exc}") from None
 
     def estimate(self, size: GraphSize) -> int:
         return int(
@@ -103,22 +186,45 @@ class AdmissionLimits:
             + self.identity_factor * size.node_identity_bytes
         )
 
-    def estimate_resident(self, graph: CodebaseGraph) -> int:
-        """Cost of a graph already in the cache: the figure it was admitted
-        under, or (loaded by a legacy path) a count-based estimate."""
+    def estimate_graph(self, graph: CodebaseGraph) -> int:
+        """Cost of a graph already in memory: the figure it was admitted under,
+        or, for a legacy-loaded one, an estimate from its counts (memoised)."""
         if graph.admitted_cost is not None:
             return graph.admitted_cost
-        edges = sum(
-            len(n.out_edges[t]) for n in graph.nodes.values() for t in n.out_edges
-        )
-        return (
-            self.bytes_per_node * len(graph.nodes) + self.bytes_per_relationship * edges
-        )
+        if graph.estimated_cost is None:
+            edges = sum(
+                len(targets)
+                for node in graph.nodes.values()
+                for targets in node.out_edges.values()
+            )
+            elements = sum(
+                len(value) if isinstance(value, (list, tuple)) else 1
+                for metadata in graph.edge_metadata.values()
+                for value in metadata.values()
+            )
+            identity = sum(
+                len(node.canonical_id) + len(node.file_path or "")
+                for node in graph.nodes.values()
+            )
+            graph.estimated_cost = int(
+                self.bytes_per_node * len(graph.nodes)
+                + self.bytes_per_relationship * edges
+                + self.bytes_per_metadata_element * elements
+                + self.identity_factor * identity
+            )
+        return graph.estimated_cost
 
 
 GenerationLookup = Callable[[str], "tuple[Optional[str], str]"]
 SizeLookup = Callable[[str, str], dict]
 Loader = Callable[..., CodebaseGraph]
+
+
+@dataclass
+class _Entry:
+    generation_id: str
+    graph: CodebaseGraph
+    ticket: int  # the observation that justified publishing this graph
 
 
 class ProductGraphAccess:
@@ -142,10 +248,20 @@ class ProductGraphAccess:
                 repo, expected_generation_id=gen
             )
         )
+        # Load bookkeeping (single flight, reservations, queue depth).
         self._lock = threading.Lock()
         self._inflight: dict[tuple[str, str], Future] = {}
         self._reserved_bytes = 0
         self._pending = 0  # running + queued loader jobs
+        # The product cache: admitted graphs only, one generation per repository,
+        # least recently used first. Lock order: _cache_lock, then the legacy
+        # cache lock, then _obs_lock (never the reverse).
+        self._cache: "OrderedDict[str, _Entry]" = OrderedDict()
+        self._cache_lock = threading.Lock()
+        # Ordered generation observations (see `_observe`).
+        self._obs_lock = threading.Lock()
+        self._ticket = 0
+        self._obs: dict[str, tuple[int, Optional[str], str]] = {}
         self._executor = ThreadPoolExecutor(
             max_workers=self.limits.max_concurrent_loads,
             thread_name_prefix="product-graph-load",
@@ -156,7 +272,7 @@ class ProductGraphAccess:
     def ensure_current(self, repo_id: str, generation_id: str) -> None:
         """Raise unless `generation_id` is the repository's ready generation.
         Used at entry and again before any result is returned (FR-060)."""
-        current, status = self._generation(repo_id)
+        current, status, _ = self._observe(repo_id)
         if current is None or status != "ready":
             raise ProductGraphError(UNAVAILABLE, f"repository graph is {status}")
         if current != generation_id:
@@ -184,32 +300,98 @@ class ProductGraphAccess:
             ) from None
         return graph
 
-    # ---- cache (the legacy cache, read and written by generation) --------
+    def cached_generation(self, repo_id: str) -> Optional[str]:
+        """The generation this module has cached for a repository, if any."""
+        with self._cache_lock:
+            entry = self._cache.get(repo_id)
+            return entry.generation_id if entry else None
+
+    # ---- ordered observations --------------------------------------------
+
+    def _observe(self, repo_id: str) -> tuple[Optional[str], str, int]:
+        """Read the repository's current generation under a ticket taken when
+        the read is ISSUED. Only the observation with the newest ticket is
+        recorded, so a slow read that returns an older answer after a newer
+        read has already been recorded cannot move the record backwards."""
+        with self._obs_lock:
+            self._ticket += 1
+            ticket = self._ticket
+        current, status = self._generation(repo_id)
+        with self._obs_lock:
+            recorded = self._obs.get(repo_id)
+            if recorded is None or ticket > recorded[0]:
+                self._obs[repo_id] = (ticket, current, status)
+        return current, status, ticket
+
+    # ---- the product cache -----------------------------------------------
 
     def _cached(self, repo_id: str, generation_id: str) -> Optional[CodebaseGraph]:
-        with codebase_utils._repo_graphs_lock:
-            entry = codebase_utils._repo_graphs.get(repo_id)
-            if entry is None or entry[0] != generation_id:
+        with self._cache_lock:
+            entry = self._cache.get(repo_id)
+            if entry is None or entry.generation_id != generation_id:
                 return None
-            if entry[1].ingestion_id != generation_id:
+            if entry.graph.ingestion_id != generation_id:
                 return None
-            codebase_utils._repo_graphs.move_to_end(repo_id)
-            return entry[1]
+            self._cache.move_to_end(repo_id)
+            return entry.graph
 
-    def _store(self, repo_id: str, generation_id: str, graph: CodebaseGraph) -> None:
-        cache = codebase_utils._repo_graphs
-        with codebase_utils._repo_graphs_lock:
-            cache[repo_id] = (generation_id, graph)
-            cache.move_to_end(repo_id)
-            while len(cache) > codebase_utils._CACHE_MAX_REPOS:
-                cache.popitem(last=False)
-            # The resident bound: evict least-recently-used graphs (never the
-            # one just stored) until the cached estimates fit.
-            total = sum(self.limits.estimate_resident(g) for _, g in cache.values())
-            for key in list(cache):
-                if total <= self.limits.max_resident_bytes or key == repo_id:
-                    continue
-                total -= self.limits.estimate_resident(cache.pop(key)[1])
+    def _publish(
+        self, repo_id: str, generation_id: str, graph: CodebaseGraph, ticket: int
+    ) -> None:
+        """Cache an admitted graph if, and only if, it is still the newest
+        thing known. Raises `stale` otherwise (the caller is not served it)."""
+        with self._cache_lock:
+            with self._obs_lock:
+                recorded = self._obs.get(repo_id)
+            if (
+                recorded is None
+                or recorded[1] != generation_id
+                or recorded[2] != "ready"
+            ):
+                current = recorded[1] if recorded else None
+                raise ProductGraphError(
+                    STALE,
+                    "repository generation changed during the load",
+                    {"current_generation_id": current} if current else {},
+                )
+            existing = self._cache.get(repo_id)
+            if existing is not None and existing.ticket > ticket:
+                raise ProductGraphError(
+                    STALE, "a newer graph was published for this repository"
+                )
+            self._cache[repo_id] = _Entry(generation_id, graph, ticket)
+            self._cache.move_to_end(repo_id)
+            self._enforce_resident(keep=repo_id)
+
+    def _enforce_resident(self, keep: str) -> None:
+        """Hold the resident bound over both caches. Caller holds _cache_lock."""
+        limits = self.limits
+        legacy_lock = codebase_utils._repo_graphs_lock
+        legacy = codebase_utils._repo_graphs
+        with legacy_lock:
+            total = sum(limits.estimate_graph(g) for _, g in legacy.values())
+            total += sum(limits.estimate_graph(e.graph) for e in self._cache.values())
+            while total > limits.max_resident_bytes and legacy:
+                _, (_, graph) = legacy.popitem(last=False)
+                total -= limits.estimate_graph(graph)
+        for repo in list(self._cache):
+            if total <= limits.max_resident_bytes:
+                break
+            if repo == keep:
+                continue
+            total -= limits.estimate_graph(self._cache.pop(repo).graph)
+
+    def resident_estimate(self) -> int:
+        """Estimated bytes held by both caches (diagnostics and tests)."""
+        with self._cache_lock:
+            with codebase_utils._repo_graphs_lock:
+                legacy = sum(
+                    self.limits.estimate_graph(g)
+                    for _, g in codebase_utils._repo_graphs.values()
+                )
+            return legacy + sum(
+                self.limits.estimate_graph(e.graph) for e in self._cache.values()
+            )
 
     # ---- single flight and the global gate -------------------------------
 
@@ -265,18 +447,11 @@ class ProductGraphAccess:
                 raise ProductGraphError(
                     STALE, "repository generation changed during the load"
                 )
-            # A turnover during the load: do not cache a graph that is no longer
-            # the ready one (it could replace a newer cached graph) and do not
-            # serve it.
-            current, _ = self._generation(repo_id)
-            if current != generation_id:
-                raise ProductGraphError(
-                    STALE,
-                    "repository generation changed during the load",
-                    {"current_generation_id": current} if current else {},
-                )
+            # The final observation, then ordered publication: a turnover during
+            # the load, or a newer graph published meanwhile, ends `stale`.
+            _, _, ticket = self._observe(repo_id)
             graph.admitted_cost = cost
-            self._store(repo_id, generation_id, graph)
+            self._publish(repo_id, generation_id, graph, ticket)
             self._finish(key, future, reserved=reserved)
             future.set_result(graph)
         except ProductGraphError as exc:
@@ -296,7 +471,7 @@ class ProductGraphAccess:
         self, repo_id: str, exc: GraphSnapshotError
     ) -> ProductGraphError:
         if exc.status_code == 409:
-            current, status = self._generation(repo_id)
+            current, _, _ = self._observe(repo_id)
             details = {"current_generation_id": current} if current else {}
             return ProductGraphError(STALE, "repository generation changed", details)
         return ProductGraphError(UNAVAILABLE, "repository graph unavailable")
@@ -338,5 +513,5 @@ def default_access() -> ProductGraphAccess:
     global _default
     with _default_lock:
         if _default is None:
-            _default = ProductGraphAccess()
+            _default = ProductGraphAccess(AdmissionLimits.from_environ())
         return _default

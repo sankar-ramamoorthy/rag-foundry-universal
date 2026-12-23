@@ -127,3 +127,9 @@ It does not change `coverage` semantics, the legacy traversal, ingestion identit
 | 6. Disclosure | **Confirmed.** Identical `not_found`; edges with a withheld endpoint removed whole; boolean flag only; tests E3, E3a. |
 
 No finding was contradicted by the evidence; one is resolved differently from what the review might expect (finding 1: derive, do not populate), with the reasons in D11.
+
+## 6. S0 review amendments (2026-12-23)
+
+- The product graph accessor keeps its own cache of admitted graphs; the shared legacy cache is never read by product operations (it only counts toward the memory budget and is evicted first). Reason: a graph preloaded into the legacy cache would otherwise bypass admission.
+- Publication is ordered: generation lookups carry a ticket taken at issue, the newest ticket wins, a graph is cached only if the newest observation names its generation and never over an entry from a newer observation.
+- Limits are configurable development defaults (`PRODUCT_GRAPH_*`), not a product statement; production sizing is set on the Linux deployment host.
