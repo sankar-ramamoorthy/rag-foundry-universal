@@ -2,7 +2,7 @@
 
 **Spec**: 028 (027 is MCP-1; 026 is held by the unmerged secret-screening spec, PR #562)
 
-**Status**: DRAFT for owner review. Nothing in this spec is authorised for implementation.
+**Status**: DRAFT, revised 2026-12-23 after the independent review of `16d774a` (architecture and decisions D2, D5, D6, D7 approved in principle; six findings addressed, see `research.md` section 5). Implementation is authorised only for slice S0 on synthetic fixtures; no product route is published before the S0 evidence is reviewed.
 
 **Created**: 2026-12-23
 
@@ -89,14 +89,14 @@ The same repository and generation approval, stale stop, disclosure boundary and
 
 ## Edge Cases
 
-- An anchor that is an external placeholder, an import record, a Markdown section or a configuration fragment is refused as an anchor (it is not an indexed code or file node).
+- An anchor that is an external placeholder, an import record, a Markdown section, a configuration fragment, a withheld node or simply absent returns one identical `not_found`; the response never says which.
 - A file node (canonical identity equal to its path) is a valid anchor, so a file from `find_files` can be asked for its imports and for who imports it.
 - A symbol path containing `#`: the split between path and symbol uses the stored file path, never the first `#`.
 - A repository whose graph is large: the request is admitted or refused with `resource_limit` before the graph is materialised, never after a timeout.
 - A graph that is still loading: the answer is `unavailable` with a retry hint, not a hang; simultaneous callers share one load.
 - A generation that was deleted or failed between pin check and answer: `stale` or `unavailable`, never a result.
 - A second repository with identical paths: nothing from it appears and a continuation from it is refused.
-- A node whose file is outside the approved visibility class: withheld, counted, never traversed.
+- A node outside the visible class: its edges are removed whole, flagged only by `limited_visibility`, never traversed, and its evidence never returned through an incoming query.
 - Duplicate stored triples: reported, not silently merged (the assembler emits one per pair today; #572 pins this).
 - An empty relation selection, an unsupported type (including `DOCUMENTS`), or a direction other than `outgoing`/`incoming`: `invalid_request`.
 
@@ -118,27 +118,27 @@ Impact analysis or any "affected set" claim (deferred; a future spec must define
 **Find symbols**
 
 - **FR-010**: `symbols` MUST match an exact, case-sensitive bare or graph-qualified name, optionally narrowed by an exact stored path, or accept an exact canonical identity for direct lookup.
-- **FR-011**: Only indexed code symbols are matches. Import records, Markdown sections, configuration fragments, external placeholders and bare file nodes MUST be excluded from name matches. The predicate MUST be evaluated from stored node facts (type, stored symbol path), not by parsing identity strings, and the split of path and symbol MUST use the stored path.
+- **FR-011**: Only indexed code symbols are matches. Import records, Markdown sections, configuration fragments, external placeholders and bare file nodes MUST be excluded from name matches. The predicate MUST be evaluated from stored node facts (document type and stored relative path). The symbol path is derived from the stored path and the canonical identity by the identity rule (ADR-031) and MUST be verified by rebuilding the identity from the derived parts; a node whose identity cannot be reconstructed that way is not a code symbol and is treated as outside the visible class. The persisted `symbol_path` column MUST NOT be relied on: the current assembler never populates it (research E8, characterized by test). The split MUST use the stored path, never the first `#`.
 - **FR-012**: The answer MUST report `none`, `unique` or `ambiguous` over the entire filtered set, independent of page size, with the exact candidate count, and MUST detect a second candidate even for limit 1. Candidates are ordinary data, ordered by canonical identity.
-- **FR-013**: Each candidate MUST carry canonical identity, stored path, graph-qualified name, `kind` (null unless established from the declaration inventory) with its basis, and a location state of `verified_range`, `multiple_occurrences` or `unavailable`.
-- **FR-014**: A line range MUST be returned only with a verified basis (the range stored for the node at ingestion, issue #412). A range MUST NOT be inferred from a name, a call site, a first occurrence or a bare line number. Where the file's declaration inventory lists several occurrences of the node's qualified name, the state MUST be `multiple_occurrences` with the count and no single range. Inventory coverage (`partial`, `verified_empty`, `unavailable`) MUST be reported with the candidate and `partial` MUST NOT be presented as complete.
-- **FR-015**: Location enrichment MUST be bounded (files and inventory pages per request), same-generation, and MUST NOT issue a request per repository file. When the bound is reached the candidates keep their stored-range state with `declaration_check: not_checked` and an envelope limitation; they are not dropped.
+- **FR-013**: Each candidate MUST carry canonical identity, stored path, graph-qualified name, `kind` (null unless established from the declaration inventory) with its basis, and a location state of `verified_range`, `range_unconfirmed`, `multiple_occurrences` or `unavailable`.
+- **FR-014**: A line range MUST be returned only with a verified basis (the range stored for the node at ingestion, issue #412). A range MUST NOT be inferred from a name, a call site, a first occurrence or a bare line number. Same-named definitions collapse into one graph node whose stored range is one of them (the last in Python, the first in Java, characterized), so the stored range alone never establishes a unique definition. `verified_range` MUST be returned only when a **complete** scan of the file's recorded inventory finds exactly one occurrence of the node's qualified name; `multiple_occurrences` (count, no single range) as soon as two are found, complete scan or not; and `range_unconfirmed` (the stored range, explicitly not a uniqueness claim) whenever the scan was not performed, was cut off by its bound before the inventory ended, or the inventory is unavailable. An incomplete scan MUST NOT establish uniqueness. Inventory coverage (`partial`, `verified_empty`, `unavailable`) MUST be reported with every checked candidate; under `partial` coverage `verified_range` means unique among the recorded declarations only, and the field description says so.
+- **FR-015**: Location enrichment MUST be bounded (files and inventory pages per request), same-generation, and MUST NOT issue a request per repository file. When the bound is reached the candidates keep their stored range as `range_unconfirmed` with `declaration_check: scan_incomplete` or `not_checked` and an envelope limitation; they are not dropped, and none is upgraded.
 
 **Direct relationships**
 
 - **FR-020**: `relationships` MUST return the recorded directed triples around the anchor for the selected types and direction, ordered by (relation type, from identity, to identity), with exact total count for the whole filtered set. `incoming` changes the selection only; `from_id` and `to_id` keep the stored orientation.
-- **FR-021**: Self-loops, several relation types between one pair, and every recorded call site (including repeats on one line) MUST be preserved. One record is returned per stored triple; a triple stored more than once MUST be reported as such, not silently merged.
+- **FR-021**: Self-loops and several relation types between one pair MUST be preserved. Recorded call sites, including repeats on one line, MUST be preserved in order up to the declared per-edge cap (FR-025) and the exact recorded count MUST always be returned. One record is returned per stored triple; a triple stored more than once MUST be reported as such, not silently merged.
 - **FR-022**: Per-type evidence MUST come from a fixed allow-list: CALL (`call_sites`, `call_site_count`, `confidence`), IMPORTS (imported names with aliases, count), INHERITS (bases as written, `confidence`), OVERRIDES (`method_name`), DEFINES (none). Missing evidence MUST be absent and never synthesised (no zero for unknown). No raw metadata dictionary, provenance or snippet is returned. Confidence belongs to the aggregate edge; it is neither a per-site probability nor a runtime frequency.
 - **FR-023**: Each target MUST carry a resolution state (FR-050). The caller owns call sites even when the walk is incoming.
 - **FR-024**: DEFINES MUST be returned as stored and MUST NOT be presented as proof of a lexical owner.
-- **FR-025**: A declared per-edge site cap applies (default 64, a server ceiling). When it binds, `call_site_count` still states the recorded count and `call_sites_truncated` is true. This is the only place evidence is bounded by declaration instead of refusal; it is named, flagged and counted.
+- **FR-025**: A declared per-edge site cap applies (default 64, a server ceiling) wherever call sites are returned: a relationship record, a trace hop's edge and a trace gap all carry the same three fields with the same meaning: `call_sites` (at most the cap, in recorded order), `call_site_count` (the exact recorded count) and `call_sites_truncated` (true when the count exceeds the list). The exact count is the length of the recorded site list; a stored `count` that disagrees is reported as a limitation and not trusted. This is the only place evidence is bounded by declaration instead of refusal; it is named, flagged and counted.
 
 **Trace**
 
 - **FR-030**: `trace` MUST take an anchor, direction, relation types, `max_depth` (default 2, server ceiling 6) and `max_nodes` (default 12, server ceiling 30; the root is depth 0 and excluded). Out-of-range values MUST be rejected, and the effective limits MUST be echoed.
 - **FR-031**: The walk MUST be breadth-first with a documented first-parent rule that is independent of storage order: depth, then discovery order, with relation types visited in alphabetical order and neighbours in canonical-identity order. A node is attributed to the first edge that reaches it; this is a first-discovery tree, not the set of all edges.
 - **FR-032**: The answer MUST give the start, effective direction, types and limits, the ordered hops (parent, depth, original directed edge, available site evidence), gaps with reasons, and separate `depth_limited`, `truncated` and `gaps_truncated` indicators. Reaching a limit MUST NOT be reported as `coverage: complete`-style assurance.
-- **FR-033**: Unresolved targets (FR-050) MUST be reported as gaps, MUST NOT consume the node allowance, and are bounded by their own cap with `gaps_truncated`. Traversal MUST NOT continue through a placeholder or a withheld node, and MUST NOT start from one.
+- **FR-033**: Unresolved targets (FR-050) MUST be reported as gaps carrying the FR-025 site fields, MUST NOT consume the node allowance, and are bounded by their own cap with `gaps_truncated`. Traversal MUST NOT continue through a placeholder or a withheld node, and MUST NOT start from one.
 - **FR-034**: There is no trace pagination and no hidden second traversal. Nothing MUST be injected to complete a path; a missing hop stays missing.
 
 **Resolution and completeness**
@@ -148,9 +148,9 @@ Impact analysis or any "affected set" claim (deferred; a future spec must define
 
 **Pin, freshness and resource bounds**
 
-- **FR-060**: Generation and readiness MUST be checked before any expensive work. The loaded graph's identity and every enrichment MUST be verified against the same pair, and the current generation MUST be rechecked before any result, including an empty page, is returned. Turnover, deletion or failure at any step MUST end in `stale` or `unavailable` with no result. There is no automatic refresh, no retry against the latest generation and no fallback to a legacy route.
-- **FR-061**: An explicit admission bound (node count, relationship count) MUST be enforced from trustworthy size metadata before the graph is materialised; exceeding it MUST return `resource_limit`. A timeout after loading is not an admission control.
-- **FR-062**: Graph loading MUST NOT block the request loop, simultaneous misses for one repository and generation MUST share one load, and a cold load MUST wait at most a bounded time after which the answer is `unavailable` with a retry hint while the load continues.
+- **FR-060**: Generation and readiness MUST be checked before any expensive work. The loaded graph's identity and every enrichment MUST be verified against the same pair, and the current generation MUST be rechecked before any result, including an empty page, is returned. The generation whose size was admitted MUST be exactly the generation materialised and served: the graph MUST be requested for the caller's `generation_id` (as the expected generation), a cached graph MUST be used only when its generation equals it, and the cache loader MUST NOT resolve the current generation independently for these operations. Turnover, deletion or failure at any step MUST end in `stale` or `unavailable` with no result. There is no automatic refresh, no retry against the latest generation and no fallback to a legacy route.
+- **FR-061**: An explicit admission bound MUST be enforced from trustworthy size metadata before the graph is materialised; exceeding it MUST return `resource_limit`. The bound MUST account for relationship metadata volume, not only counts (a graph with few edges and very large per-edge metadata is as heavy as one with many edges), and the cached graphs already resident. A timeout after loading is not an admission control.
+- **FR-062**: Graph loading MUST NOT block the request loop, simultaneous misses for one repository and generation MUST share one load, cold loads across all repositories MUST be limited together (a global concurrency limit and a bound on the combined admitted size in flight, so many repositories cannot be materialised at once), a waiter queued behind that limit counts against its bounded wait, and a cold load MUST wait at most a bounded time after which the answer is `unavailable` with a retry hint while the load continues.
 - **FR-063**: Candidate scanning, high-degree expansion, sorting, enrichment and the request deadline MUST each be bounded, including when nothing matches. A reached bound MUST be reported as a limit and never as an empty or negative result.
 - **FR-064**: Blocking graph work MUST complete inside the adapter's request budget or be reported as `unavailable`; the server and adapter deadlines MUST be reconciled and recorded.
 
@@ -161,7 +161,7 @@ Impact analysis or any "affected set" claim (deferred; a future spec must define
 **Disclosure and approval**
 
 - **FR-080**: Names, paths, receiver labels and symbolic labels are disclosure. The approval record MUST gain an explicit structural-metadata approval; without it the three tools refuse before any request, and existing records keep working for the five MCP-1 tools. Real data MUST NOT be used with these tools before the approval exists.
-- **FR-081**: The product operations MUST return only the fields in the contract. A node outside the visible class (code and file nodes of the pinned generation, plus the defined placeholders) MUST be withheld with a count and a limited-visibility flag, and MUST NOT be traversed. A fixture MUST demonstrate this before real use.
+- **FR-081**: The product operations MUST return only the fields in the contract. A node outside the visible class (code and file nodes of the pinned generation, plus the defined placeholders as targets only) MUST be withheld and MUST NOT be traversed: an edge with a withheld endpoint is removed whole (identity, path, call sites, confidence and every other evidence field) before counting and paging, so a withheld node's evidence cannot appear through an incoming query. The response carries only a boolean `limited_visibility` flag (no count, no identity), and totals count visible records only. An anchor that is absent and an anchor that is outside the visible class MUST produce the identical `not_found` response, byte for byte apart from nothing; no error distinction, message, detail, timing-dependent field or `invalid_request` branch may reveal which. The visibility predicate is a single, replaceable function so a future restriction (for example screened files, #548) takes effect everywhere. A fixture MUST demonstrate all of this before real use.
 - **FR-082**: Upstream errors keep the product vocabulary (`not_found`, `invalid_request`, `stale`, `unavailable`, `resource_limit`) and MCP-1's adapter-owned codes (`denied`, `approval_superseded`, `invalid_upstream`, `budget_exceeded`). No unapproved identifier appears in a message, field or log. Failures are built from allow-listed fields (MCP-1 FR-029).
 - **FR-083**: No tool MAY call a model or embedding service, write anything, or reach the investigation gate, ingestion internals, legacy routes or local files.
 
@@ -194,6 +194,8 @@ See `data-model.md`: SymbolCandidate, LocationState, RelationshipRecord, EdgeEvi
 | A3 | Non-code spellings excluded | import, Markdown heading, config key, placeholder with the same name | product |
 | A4 | Stored-path split | path containing `#` | product |
 | A5 | Location states | one range, multiple occurrences, partial inventory, no inventory, bound reached | product |
+| A6 | Incomplete scan never proves uniqueness | a same-named definition on an inventory page beyond the scan budget; a file whose scan ends exactly at the budget | product |
+| A7 | Symbol identity is derived, not read from the column | nodes with `symbol_path` NULL (all current rows), a path containing `#`, a non-reconstructible identity | product |
 | B1 | Diamond incoming keeps both edges | diamond | product |
 | B2 | Two types, one pair | CALL + INHERITS same pair | product |
 | B3 | Self-loop kept | recursive call | product |
@@ -208,14 +210,18 @@ See `data-model.md`: SymbolCandidate, LocationState, RelationshipRecord, EdgeEvi
 | C4 | Differential against legacy walk | single type, no placeholders, no ties | product |
 | C5 | Cycle terminates | 3-cycle | product |
 | D1 | Stale at entry, load, enrichment, final | injected turnover | product + MCP |
+| D1a | Admitted generation equals materialised generation | deterministic turnover between the readiness check and the load: the loader's current-generation lookup moves from G1 to G2; the request for G1 never returns G2's graph or counts | product |
 | D2 | Cold, warm, simultaneous misses, admission refusal | instrumented loader | product |
+| D2a | Concurrent cold loads across repositories | N repositories at once against the global limit and in-flight size bound; metadata-heavy relationships | product |
 | D3 | Cursor scope and size | cross-tool, cross-generation, 3,306-char upstream cursor, smaller page | product + MCP |
 | D4 | Second repository, identical paths | two repos | product + MCP |
 | E1 | Approval without structural field refused before any request | recording fake | MCP |
 | E2 | Planted values and hidden endpoints never relayed | adversarial upstream | MCP |
-| E3 | Withheld node counted and not traversed | withheld fixture | product + MCP |
+| E3 | Withheld node's edges removed whole and not traversed; no existence signal | withheld fixture, incoming and outgoing | product + MCP |
+| E3a | Absent, placeholder and withheld anchors are indistinguishable | identical responses | product + MCP |
 | E4 | Stdio bytes with string ids and Unicode | real subprocess | MCP wire |
 | E5 | No model, embedding, write or legacy call | recording fake, allowlist | MCP |
+| F0 | Real ingestion, persistence and export characterization (S0 task 1) | real builder, real persistence, real export | integration |
 | F1 | Product contract schema validity and hash | artifact validation of fake and real | contract |
 | F2 | Synthetic isolated stack, eight tools | local stack | live (isolated) |
 | F3 | HTTPX rows in `quickstart.md` | authorised snapshot | live (separately authorised) |
@@ -230,6 +236,6 @@ No retrieval, ranking, chunking, embedding, prompt or generation behaviour chang
 
 - The graph for a pinned generation is immutable once ready, so a keyset continuation is stable.
 - The assembler emits one record per (from, to, type) for CALL, IMPORTS and INHERITS today; #572 pins whether any path can store more.
-- Persisted `start_line` and `end_line` on a node are verified ranges (issue #412) and NULL otherwise.
+- Persisted `start_line` and `end_line` on a node are verified ranges (issue #412) and NULL otherwise; generations written before #412 have NULL ranges and are reported `unavailable`, never inferred. The `symbol_path` column is NULL for every node written by the current assembler and is not used.
 - The product API stays unauthenticated and single-user (ADR-059 access review); nothing here extends that.
 - Slices are delivered and merged in the order in `plan.md`; the owner merges.

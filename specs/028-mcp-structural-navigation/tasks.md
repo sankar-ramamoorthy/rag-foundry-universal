@@ -1,0 +1,72 @@
+# Tasks: MCP-2 Structural Navigation (spec 028)
+
+**Issue**: #578. **Tracking**: #570. **Spec**: `spec.md`. **Plan**: `plan.md`. **Decisions**: `research.md`.
+
+**Authorisation**: only **Phase 1 (S0)**, on synthetic fixtures, is authorised. **No product route is published, no adapter tool is added and nothing is merged until the S0 evidence (characterization, measurements, proposed admission limits) has been independently reviewed.** Phases 2 to 5 are listed so the order and tests are visible; they are not started. No live HTTPX access, hosted inference, real-client check or evaluation. Never touch the main development database; scratch databases only.
+
+Format: `- [ ] ID [P] [Story] description with path`. `[P]` = can run in parallel (different files). Tests precede or accompany the code they cover (Principle VIII). Acceptance IDs refer to the matrix in `spec.md`.
+
+## Phase 1: S0 Foundations (no published route) (AUTHORISED)
+
+### Characterization first
+
+- [X] T001 Real ingestion to persistence to export characterization over a four-language fixture, `ingestion_service/tests/api/test_symbol_persistence_characterization.py` (F0). Result: `symbol_path` is NULL for every persisted node; `artifact_type` is not persisted; same-named definitions collapse (last in Python, first in Java); exported TypeScript declarations have no verified range; the export omits ranges; `file_content_hashes` selects every node (E14). Decision D11 follows.
+- [ ] T002 Re-run T001 against a second fixture that includes a path containing `#`, a nested class, a decorated function and a file with a CRLF checkout; extend the test; record any identity that cannot be reconstructed from stored path and identity (A7 input). `ingestion_service/tests/api/test_symbol_persistence_characterization.py`.
+
+### Ingestion additions (additive, nullable)
+
+- [ ] T003 [P] Test then add `start_line` and `end_line` to each node of `get_full_graph_for_repo` and to the export response model; old rows with NULL stay NULL; existing export tests keep passing. `ingestion_service/src/core/db_utils.py`, `ingestion_service/src/api/v1/graph.py`, `ingestion_service/tests/api/test_graph_export_relationship_metadata.py` (extend).
+- [ ] T004 [P] Test then add `node_count`, `relationship_count` and `relationship_metadata_bytes` to the generation snapshot returned by `get_repo_generation_snapshot`, computed inside its single read-only snapshot with the existing deadline; record the cost of the metadata-bytes query in T012. `ingestion_service/src/core/db_utils.py`, route model in `ingestion_service/src/api/v1/graph.py`, `ingestion_service/tests/api/test_repo_generation_integration.py` (extend).
+
+### Orchestrator foundations
+
+- [ ] T005 Test then extend the strict export validator and `load_graph_for_repo` to accept old and new export shapes and to set, on `Node`, the stored relative path, document type and optional range; legacy consumers unchanged (their existing tests are the regression guard). `rag_orchestrator/src/retrieval/codebase_queries.py`, `rag_orchestrator/tests/retrieval/test_codebase_queries_*.py`.
+- [ ] T006 [P] Test then implement the visibility and identity module: derive the symbol from stored path and identity, verify by reconstruction, classify code symbol, file node, import record, Markdown or configuration node, placeholder, non-reconstructible (fail closed); the single replaceable visibility predicate. Acceptance A7, E3 (predicate layer). `rag_orchestrator/src/retrieval/product_graph.py`, `rag_orchestrator/tests/retrieval/test_product_graph_identity.py`.
+- [ ] T007 [P] Test then detect duplicate stored (from, to, type) triples at load and expose them on the graph (reported, never merged); the assembler's own one-record-per-pair property is asserted by T001. Acceptance B8 (detection). `rag_orchestrator/src/retrieval/codebase_queries.py`, `rag_orchestrator/tests/retrieval/test_duplicate_triples.py`.
+- [ ] T008 Test then implement the product graph accessor, separate from the legacy cache wrapper: requested generation as the expected generation (never the loader's own current-generation lookup); cache used only for an equal generation; admission from counts and metadata bytes before materialising; single-flight per repository and generation; worker thread; bounded wait returning `unavailable` with `retry_after_seconds`; final generation recheck helper. Tests: **deterministic turnover regression (D1a)** (the current generation moves from G1 to G2 between the readiness check and the load; the request for G1 never returns G2's graph or counts), cold, warm, simultaneous misses, admission refusal (D2). `rag_orchestrator/src/retrieval/product_graph_access.py`, `rag_orchestrator/tests/retrieval/test_product_graph_access.py`.
+- [ ] T009 Test then add the global cold-load gate: concurrency limit and combined admitted-size bound across all repositories; a queued waiter's wait counts against its bounded wait; fairness is not required, bounds are. Tests: N repositories at once with a metadata-heavy fixture (D2a). `rag_orchestrator/src/retrieval/product_graph_access.py`, `rag_orchestrator/tests/retrieval/test_product_graph_concurrency.py`.
+
+### Measurements and proposed limits (for independent review)
+
+- [ ] T010 [P] Synthetic export generator: parameterised node count, relationship count, per-edge call-site list length and `bases` size, to build realistic and metadata-heavy exports without a repository. `scripts/measure_product_graph.py` (new; synthetic data only).
+- [ ] T011 Orchestrator-side measurements with T010: payload bytes, validation plus build time, resident memory per node and per relationship (cold), warm lookup time, with sizes spanning at least three orders of magnitude up to and past the point where the cold wait would be exceeded; **metadata-heavy relationships** (few edges, thousands of call sites or very large `bases`); concurrent cold loads across repositories at two concurrency levels. Raw captures to `DOCS/test_results/_raw/` (git-ignored) with the index updated by `scripts/raw_index.py`.
+- [ ] T012 Ingestion-side measurements on a scratch database (scratch DB in a non-production container, created and dropped by the run): persist synthetic graphs of the same sizes, time `get_full_graph_for_repo` and the new snapshot counts including `relationship_metadata_bytes`, record export JSON bytes. Never the main development database.
+- [ ] T013 Proposed admission limits and defaults (node, relationship and metadata-byte bounds, combined in-flight size, global concurrency, cold wait) each stated with the measurement behind it and the largest size actually measured; no claim beyond it. Report in `DOCS/test_results/2026-12-23-578-s0-foundations.md` with the T001 characterization, the turnover test result and the measurement tables. Commit locally for independent review. **Stop here until reviewed.**
+
+**Checkpoint (S0)**: F0, D1a, D2, D2a, A7, B8 (detection) pass; the export additions are contract-tested on both services; legacy graph consumers' tests are unchanged and green; the report contains persistence characterization, resource measurements and proposed limits.
+
+## Phase 2: S1 `symbols` and `find_symbols` (NOT STARTED, needs S0 review)
+
+- [ ] T020 Contract tests first: `frontend/openapi` fixtures and the fake's schema for `symbols` (contract 0.12.0), including the identical `not_found` for absent, placeholder and withheld anchors (E3a). `rag_orchestrator/tests/api/test_product_symbols_contract.py`.
+- [ ] T021 Pure candidate search over the graph: exact bare or qualified name, optional exact path, exact canonical lookup, ordering, exact `candidate_count`, none/unique/ambiguous over the whole set, exclusions (import, Markdown, configuration, placeholder, bare file). A1 to A4. `rag_orchestrator/src/retrieval/product_graph.py`, `rag_orchestrator/tests/retrieval/test_find_candidates.py`.
+- [ ] T022 Location enrichment: stored range, bounded inventory scan (8 files, 8 pages), `verified_range` only from a complete scan finding one occurrence, `multiple_occurrences` at two, `range_unconfirmed` otherwise, kind only when established; A5, **A6** (an overload beyond the page budget). `rag_orchestrator/src/retrieval/product_graph_location.py`, tests alongside.
+- [ ] T023 Product route, keyset continuation, envelope with limitations, generation recheck; D1, D3, D4 at the route. `rag_orchestrator/src/api/v1/product_graph_routes.py`; regenerate `frontend/openapi/product.openapi.json` (0.12.0) and dependants.
+- [ ] T024 Adapter: strict model, tool `find_symbols`, structural-metadata approval field and denial (E1), allow-listed hint key, wrapped cursor, hash and route allowlist, tests E1 to E5 for this tool. `mcp_server/`.
+- [ ] T025 Review gate: independent review before merge.
+
+## Phase 3: S2 `relationships` and `get_relationships` (NOT STARTED)
+
+- [ ] T030 Land the #572 characterization note first (separate issue; this task only waits for it).
+- [ ] T031 Contract tests; pure edge enumeration (orientation, ordering, self-loop, two types, per-type evidence whitelist, no synthesised zeros, site cap and the three FR-025 fields, mismatch limitation, resolution classifier, duplicate reporting, whole-edge removal for withheld endpoints with only the boolean flag). B1 to B8, E3. `rag_orchestrator/src/retrieval/product_graph.py`.
+- [ ] T032 Route (0.13.0), cursor, measured page-size ceiling against the 24 KiB budget before the maximum is final; adapter tool, models, cursor binding. `mcp_server/`.
+- [ ] T033 Review gate.
+
+## Phase 4: S3 `trace` and `trace_symbol` (NOT STARTED)
+
+- [ ] T040 Contract tests; product trace function with the documented first-parent rule, placeholders as gaps outside `max_nodes` with their own cap, the three indicators, gap site fields (FR-025). C1 to C5 including the differential test against the legacy walk on the subset where they must agree. `rag_orchestrator/src/retrieval/product_graph.py`.
+- [ ] T041 Route (0.14.0) and adapter tool `trace_symbol` (no continuation). `mcp_server/`.
+- [ ] T042 Review gate.
+
+## Phase 5: S4 Closeout (NOT STARTED)
+
+- [ ] T050 Isolated synthetic stack run of all eight tools through stdio (F2): calls, payload bytes, latency, failures, missing evidence, commit and client versions; teardown.
+- [ ] T051 Completion report under `DOCS/test_results/`, `DOCS/status.md`, roadmap pointer, `mcp_server/README.md`.
+- [ ] T052 HTTPX rows (F3) only with the owner's separate authorisation and renewed generation approval; real-client checks and any hosted-model activity only with separate authorisation.
+
+## Dependencies
+
+T001 first (done). T002, T003, T004 can proceed in parallel after it. T005 needs T003. T006, T007 can run in parallel after T005. T008 needs T004, T005, T006. T009 needs T008. T010 can start immediately. T011 needs T008, T009, T010. T012 needs T003, T004, T010. T013 needs all of T001 to T012. Phases 2 to 5 wait for the S0 review.
+
+## Commit and review policy
+
+Commit locally per logical step so each is reviewable; do not push or open a PR until the S0 report is reviewed; stage explicit paths only; no attribution trailers. The pre-commit pyright hook fails repo-wide at baseline (#520); a skip is requested from the owner for each commit that needs one.

@@ -4,7 +4,7 @@ Field names are the product contract's (snake_case). "Source" says where each va
 
 ## VisibilityClass
 
-Code symbol nodes (doc type in the source-language set, stored symbol path present and not an import record), file nodes of code files (identity equals path), and two placeholder kinds. Everything else is withheld. Evaluated from stored node facts only.
+Code symbol nodes (stored `doc_type` in the source-language set, stored `relative_path`, identity reconstructed from path and derived symbol, symbol not an import record), file nodes of code files (identity equals path), and the placeholder kinds (`doc_type` external) as targets only. Everything else, and any node whose identity cannot be reconstructed, is withheld. One replaceable predicate over stored facts.
 
 ## SymbolCandidate
 
@@ -21,14 +21,14 @@ Code symbol nodes (doc type in the source-language set, stored symbol path prese
 
 | Field | Values | Meaning |
 |---|---|---|
-| status | `verified_range`, `multiple_occurrences`, `unavailable` | |
+| status | `verified_range`, `range_unconfirmed`, `multiple_occurrences`, `unavailable` | `verified_range`: a complete scan of the recorded inventory found exactly one occurrence. `range_unconfirmed`: the stored range, uniqueness not established. |
 | start_line, end_line | integer or null | stored node range (issue #412), one-based inclusive; null unless `verified_range` |
 | basis | `stored_span` or null | |
-| declaration_check | `one_occurrence`, `several_occurrences`, `none_listed`, `inventory_unavailable`, `not_checked` | result of the bounded inventory read |
+| declaration_check | `one_occurrence` (complete scan), `several_occurrences`, `none_listed`, `inventory_unavailable`, `scan_incomplete`, `not_checked` | result of the bounded inventory read |
 | occurrence_count | integer or null | when checked |
 | inventory_coverage | `partial`, `verified_empty`, `unavailable`, or null | as the file's inventory reports; `partial` is never complete |
 
-Rules: `several_occurrences` forces `multiple_occurrences` and null range. A missing stored range is `unavailable`. A range is never inferred.
+Rules: two occurrences found (complete scan or not) force `multiple_occurrences` and a null range. `verified_range` requires `one_occurrence` from a complete scan; `scan_incomplete`, `not_checked`, `none_listed` and `inventory_unavailable` with a stored range give `range_unconfirmed`. A missing stored range is `unavailable`. A range is never inferred. Under `partial` inventory coverage `verified_range` means unique among recorded declarations.
 
 ## ResolutionState (of an edge target)
 
@@ -48,7 +48,7 @@ Rules: `several_occurrences` forces `multiple_occurrences` and null range. A mis
 
 ## EdgeEvidence (all fields optional; absent means not recorded)
 
-CALL: `call_sites` (list of one-based lines, repeats kept, at most the site cap), `call_site_count`, `call_sites_truncated`, `confidence`. IMPORTS: `imports` (list of `{name, alias}`), `import_count`. INHERITS: `bases` (strings as written), `confidence`. OVERRIDES: `method_name`. DEFINES: none. Nothing else is returned.
+CALL: `call_sites` (list of one-based lines in recorded order, repeats kept, at most the site cap), `call_site_count` (exact recorded count, the length of the recorded list), `call_sites_truncated` (count exceeds the list), `confidence`. A stored `count` that disagrees with the list is reported as a limitation and not trusted. IMPORTS: `imports` (list of `{name, alias}`), `import_count`. INHERITS: `bases` (strings as written), `confidence`. OVERRIDES: `method_name`. DEFINES: none. Nothing else is returned.
 
 ## TraceHop
 
@@ -56,7 +56,7 @@ CALL: `call_sites` (list of one-based lines, repeats kept, at most the site cap)
 
 ## TraceGap
 
-`parent_id`, `relation_type`, `reason` (`unresolved_name`, `unresolved_import_root`, `withheld`), `symbolic_label` (null when withheld), `call_sites` (when CALL).
+`parent_id`, `relation_type`, `reason` (`unresolved_name`, `unresolved_import_root`), `symbolic_label`, and for CALL the same `call_sites`, `call_site_count`, `call_sites_truncated` as an edge. A withheld node never appears as a gap (it is removed whole and signalled only by the response's `limited_visibility` flag).
 
 ## ProductContinuation
 

@@ -7,7 +7,7 @@ All three tools are read-only (`read_only_hint`, not destructive, idempotent, cl
 ## `find_symbols`
 
 Inputs: `repo_id`, `generation_id`, `query`, optional `path`, optional `limit` (1 to 50, default 10), optional `cursor`.
-Answers: which indexed graph entities match this exact name, whether the match is none, unique or ambiguous over the whole set, and where each is (verified range, several occurrences, or unavailable). Description states: exact and case-sensitive; ambiguity is data; a range is shown only with a verified basis; use `list_declarations` for the file when occurrences are several; kind is null unless established.
+Answers: which indexed graph entities match this exact name, whether the match is none, unique or ambiguous over the whole set, and where each is (verified range, an unconfirmed stored range, several occurrences, or unavailable). Description states: exact and case-sensitive; ambiguity is data; `verified_range` means a complete scan of the file's recorded declarations found one occurrence (unique among recorded declarations when coverage is partial); `range_unconfirmed` is a range recorded for the node that may be one of several same-named definitions; use `list_declarations` for the file when in doubt; kind is null unless established.
 
 ## `get_relationships`
 

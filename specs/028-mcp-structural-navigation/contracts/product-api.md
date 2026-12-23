@@ -10,8 +10,8 @@ Order: validate; readiness and requested generation; admission; shared graph loa
 
 | Condition | Code | HTTP | Details (allow-listed) |
 |---|---|---|---|
-| bad id, empty or unsupported selection (including `DOCUMENTS`), bad limit or cursor, anchor not an indexed code or file node | `invalid_request` | 400 | none |
-| anchor absent from this generation | `not_found` | 404 | none |
+| bad id, empty or unsupported selection (including `DOCUMENTS`), bad limit or cursor | `invalid_request` | 400 | none |
+| anchor absent from this generation, **or** a placeholder, import record, Markdown or configuration node, **or** a withheld node | `not_found` | 404 | none; one identical response, so no error distinguishes a withheld node from an absent one |
 | generation differs from the request at any step | `stale` | 409 | `current_generation_id` |
 | graph unavailable, failed, building, or still loading | `unavailable` | 503 | `retry_after_seconds` when loading |
 | admission bound or work bound exceeded | `resource_limit` | 413 | `limit`, `measured` (counts, never identifiers) |
@@ -70,13 +70,13 @@ Query: `generation_id`, `canonical_id`, `direction`, `relation_types`, `limit` (
       "evidence": { "call_sites": [979], "call_site_count": 1, "call_sites_truncated": false, "confidence": 1.0 }
     }
   ],
-  "limited_visibility": { "withheld_edge_count": 0 },
+  "limited_visibility": false,
   "next_cursor": null,
   "envelope": { "…": "…" }
 }
 ```
 
-Edges are ordered by (relation type, from identity, to identity). `total_edges` is exact for the filtered set. `confidence` and `count` are present only when stored. An unresolved target example: `"to_id": "EXTERNAL_SYMBOL:client.request"`, `"to_path": null`, `"target_resolution": "unresolved_name"`, `"symbolic_label": "client.request"`.
+Edges are ordered by (relation type, from identity, to identity). `total_edges` is exact for the filtered, visible set. An edge with a withheld endpoint is removed whole before counting and paging; `limited_visibility` is true when any was removed and carries no count or identity. `confidence` and `count` are present only when stored. An unresolved target example: `"to_id": "EXTERNAL_SYMBOL:client.request"`, `"to_path": null`, `"target_resolution": "unresolved_name"`, `"symbolic_label": "client.request"`.
 
 ## 3. `GET .../trace` (0.14.0)
 
@@ -96,10 +96,11 @@ Query: `generation_id`, `canonical_id`, `direction`, `relation_types`, `max_dept
   ],
   "gaps": [
     { "parent_id": "…", "relation_type": "CALL", "reason": "unresolved_name",
-      "symbolic_label": "transport.handle_request", "call_sites": [1014] }
+      "symbolic_label": "transport.handle_request",
+      "call_sites": [1014], "call_site_count": 1, "call_sites_truncated": false }
   ],
   "depth_limited": false, "truncated": false, "gaps_truncated": false,
-  "limited_visibility": { "withheld_edge_count": 0 },
+  "limited_visibility": false,
   "envelope": { "…": "…" }
 }
 ```
@@ -108,7 +109,7 @@ Rules: breadth-first; at equal depth, discovery order; relation types alphabetic
 
 ## Export and snapshot additions (ingestion, additive, S0)
 
-Graph export node: `symbol_path` (string or null), `start_line` (integer or null), `end_line` (integer or null). Generation snapshot: `node_count`, `relationship_count`. Existing consumers ignore the additions; the orchestrator's validator accepts old and new shapes.
+Graph export node: `start_line` (integer or null), `end_line` (integer or null). (`symbol_path` is not added: the column is never populated and the orchestrator derives and verifies the symbol, spec 028 D11.) Generation snapshot: `node_count`, `relationship_count`, `relationship_metadata_bytes`. Existing consumers ignore the additions; the orchestrator's validator accepts old and new shapes.
 
 ## Versioning and compatibility
 
