@@ -79,9 +79,20 @@ codex mcp add foundry -- uv run --locked --project /path/to/rag-foundry-universa
 codex mcp list
 ```
 
-`mcp list` connects and lists tools without asking a model anything. Calling a tool
-through a client drives a model, which may be hosted: that is the disclosure you
-approved above.
+Neither `mcp list` command lists tools, and neither asks a model anything. Observed
+(T040, [report](../DOCS/test_results/2026-12-23-571-t040-discovery.md)):
+
+- `claude mcp list` starts the server and shows `✔ Connected` (registration and
+  connectivity). To see the tools and their parameters without a model, open `/mcp` in an
+  interactive Claude Code session and select the server. Claude Code 2.1.357 shows the
+  optional parameters (`alias`, `limit`, `cursor`, `start_line`, `end_line`) with type
+  *unknown*: it does not resolve their `anyOf` with `null`. The schemas are valid.
+- `codex mcp list` shows configuration and enabled status only (Codex 0.179.0): it does not
+  start the adapter. Discovery without a model: `codex app-server --stdio`, then
+  `initialize`, `initialized`, and `mcpServerStatus/list` with `detail: toolsAndAuthOnly`.
+
+Calling a tool through a client drives a model, which may be hosted: that is the disclosure
+you approved above.
 
 ## Limits and failures
 

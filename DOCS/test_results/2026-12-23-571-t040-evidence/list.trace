@@ -1,0 +1,15 @@
+1251160 execve("$HOME/.local/bin/codex", ["codex", "mcp", "list"], 0x7ffee2cbd288 /* 70 vars */) = 0
+1251173 +++ exited with 0 +++
+1251172 +++ exited with 0 +++
+1251171 +++ exited with 0 +++
+1251170 +++ exited with 0 +++
+1251167 +++ exited with 0 +++
+1251162 +++ exited with 0 +++
+1251164 +++ exited with 0 +++
+1251168 +++ exited with 0 +++
+1251163 +++ exited with 0 +++
+1251166 +++ exited with 0 +++
+1251169 +++ exited with 0 +++
+1251165 +++ exited with 0 +++
+1251161 +++ exited with 0 +++
+1251160 +++ exited with 0 +++

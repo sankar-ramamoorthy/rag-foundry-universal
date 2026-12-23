@@ -1,0 +1,21 @@
+import subprocess,json,sys
+p=subprocess.Popen(['codex','app-server','--stdio'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+def send(method,params,id=None):
+    msg=dict(method=method,params=params)
+    if id is not None: msg['id']=id
+    print(json.dumps(msg),file=p.stdin,flush=True)
+    if id is None:return
+    for line in p.stdout:
+        event=json.loads(line)
+        if event.get('id')==id:
+            print(line.strip(),flush=True)
+            assert 'result' in event,event
+            return
+    raise RuntimeError("EOF")
+try:
+    send('initialize',{'clientInfo':{'name':'t040','title':'T040','version':'1.0'}},1)
+    send('initialized',{})
+    send('mcpServerStatus/list',{'serverName':'foundry','detail':'toolsAndAuthOnly'},2)
+finally:
+    p.stdin.close()
+    p.wait(timeout=10)

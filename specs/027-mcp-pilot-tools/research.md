@@ -42,6 +42,10 @@ configuration and driving a model, which is outside this instruction (no hosted
 inference). It is tasks T040 and T041 for the operator, with the SDK-level negotiation result
 above as the expectation: a 2.x server answered a 2025-11-25 client.
 
+**Update 2026-12-23 (T040):** Claude Code 2.1.357 and Codex 0.179.0 each discovered all five tools
+under 2.4.1 with no model, both at protocol 2026-07-28 (discovery only; calls are T041). The pin
+fallback was not needed. See the [T040 report](/DOCS/test_results/2026-12-23-571-t040-discovery.md).
+
 **Fallback:** if either client cannot discover or call the tools under 2.4.1, pin
 `mcp==1.30.0`, record the client output as the evidence, and keep the tool code behind
 a thin registration module so the change is a few lines (names differ: `MCPServer` and
