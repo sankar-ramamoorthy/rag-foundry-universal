@@ -130,6 +130,7 @@ rule), do not change the contract here.
 - [X] T039 [US6] Model-free client-side reference: the SDK client lists and calls all five tools in `tests/integration` (in memory, against the fake) and lists and calls over a real stdio subprocess in `tests/integration/test_stdio.py` (against an unreachable origin, so calls return `transport_error`). A stdio run against a live HTTP fake is part of T043.
 - [X] T040 [US6] (operator) Discovery check with each real client, without a model, against a locally configured server. Run 2026-12-23 on Linux with a synthetic approval: Claude Code 2.1.357 (`claude mcp list` connectivity, then `/mcp` discovery, operator-observed) and Codex 0.179.0 (app-server `mcpServerStatus/list`, independently verified, wire captured). Both discovered all five tools. **Discovery only**: no tool was called, so SC-001 stays open for T041. `codex mcp list` shows config only. See [the report](/DOCS/test_results/2026-12-23-571-t040-discovery.md).
 - [ ] T041 [US6] (operator, separately authorized) One call to each tool through Claude Code, then through Codex. Record client version, model destination approved, calls and results. A client not exercised is reported as untested.
+  Progress 2026-12-23: Claude Code half run once on httpx (7 calls, correct cited answer); see [the report](/DOCS/test_results/2026-12-23-571-t041-claude-code-httpx-timeout.md). The Codex half is conducted separately by the owner; T041 stays open until it is recorded.
 
 ## Phase 9: Evaluation support (optional, after the pilot; not gating)
 
