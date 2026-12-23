@@ -40,10 +40,12 @@ tests (a fake Foundry whose every response is validated against the published Op
 See the [completion report](/DOCS/test_results/2026-12-23-571-mcp-pilot-completion.md).
 **Real clients (2026-12-23):** Claude Code 2.1.357 and Codex 0.179.0 each discovered all five tools
 without a model (T040, discovery only; [report](/DOCS/test_results/2026-12-23-571-t040-discovery.md)).
-**Not done:** tool calls through either client (T041, separately authorized; full interoperability,
-SC-001, is unclaimed), any evaluation (MCP-4; protocol section 7A is
-frozen, 7B deferred), and MCP-2 (symbols, relationships, trace, impact). This pilot
-shows interoperability and evidence delivery, not benefit to an agent.
+Both clients then called all five tools on the same HTTPX generation in separate
+authorized T041 runs. [Claude Code 2.1.357](/DOCS/test_results/2026-12-23-571-t041-claude-code-httpx-timeout.md)
+and [Codex CLI 0.180.0](/DOCS/test_results/2026-12-23-571-t041-codex-httpx-timeout.md)
+each returned citations verified against the pinned checkout. This satisfies
+SC-001 for these clients. T042 remains deferred. MCP-2 and the MCP-4 benefit
+evaluation remain outstanding (protocol section 7A frozen, 7B deferred).
 
 ## Readable configuration and manifest files (2026-12-21)
 

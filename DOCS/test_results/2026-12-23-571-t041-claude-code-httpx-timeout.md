@@ -15,7 +15,7 @@ related:
 
 Issue #571. One run, owner-authorized, on **development evidence** (ADR-054): it shows an agent can
 use the tools and what felt awkward. It is **not** a comparison with a no-Foundry baseline and shows
-no benefit to an agent. The Codex half of T041 is not covered here; Codex stays untested (SC-007) until its own evidence exists.
+no benefit to an agent. See the [separate Codex run](/DOCS/test_results/2026-12-23-571-t041-codex-httpx-timeout.md) for the other half of T041.
 
 ## Setup
 
@@ -76,8 +76,3 @@ Encode OSS Ltd). The license's copyright notice, conditions and disclaimer are k
 [`NOTICE-httpx-BSD-3-Clause.md`](/DOCS/test_results/2026-12-23-571-t041-claude-code-evidence/NOTICE-httpx-BSD-3-Clause.md),
 copied verbatim from the project's `LICENSE.md` at the pinned commit. Only the files named in the
 notice are excerpted, and the project's name is not used to endorse anything.
-
-## Remaining for T041
-
-The equivalent Codex run is being conducted separately by the owner and is not part of this report;
-until its evidence exists Codex stays untested (SC-007). T042 remains deferred.
