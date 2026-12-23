@@ -203,6 +203,9 @@ frontmatter-linked — planned follow-up.
 
 ## Deployment
 
+[Native Linux setup](/DOCS/deployment/linux-local-setup.md) covers local Ollama,
+the client bridge, migrations, a first query and restart checks.
+
 [Mac local setup](/DOCS/deployment/mac-local-setup.md) provides the local Ollama
 handoff, environment template, startup commands and first-use guidance.
 

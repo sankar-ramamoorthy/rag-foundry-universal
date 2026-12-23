@@ -107,9 +107,9 @@ Keep the default localhost bindings. The product API has no caller authenticatio
 - **Apple Silicon Mac** — follow the [Mac guide](DOCS/deployment/mac-local-setup.md)
   instead of the commands below. It has a local-only model menu and a separate
   environment template. A full clean-machine Mac run remains unverified.
-- **Native Linux with host Ollama** — clone the project below, then follow the
-  [bridge preflight and host firewall instructions](DOCS/deployment/production-docker-compose.md#native-linux-ollama-access)
-  before creating containers. Keep the exported network settings in this shell.
+- **Native Linux with host Ollama** — use the [Linux setup guide](DOCS/deployment/linux-local-setup.md)
+  for bridge configuration, model downloads and the first query. A clean Linux
+  install using this guide still needs verification.
 - **Docker Desktop with host Ollama** — use the base configuration below.
   Docker Desktop users should omit the native Linux override.
 
@@ -120,12 +120,6 @@ cp -n .env.example .env
 ```
 
 Review [the template](.env.example) if you already have an `.env`. Start Ollama.
-For **native Linux with the bridge override only**, after preflight, set the
-Compose files for this shell so every command below includes the override.
-
-```bash
-export COMPOSE_FILE=docker-compose.yml:docker-compose.linux.yml
-```
 
 Build the application and run migrations inside Docker. Stop if a command fails.
 
