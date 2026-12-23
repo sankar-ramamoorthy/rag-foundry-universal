@@ -85,3 +85,49 @@ def test_single_huge_line_refused_whole():
     line = "z" * (EVIDENCE_BUDGET + 10) + "\n"
     with pytest.raises(ToolFailure):
         enforce({"text": line}, line, "")
+
+
+def _quotes(count: int) -> dict:
+    return {"ok": True, "text": '"' * count}
+
+
+def largest_accepted_quote_count(request_id) -> int:
+    """The most quotes a result may hold and still pass the total budget."""
+    low, high = 0, 12_000  # evidence stays under 24 KiB throughout
+    while low < high:
+        mid = (low + high + 1) // 2
+        try:
+            enforce(_quotes(mid), "x", "", request_id)
+            low = mid
+        except ToolFailure:
+            high = mid - 1
+    return low
+
+
+def test_the_request_id_is_part_of_the_measured_size():
+    """Regression (review of PR #574, second pass): JSON-RPC ids may be strings of any
+    length, so a worst-case *integer* assumption undercounted. A real stdio run with a
+    64-character string id was 65,557 bytes on the wire against 65,534 calculated."""
+    result = enforce(_quotes(10), "x", "", 1)
+    small = wire_size(result, 1)
+    assert wire_size(result, "x" * 64) == small - 1 + 64 + 2  # int 1 -> 64-char string
+    assert wire_size(result, "5") == small + 2  # a string id costs its quotes
+    assert wire_size(result, "x" * 5000) > small + 4900
+
+
+def test_a_result_at_the_limit_for_a_small_id_is_refused_for_a_long_string_id():
+    n = largest_accepted_quote_count(1)
+    enforce(_quotes(n), "x", "", 1)  # accepted with a small integer id
+    with pytest.raises(ToolFailure) as exc:
+        enforce(_quotes(n), "x", "", "x" * 64)  # the review's 64-character string id
+    details = exc.value.payload["details"]
+    assert details["budget"] == "total" and details["measured_bytes"] > TOTAL_BUDGET
+    with pytest.raises(ToolFailure):
+        enforce(_quotes(n), "x", "", "y" * 5000)
+    # and the largest count shrinks as the id grows: nothing is assumed about the id
+    assert largest_accepted_quote_count("x" * 64) < n
+
+
+def test_without_a_known_id_the_measure_stays_conservative_for_integers():
+    result = enforce(_quotes(10), "x", "")
+    assert wire_size(result) >= wire_size(result, 123456789)

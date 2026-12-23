@@ -25,9 +25,25 @@ the independent review of PR #574 (four findings, all confirmed and fixed).
 | 3 | An upstream `pin` could overwrite the approved pin; missing evidence fields could pass | bodies were passed through as dicts and merged with the adapter's fields | strict per-route models (`foundry_mcp.models`): only declared fields pass, adapter-owned fields are written last, missing or wrongly typed or out-of-enum fields are `invalid_upstream` | `tests/integration/test_upstream_validation.py` (72 cases: every required field of every route and nested object, derived from the artifact, plus wrong types, enums and constants) |
 | 4 | A valid 3,306-character upstream cursor became a 4,588-character token the adapter then refused | the token embedded the filters and had a 4,096 cap shared with Foundry's cursor | the token binds filters by digest, so its size does not depend on them; an upstream cursor must be at most 4,096 URL-safe characters (Foundry's own cap); a token is never issued unless the adapter can consume it | the 3,306 case, the largest cursor with the largest filters, refusal at issue, and an end-to-end continuation |
 
+## Second-pass finding: the request id (review of `de3687f`)
+
+JSON-RPC lets a client choose an integer **or string** request id of any length, and the id
+is part of the response. The first fix assumed a worst-case 19-digit integer, which
+undercounts a longer string id: a real stdio run with a 64-character string id measured
+65,557 bytes on the wire against 65,534 calculated (over the 65,536 limit). The fix is narrow
+and exact: the tools receive the SDK's request context, the budget measures the response
+with **the real id of the request it answers** (`budget.wire_size(result, request_id)`), and
+the context parameter is not part of any tool's input schema. Regression evidence: unit tests
+that the id's bytes are counted and that a result at the limit for a small id is refused for a
+64-character or 5,000-character string id; and real stdio runs with ids `7`, `"5"`, a
+64-character and a 5,000-character string, each sized to the limit for that id, asserting the
+actual line is within 64 KiB and the measure is at most 40 bytes above it (the slack is a
+default-valued field the dump counts and the transport omits). Run against the previous
+behavior (mutation), three of those wire tests fail.
+
 ## What was verified
 
-`cd mcp_server && uv run --locked pytest tests -q`: **293 passed, 12 skipped** (the skips
+`cd mcp_server && uv run --locked pytest tests -q`: **301 passed, 12 skipped** (the skips
 are the live tests, which need a running Foundry). `ruff check .` and
 `scripts/check_private_addresses.py` pass; pyright reports **0 errors** on `mcp_server`
 with its own interpreter (the repo-wide hook baseline is #520 and the commit used the

@@ -9,7 +9,9 @@ refused with the measured size.
 
 The total is measured by building the same message the SDK's stdio transport writes
 (``JSONRPCResponse`` dumped with ``by_alias`` and ``exclude_unset``, then a newline),
-with the largest integer request id, so the measure is never below the real size. The
+with the id of the request being answered, so the measure is never below the real size
+(it sits a constant few bytes above it: the dump also counts default-valued fields the
+transport omits). The
 text block carries the structured content a second time as a JSON string, so every
 quote, backslash and newline in it is escaped again; measuring each form separately
 (the first version of this module did) undercounts escape-heavy content badly.
@@ -28,7 +30,10 @@ from .errors import ToolFailure, build_failure
 EVIDENCE_BUDGET = 24 * 1024
 TOTAL_BUDGET = 64 * 1024
 
-_MAX_REQUEST_ID = 2**63 - 1
+# Used only when the request id is not known (never over MCP, where the SDK supplies
+# it). JSON-RPC lets a client choose any integer or *string* id of any length, so a
+# fixed assumption can undercount: the real id is measured whenever it is available.
+_FALLBACK_REQUEST_ID = 2**63 - 1
 
 
 def serialized_size(value: Any) -> int:
@@ -36,11 +41,14 @@ def serialized_size(value: Any) -> int:
     return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode())
 
 
-def wire_size(result: CallToolResult) -> int:
-    """Bytes of the complete response message for this result, as sent."""
+def wire_size(
+    result: CallToolResult, request_id: int | str = _FALLBACK_REQUEST_ID
+) -> int:
+    """Bytes of the complete response message for this result, as sent, including
+    the id of the request it answers (an integer or a string of any length)."""
     message = JSONRPCResponse(
         jsonrpc="2.0",
-        id=_MAX_REQUEST_ID,
+        id=request_id,
         result=result.model_dump(mode="json", by_alias=True, exclude_none=True),
     )
     line = message.model_dump_json(by_alias=True, exclude_unset=True) + "\n"
@@ -66,7 +74,10 @@ def refuse(budget: str, limit: int, measured: int, how: str) -> ToolFailure:
 
 
 def enforce(
-    structured: dict[str, Any], evidence: Any, how_to_ask_for_less: str
+    structured: dict[str, Any],
+    evidence: Any,
+    how_to_ask_for_less: str,
+    request_id: int | str = _FALLBACK_REQUEST_ID,
 ) -> CallToolResult:
     """Check both budgets and return the result exactly as it will be sent."""
     evidence_size = serialized_size(evidence)
@@ -74,9 +85,11 @@ def enforce(
         raise refuse("evidence", EVIDENCE_BUDGET, evidence_size, how_to_ask_for_less)
     text = json.dumps(structured, ensure_ascii=False, separators=(",", ":"))
     result = CallToolResult(
-        content=[TextContent(type="text", text=text)], structured_content=structured
+        content=[TextContent(type="text", text=text)],
+        structured_content=structured,
+        is_error=False,
     )
-    total = wire_size(result)
+    total = wire_size(result, request_id)
     if total > TOTAL_BUDGET:
         raise refuse("total", TOTAL_BUDGET, total, how_to_ask_for_less)
     return result

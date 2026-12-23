@@ -90,7 +90,7 @@ approved above.
 - A result over 24 KiB of evidence or 64 KiB in total is refused with the measured size
   and how to ask for less. It is never clipped. The total is the complete JSON-RPC
   response as written to the client (structured content plus the text form, which is
-  escaped again inside the message). Ordinary text: 200 lines fit up to about 120
+  escaped again inside the message, and the request id, which may be a long string). Ordinary text: 200 lines fit up to about 120
   characters per line. Text full of quotes or backslashes costs about three times its
   size and is refused sooner, so ask for fewer lines.
 - Continuation tokens (`next_cursor`) are bound to the tool, repository, generation and

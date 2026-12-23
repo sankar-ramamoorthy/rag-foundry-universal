@@ -141,6 +141,7 @@ rule), do not change the contract here.
 - [X] R1 Budget: measure the complete JSON-RPC response as sent (`budget.wire_size`), not each form alone; regression tests in `tests/unit/test_budget.py` and a real-bytes check over stdio in `tests/integration/test_wire.py`.
 - [X] R2 Contract: the fake validates every body it serves against the artifact's JSON Schemas (types, enums, constants, required, nesting) and was corrected (`source_kind`, `representation`, declaration `coverage`); the validator is shown to reject bad values; the adapter's models are checked against the artifact (`tests/contract`).
 - [X] R3 Upstream validation: strict per-route models (`foundry_mcp.models`); unknown upstream fields are dropped so none can occupy `pin` or `ok`; missing required fields, wrong types, enums and constants are `invalid_upstream`; tests in `tests/integration/test_upstream_validation.py`.
+- [X] R5 Request id (second review pass): the budget measures the real request id (integer or string of any length), not an assumed worst-case integer; unit and real-stdio regression tests including a 64-character and a 5,000-character string id.
 - [X] R4 Continuations: tokens bind filters by digest (size independent of them), carry an upstream cursor of at most 4,096 URL-safe characters, and are never issued unless consumable; regression tests for the 3,306-character case and the largest sizes.
 
 ## Phase 10: Polish and completion

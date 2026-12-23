@@ -12,6 +12,7 @@ import sys
 from collections.abc import Awaitable, Callable
 
 from mcp.server import MCPServer
+from mcp.server.mcpserver import Context
 from mcp.types import CallToolResult, ToolAnnotations
 
 from . import budget
@@ -37,11 +38,22 @@ _READ_ONLY = ToolAnnotations(
 )
 
 
-async def _respond(call: Callable[[], Awaitable[Outcome]]) -> CallToolResult:
+def _request_id(ctx: Context) -> int | str:
+    """The raw id of the request being answered (an int or a string of any length).
+    The response carries it, so the size budget must too."""
+    rid = ctx.request_context.request_id
+    return rid if isinstance(rid, (int, str)) else str(rid)
+
+
+async def _respond(
+    call: Callable[[], Awaitable[Outcome]], request_id: int | str
+) -> CallToolResult:
     try:
         outcome = await call()
         structured = {**outcome.body, "ok": True}
-        return budget.enforce(structured, outcome.evidence, outcome.ask_less)
+        return budget.enforce(
+            structured, outcome.evidence, outcome.ask_less, request_id
+        )
     except ToolFailure as failure:
         # Only the code is logged: never a path, text, secret or cursor (FR-028).
         log.warning("tool failure: %s", failure.payload.get("code"))
@@ -70,8 +82,12 @@ def build_server(
         description=open_repository.DESCRIPTION,
         annotations=_READ_ONLY,
     )
-    async def open_repository_tool(alias: str | None = None) -> CallToolResult:
-        return await _respond(lambda: open_repository.run(deps, alias))
+    async def open_repository_tool(
+        ctx: Context, alias: str | None = None
+    ) -> CallToolResult:
+        return await _respond(
+            lambda: open_repository.run(deps, alias), _request_id(ctx)
+        )
 
     @mcp.tool(
         name="orient_repository",
@@ -79,16 +95,18 @@ def build_server(
         annotations=_READ_ONLY,
     )
     async def orient_repository_tool(
-        repo_id: str, generation_id: str
+        ctx: Context, repo_id: str, generation_id: str
     ) -> CallToolResult:
         return await _respond(
-            lambda: orient_repository.run(deps, repo_id, generation_id)
+            lambda: orient_repository.run(deps, repo_id, generation_id),
+            _request_id(ctx),
         )
 
     @mcp.tool(
         name="find_files", description=find_files.DESCRIPTION, annotations=_READ_ONLY
     )
     async def find_files_tool(
+        ctx: Context,
         repo_id: str,
         generation_id: str,
         glob: str,
@@ -96,7 +114,8 @@ def build_server(
         cursor: str | None = None,
     ) -> CallToolResult:
         return await _respond(
-            lambda: find_files.run(deps, repo_id, generation_id, glob, limit, cursor)
+            lambda: find_files.run(deps, repo_id, generation_id, glob, limit, cursor),
+            _request_id(ctx),
         )
 
     @mcp.tool(
@@ -105,6 +124,7 @@ def build_server(
         annotations=_READ_ONLY,
     )
     async def list_declarations_tool(
+        ctx: Context,
         repo_id: str,
         generation_id: str,
         path: str,
@@ -114,13 +134,15 @@ def build_server(
         return await _respond(
             lambda: list_declarations.run(
                 deps, repo_id, generation_id, path, limit, cursor
-            )
+            ),
+            _request_id(ctx),
         )
 
     @mcp.tool(
         name="read_source", description=read_source.DESCRIPTION, annotations=_READ_ONLY
     )
     async def read_source_tool(
+        ctx: Context,
         repo_id: str,
         generation_id: str,
         path: str,
@@ -130,7 +152,8 @@ def build_server(
         return await _respond(
             lambda: read_source.run(
                 deps, repo_id, generation_id, path, start_line, end_line
-            )
+            ),
+            _request_id(ctx),
         )
 
     return mcp

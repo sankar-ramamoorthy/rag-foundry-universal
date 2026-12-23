@@ -67,8 +67,9 @@ undercounted: the text block is the structured JSON carried *as a string inside 
 response message*, so every quote, backslash and newline in it is escaped a second time on
 the wire. The total budget is now measured on the complete JSON-RPC response exactly as the
 SDK's stdio transport writes it (`budget.wire_size`), and a test compares that measure with
-the real bytes of a real stdio process (the measure is at most 64 bytes above the truth: it
-uses a 19-digit request id). 200-line reads, evidence = the serialized text:
+the real bytes of a real stdio process. The measure uses the real id of the request being
+answered (JSON-RPC ids may be integers or strings of any length) and is at most 40 bytes above
+the truth. 200-line reads, evidence = the serialized text:
 
 | Content (200 lines) | Width | Evidence bytes | Outcome |
 |---|---|---|---|

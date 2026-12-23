@@ -53,6 +53,8 @@ async def test_no_input_schema_accepts_url_header_origin_or_local_path(server):
     async with Client(server) as c:
         tools = (await c.list_tools()).tools
     forbidden = {
+        "ctx",
+        "context",
         "url",
         "uri",
         "origin",
