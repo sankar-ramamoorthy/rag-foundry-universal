@@ -1,0 +1,6 @@
+# Run from an empty directory. Approval record: httpx-dev (outside the repository, mode 600).
+claude -p "$(cat prompt.txt)" --model claude-sonnet-5-6 --strict-mcp-config --mcp-config mcp.json \
+  --tools "" --allowedTools "mcp__foundry-httpx" --max-turns 12 --max-budget-usd 1 \
+  --no-session-persistence --output-format stream-json --verbose
+# mcp.json: one stdio server "foundry-httpx": uv run --locked --project <checkout>/mcp_server foundry-mcp --approval <approval>
+# with UV_PROJECT_ENVIRONMENT=<venv outside the repository>.
