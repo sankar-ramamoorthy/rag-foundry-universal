@@ -38,5 +38,5 @@
 - Approval granularity is decided (owner, 2026-12-22): a specific repository
   generation, renewed on every ingestion (FR-016, FR-018, FR-013).
 - Known conflicts 1 to 3 are stated in the spec per Principle VII. The evaluation
-  protocol's experimental design (7A) must be confirmed by the owner before
-  implementation begins; its execution readiness (7B) does not block building.
+  protocol's experimental design (7A) was frozen by the owner on 2026-12-23;
+  its execution readiness (7B) is deferred and does not block building.

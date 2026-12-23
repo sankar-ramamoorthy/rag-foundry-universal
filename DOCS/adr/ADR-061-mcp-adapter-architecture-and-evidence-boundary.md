@@ -2,7 +2,7 @@
 title: "ADR-061: MCP adapter architecture and external agent evidence boundary"
 date: 2026-12-22
 type: adr
-status: proposed
+status: accepted
 tags: [adr, mcp, product-api, agents, authorization, phase-6]
 related:
   - "[ADR-059: the product API is the supported interface for external agents](/DOCS/adr/ADR-059-product-api-is-the-supported-interface-for-external-agents.md)"
@@ -17,7 +17,7 @@ related:
 
 # ADR-061: MCP adapter architecture and external agent evidence boundary
 
-**Status: Proposed. Awaiting owner acceptance.** The direction was set by the
+**Status: Accepted by the owner (2026-12-23).** The direction was set by the
 owner on 2026-12-22 after an independent architecture review; this record is
 the durable form. Roadmap: Phase 6 A, AG1.
 

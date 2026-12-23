@@ -61,7 +61,7 @@ rule), do not change the contract here.
 
 ## Phase 0: Gates (no code)
 
-- [ ] T001 Owner confirms: spec 027 accepted; ADR-061 status set to accepted; evaluation-protocol.md section 7A (experimental design) confirmed and frozen; SDK selection (`mcp` 2.x, 2.4.1) confirmed. Record the confirmation in the PR for #571.
+- [X] T001 Owner confirmed on 2026-12-23: spec 027 accepted; ADR-061 accepted; evaluation-protocol.md section 7A frozen (with the inconclusive rule and the parity-versus-improvement clarification; 7B deferred); the Principle II reading; SDK selection (`mcp` 2.4.1). Recorded in the PR for #571.
 - [ ] T002 Branch `feature/571-mcp-pilot` from the merged spec PR on `main`. Record the base commit and confirm `frontend/openapi/product.openapi.json` is still product API 0.11.0 (hash recorded in `mcp_server/tests/contract/PRODUCT_API.sha256`).
 
 **Checkpoint**: implementation starts only after T001.

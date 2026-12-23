@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Draft, revised 2026-12-22 for the owner's architecture direction; awaiting owner acceptance
+**Status**: Accepted by the owner on 2026-12-23 (revised 2026-12-22 for the architecture review)
 
 **Tracking Issue**: #571 (parent tracking issue #570)
 

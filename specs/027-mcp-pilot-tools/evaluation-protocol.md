@@ -1,6 +1,7 @@
-# Evaluation Protocol: does Foundry MCP help a coding agent? (DRAFT)
+# Evaluation Protocol: does Foundry MCP help a coding agent?
 
-**Status**: Draft, revised 2026-12-22 after the architecture review. Defined now
+**Status**: Section 7A (experimental design) **frozen by the owner on 2026-12-23**.
+Section 7B (execution readiness) is deferred. Defined now
 because the roadmap's AG1 checklist asks for the experiment to be defined before the
 integration is built. **Executed later, as MCP-4, and only with the owner's separate
 authorization.** Nothing here is run, and no repository content is sent to a hosted
@@ -9,9 +10,9 @@ provider, by this document.
 **Tracking**: #571 (spec 027), parent #570. **Roadmap**: Phase 6 A, AG1 gate.
 **Governing**: ADR-054 (dataset isolation), constitution Principles III and VIII.
 
-The freeze is in two parts (section 7). **7A, experimental design**, is frozen before
-implementation begins. **7B, execution readiness**, is completed before the evaluation
-runs and does not block `tasks.md` or implementation.
+The freeze is in two parts (section 7). **7A, experimental design**, is frozen (2026-12-23).
+**7B, execution readiness**, is completed before the evaluation runs and does not block
+implementation. After the freeze, 7A is not edited; a change is a new dated version.
 
 ## 1. Question
 
@@ -23,6 +24,12 @@ The answer may be no. A null or negative result is valid and changes the plan fo
 and later. For MCP-1 specifically (navigation tools only), the expected outcome is
 parity on correctness with some added overhead, and the purpose is to measure that
 overhead and the fidelity of the evidence (section 8).
+
+**Parity is not improvement.** Passing the MCP-1 parity thresholds shows that the adapter
+does no harm within the stated tolerance and delivers faithful evidence. It does **not**
+satisfy the roadmap's AG1 requirement to demonstrate a *measurable improvement* over a
+matched baseline. That is judged under MCP-4 and later increments, with their own frozen
+task sets and thresholds, and a parity result is never reported as evidence of benefit.
 
 ## 2. Groups and matched conditions
 
@@ -37,8 +44,10 @@ permissions; tool allow-list; task text; time, tool-call and token ceilings; ope
 environment. The only intended difference is the MCP tools.
 
 **Not assumed:** that B's agent uses the tools. Each run records whether, how often and
-with what result each Foundry tool was called. Results are reported for all runs and
-for the runs in which the tools were used.
+with what result each Foundry tool was called. **All runs are retained**: none is dropped,
+replaced or rerun because the treatment group did or did not use the tools. Results are
+reported for all runs and, separately, for the runs in which the tools were used. A run
+in which the tools were available and not selected is a finding (section 8), not noise.
 
 ### Snapshot equivalence (precondition for every run)
 
@@ -138,18 +147,18 @@ reviewed by the owner and frozen at 7A.
 
 | Item | Status |
 |---|---|
-| Matched conditions and the snapshot equivalence procedure (section 2) | Proposed here |
-| Pinned development snapshot (section 3) | Pinned here |
-| Concrete task set, with types (section 4) | Proposed here |
-| Metrics (section 5) | Proposed here |
-| Grading methodology and rubric shape (section 6) | Proposed here |
-| Repetitions: three per task per group | Proposed |
-| Order: interleaved by task, groups alternated, no run repeated to improve it | Proposed |
-| Decision rules (section 8) | Proposed here |
+| Matched conditions and the snapshot equivalence procedure (section 2) | Frozen |
+| Pinned development snapshot (section 3) | Frozen |
+| Concrete task set, with types (section 4) | Frozen |
+| Metrics (section 5) | Frozen |
+| Grading methodology and rubric shape (section 6) | Frozen |
+| Repetitions: three per task per group | Frozen |
+| Order: interleaved by task, groups alternated, no run repeated to improve it | Frozen |
+| Decision rules, including the inconclusive rule (section 8) | Frozen |
 
-7A is frozen when the owner confirms it. After that the document is not edited; a change
-is a new dated version. Implementation tasks that depend on the protocol start after
-this confirmation. `tasks.md` itself does not wait for it.
+7A was frozen by the owner on 2026-12-23, together with the parity thresholds and the
+inconclusive rule below. The document is not edited after the freeze; a change is a new
+dated version. Section 7B is deferred and does not block building.
 
 ### 7B. Execution readiness (completed before the evaluation runs; does not block building)
 
@@ -178,6 +187,18 @@ claimed, and no run is repeated until it looks better.
 
 Anything else is reported as the finding it is. A correctness gain on the secondary
 tasks is noted and not required.
+
+**Inconclusive rule (frozen 2026-12-23).** If the treatment group does not exercise
+Foundry enough to evaluate its contribution, the result is classified **inconclusive**,
+not as a pass or a fail. A task is *exercised* for an agent when, in at least two of its
+three treatment repeats, the agent made at least one successful Foundry evidence call
+(`orient_repository`, `find_files`, `list_declarations` or `read_source`) before
+answering. The MCP-1 result is *inconclusive* unless at least three of the four primary
+tasks (2, 6, 7, 8) are exercised for that agent. Where it is inconclusive the parity
+thresholds are still computed and reported, labelled as not evaluating Foundry. Tool
+non-selection is recorded as a finding in its own right: which tools were available,
+which were not called, on which tasks, and any reason the agent stated. The numbers above
+are the owner's frozen definition of "sufficiently exercised" for MCP-1.
 
 **For later increments (to be re-frozen with their task sets).** Foundry is "helping" if
 mean correctness is at least 0.10 higher with unsupported claims not higher; "no
