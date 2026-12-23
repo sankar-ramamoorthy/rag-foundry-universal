@@ -43,6 +43,12 @@ See the [completion report](/DOCS/test_results/2026-12-23-571-mcp-pilot-completi
 frozen, 7B deferred), and MCP-2 (symbols, relationships, trace, impact). This pilot
 shows interoperability and evidence delivery, not benefit to an agent.
 
+**MCP-2 (structural navigation): draft for owner review, nothing authorised.**
+[#578](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/578),
+[spec 028](/specs/028-mcp-structural-navigation/spec.md) (spec, research and decisions,
+plan, proposed product API and tool contracts, acceptance matrix). Characterization of
+graph traversal stays in [#572](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/572).
+
 ## Readable configuration and manifest files (2026-12-21)
 
 Phase 6 [#547](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/547),

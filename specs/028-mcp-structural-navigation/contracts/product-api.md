@@ -1,0 +1,115 @@
+# Proposed Product API contracts (spec 028)
+
+**Status**: PROPOSED. Not published. Each route is published in its own slice, bumping the additive product contract version (0.12.0, 0.13.0, 0.14.0) and regenerating `frontend/openapi/product.openapi.json`. Names are design starting points; semantics are the commitment.
+
+All routes are `GET /v1/product/repos/{repo_id}/...`. `repo_id` and `generation_id` are required UUIDs, canonicalised once at the route boundary. Every success body carries `repo_id`, `generation_id`, nullable `commit_sha`, and `envelope` (existing `EvidenceEnvelope`, spec 011). Identifiers, names and paths are opaque data and are URL-encoded (including a literal `#`).
+
+## Common behaviour
+
+Order: validate; readiness and requested generation; admission; shared graph load in a worker thread with bounded wait; compute; enrich; final generation recheck. Any generation difference at any step returns `stale` and no result, including an empty page.
+
+| Condition | Code | HTTP | Details (allow-listed) |
+|---|---|---|---|
+| bad id, empty or unsupported selection (including `DOCUMENTS`), bad limit or cursor, anchor not an indexed code or file node | `invalid_request` | 400 | none |
+| anchor absent from this generation | `not_found` | 404 | none |
+| generation differs from the request at any step | `stale` | 409 | `current_generation_id` |
+| graph unavailable, failed, building, or still loading | `unavailable` | 503 | `retry_after_seconds` when loading |
+| admission bound or work bound exceeded | `resource_limit` | 413 | `limit`, `measured` (counts, never identifiers) |
+
+`relation_types` is a repeated query parameter, a subset of `CALL`, `DEFINES`, `IMPORTS`, `INHERITS`, `OVERRIDES`; default `CALL`; duplicates collapse; no implicit expansion. `direction` is `outgoing` or `incoming`, default `outgoing`.
+
+## 1. `GET .../symbols` (0.12.0)
+
+Query: `generation_id`, `query` (exact, case-sensitive bare or graph-qualified name, or an exact canonical identity), `path` (optional exact stored path), `limit` (default 10, max 50), `cursor`.
+
+```json
+{
+  "repo_id": "…", "generation_id": "…", "commit_sha": null,
+  "query": "get", "path": null,
+  "resolution": "ambiguous",
+  "candidate_count": 3,
+  "candidates": [
+    {
+      "canonical_id": "httpx/_client.py#Client.get",
+      "path": "httpx/_client.py",
+      "symbol_path": "Client.get",
+      "kind": "method", "kind_basis": "declaration_inventory",
+      "location": {
+        "status": "verified_range", "start_line": 1036, "end_line": 1063,
+        "basis": "stored_span", "declaration_check": "one_occurrence",
+        "occurrence_count": 1, "inventory_coverage": "partial"
+      }
+    }
+  ],
+  "next_cursor": "…",
+  "envelope": { "…": "…" }
+}
+```
+
+`resolution` is `none`, `unique` or `ambiguous` over the entire filtered set; `candidate_count` is exact for that set. Candidates are ordered by canonical identity. Only indexed code symbols are matches. An exact canonical identity that names a file node is `invalid_request` here (files are anchors, found with `find_files`).
+
+## 2. `GET .../relationships` (0.13.0)
+
+Query: `generation_id`, `canonical_id`, `direction`, `relation_types`, `limit` (default 10, max 50), `cursor`.
+
+```json
+{
+  "repo_id": "…", "generation_id": "…", "commit_sha": null,
+  "anchor": { "canonical_id": "httpx/_client.py#Client._send_single_request",
+              "path": "httpx/_client.py", "symbol_path": "Client._send_single_request" },
+  "direction": "incoming", "relation_types": ["CALL"],
+  "total_edges": 1,
+  "edges": [
+    {
+      "from_id": "httpx/_client.py#Client._send_handling_redirects",
+      "relation_type": "CALL",
+      "to_id": "httpx/_client.py#Client._send_single_request",
+      "from_path": "httpx/_client.py", "to_path": "httpx/_client.py",
+      "target_resolution": "indexed_target", "symbolic_label": null,
+      "stored_record_count": 1,
+      "evidence": { "call_sites": [979], "call_site_count": 1, "call_sites_truncated": false, "confidence": 1.0 }
+    }
+  ],
+  "limited_visibility": { "withheld_edge_count": 0 },
+  "next_cursor": null,
+  "envelope": { "…": "…" }
+}
+```
+
+Edges are ordered by (relation type, from identity, to identity). `total_edges` is exact for the filtered set. `confidence` and `count` are present only when stored. An unresolved target example: `"to_id": "EXTERNAL_SYMBOL:client.request"`, `"to_path": null`, `"target_resolution": "unresolved_name"`, `"symbolic_label": "client.request"`.
+
+## 3. `GET .../trace` (0.14.0)
+
+Query: `generation_id`, `canonical_id`, `direction`, `relation_types`, `max_depth` (default 2, ceiling 6), `max_nodes` (default 12, ceiling 30). No cursor.
+
+```json
+{
+  "repo_id": "…", "generation_id": "…", "commit_sha": null,
+  "start": { "canonical_id": "…", "path": "…", "symbol_path": "…" },
+  "direction": "outgoing", "relation_types": ["CALL"],
+  "limits": { "max_depth": 2, "max_nodes": 12, "max_gaps": 50 },
+  "hops": [
+    { "depth": 1, "parent_id": "…",
+      "node": { "canonical_id": "…", "path": "…", "symbol_path": "…" },
+      "edge": { "from_id": "…", "relation_type": "CALL", "to_id": "…",
+                "evidence": { "call_sites": [812], "call_site_count": 1, "confidence": 1.0 } } }
+  ],
+  "gaps": [
+    { "parent_id": "…", "relation_type": "CALL", "reason": "unresolved_name",
+      "symbolic_label": "transport.handle_request", "call_sites": [1014] }
+  ],
+  "depth_limited": false, "truncated": false, "gaps_truncated": false,
+  "limited_visibility": { "withheld_edge_count": 0 },
+  "envelope": { "…": "…" }
+}
+```
+
+Rules: breadth-first; at equal depth, discovery order; relation types alphabetical; neighbours by canonical identity; each node is attributed to the first edge that reaches it. `depth_limited` is true only when an unexplored matching edge was cut off by `max_depth`; `truncated` only when `max_nodes` stopped the walk before an unvisited indexed node; `gaps_truncated` when the gap cap stopped gap collection. Placeholders and withheld nodes are gaps, never hops, and are not traversed. A node absent from the result is not thereby unreachable.
+
+## Export and snapshot additions (ingestion, additive, S0)
+
+Graph export node: `symbol_path` (string or null), `start_line` (integer or null), `end_line` (integer or null). Generation snapshot: `node_count`, `relationship_count`. Existing consumers ignore the additions; the orchestrator's validator accepts old and new shapes.
+
+## Versioning and compatibility
+
+Each published change is a minor, additive bump of the product contract version, regenerates the artifact and its dependants, and updates the MCP adapter's pinned artifact hash and route allowlist in the same change. Legacy routes and their consumers are unchanged. Tests retained for the original five tools.
