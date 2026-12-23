@@ -1,0 +1,161 @@
+"""What the adapter accepts from the product API (spec 027 FR-023).
+
+One strict model per route, written against ``frontend/openapi/product.openapi.json``
+(product API 0.11.0). A successful upstream body is parsed through its model and only
+the fields the model declares are passed on:
+
+- a field the contract requires but the body lacks, or one of the wrong type, enum
+  value or constant, makes the whole answer ``invalid_upstream``;
+- a field the contract does not declare is dropped, so nothing upstream can occupy a
+  key the adapter owns (``pin``, ``ok``);
+- absent optional fields stay absent (``exclude_unset``), nullable ones stay as
+  Foundry returned them.
+
+``tests/contract`` checks these models against the artifact, so a change to either one
+fails a test.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, StrictStr
+from pydantic import ValidationError
+
+from .errors import ToolFailure, build_failure
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="ignore", strict=True)
+
+
+class Envelope(_Model):
+    repo_id: StrictStr
+    commit_sha: StrictStr | None = None
+    coverage: Literal["complete", "partial", "unknown"] = "unknown"
+    generation_id: StrictStr | None = None
+    limitations: list[StrictStr] = []
+    schema_version: StrictStr = "1"
+
+
+class Readiness(_Model):
+    repo_id: StrictStr
+    status: Literal["ready"]
+    generation_id: StrictStr
+    commit_sha: StrictStr | None = None
+    ingested_at: StrictStr | None = None
+    is_incremental: StrictBool = False
+
+
+class OrientGap(_Model):
+    category: StrictStr
+    reason: StrictStr
+    path: StrictStr | None = None
+
+
+class OrientManifest(_Model):
+    kind: StrictStr
+    path: StrictStr
+
+
+class OrientService(_Model):
+    name: StrictStr
+    compose_file: StrictStr
+    container_name: StrictStr | None = None
+    dockerfile: StrictStr | None = None
+    entry_point: StrictStr | None = None
+    entry_point_source: StrictStr | None = None
+
+
+class Orient(_Model):
+    repo_id: StrictStr
+    generation_id: StrictStr
+    languages: dict[StrictStr, StrictInt]
+    file_counts: dict[StrictStr, StrictInt]
+    manifests: list[OrientManifest]
+    services: list[OrientService]
+    test_dirs: list[StrictStr]
+    docs_dirs: list[StrictStr]
+    heuristic_fields: list[StrictStr]
+    gaps: list[OrientGap]
+    envelope: Envelope
+    commit_sha: StrictStr | None = None
+
+
+class FileEntry(_Model):
+    path: StrictStr
+    canonical_id: StrictStr
+    document_id: StrictStr
+    doc_type: StrictStr
+    source_status: Literal["available", "unavailable"]
+    total_lines: StrictInt | None = None
+    unavailable_reason: StrictStr | None = None
+
+
+class Files(_Model):
+    repo_id: StrictStr
+    generation_id: StrictStr
+    files: list[FileEntry]
+    envelope: Envelope
+    commit_sha: StrictStr | None = None
+    next_cursor: StrictStr | None = None
+
+
+class DeclarationItem(_Model):
+    ordinal: StrictInt
+    qualified_name: StrictStr
+    kind: StrictStr
+    owner_ordinal: StrictInt | None
+    start_line: StrictInt | None
+    end_line: StrictInt | None
+
+
+class Declarations(_Model):
+    repo_id: StrictStr
+    generation_id: StrictStr
+    commit_sha: StrictStr | None
+    path: StrictStr
+    coverage: Literal["partial", "verified_empty", "unavailable"]
+    scope: StrictStr | None
+    reason: StrictStr
+    occurrences: list[DeclarationItem]
+    next_cursor: StrictStr | None
+    envelope: Envelope
+    reason_code: StrictStr | None = None
+
+
+class Source(_Model):
+    repo_id: StrictStr
+    generation_id: StrictStr
+    path: StrictStr
+    canonical_id: StrictStr
+    document_id: StrictStr
+    doc_type: StrictStr
+    representation: Literal["stored_source"]
+    start_line: StrictInt
+    end_line: StrictInt
+    complete_file: StrictBool
+    text: StrictStr
+    returned_text_sha256: StrictStr
+    envelope: Envelope
+    commit_sha: StrictStr | None = None
+    next_start_line: StrictInt | None = None
+    source_kind: Literal["code", "documentation", "configuration", "unclassified"] = (
+        "unclassified"
+    )
+    text_sha256: StrictStr | None = None
+    total_lines: StrictInt | None = None
+
+
+def parse[M: _Model](model: type[M], body: object) -> M:
+    """Validate an upstream body, or raise ``invalid_upstream``."""
+    try:
+        return model.model_validate(body)
+    except ValidationError:
+        # Never forward the validation detail: it can quote upstream values.
+        raise ToolFailure(build_failure("invalid_upstream")) from None
+
+
+def dump(parsed: _Model) -> dict[str, Any]:
+    """The accepted fields only, absent optionals left absent."""
+    return parsed.model_dump(mode="json", exclude_unset=True)

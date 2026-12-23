@@ -40,7 +40,7 @@ No added claims. Its serialized size is measured against both budgets.
 
 | Field | Meaning |
 |---|---|
-| `code` | the adapter's code: `denied`, `approval_superseded`, `invalid_upstream`, `budget_exceeded`, `timeout`, `cancelled`, `invalid_request`, or `upstream` when Foundry's own classification stands |
+| `code` | the adapter's code: `denied`, `approval_superseded`, `invalid_upstream`, `budget_exceeded`, `timeout`, `cancelled`, `invalid_request`, `transport_error`, or `upstream` when Foundry's own classification stands |
 | `upstream_code` | the product error code Foundry returned (`unavailable`, `stale`, `invalid_range`, `resource_limit`, `not_found`, `invalid_request`), or null when the failure did not come from Foundry |
 | `message` | written by the adapter, one fixed sentence per code; never an upstream message |
 | `recovery` | what the agent or operator can do next, written by the adapter |

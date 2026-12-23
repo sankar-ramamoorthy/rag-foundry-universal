@@ -61,8 +61,30 @@ text form as the same JSON, unmodified, unless measurement in the first fixtures
 the doubling makes a legitimate 200-line read impossible within 64 KiB; then the plan
 changes the shape of the text form, never the evidence budget.
 
-Rough arithmetic to be replaced by measurement: 200 lines at about 120 bytes is 24 KB
-of text; JSON escaping adds some; doubled it approaches the 64 KiB total.
+**Measured (2026-12-23, `mcp_server`, T035; re-measured after the review of PR #574).**
+The first measurement counted the structured form and the text block separately and
+undercounted: the text block is the structured JSON carried *as a string inside the
+response message*, so every quote, backslash and newline in it is escaped a second time on
+the wire. The total budget is now measured on the complete JSON-RPC response exactly as the
+SDK's stdio transport writes it (`budget.wire_size`), and a test compares that measure with
+the real bytes of a real stdio process. The measure uses the real id of the request being
+answered (JSON-RPC ids may be integers or strings of any length) and is at most 40 bytes above
+the truth. 200-line reads, evidence = the serialized text:
+
+| Content (200 lines) | Width | Evidence bytes | Outcome |
+|---|---|---|---|
+| plain | 60 | 12,402 | fits, 26,535 on the wire |
+| plain | 100 | 20,402 | fits, 42,535 |
+| plain | 120 | 24,402 | fits, 50,535 |
+| plain | 125 | 25,402 | refused: evidence over 24,576 |
+| quotes only | 60 | 24,402 | **refused: total, 74,535 over 65,536** (the review's case) |
+
+For ordinary text the **evidence budget binds first** (about 120 characters per line over
+200 lines). For escape-heavy text (many quotes or backslashes) the **total** binds first,
+because the doubled form is escaped twice; such a read is refused with the measured size and
+told to ask for fewer lines. **Decision: keep the text form as the same JSON, and keep both
+budgets as specified.** A possible later improvement, not made here, is a text form that
+carries the source unescaped; it would change the contract and needs the owner.
 
 ## R3. Where the origin and approval live
 
