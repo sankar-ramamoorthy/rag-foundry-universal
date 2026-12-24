@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
-from ..budget import Fewer
+from ..budget import SINGLE_RECORD_TOO_LARGE, Fewer
 
 from ..client import ProductClient
 from ..config import ApprovalRecord
@@ -24,6 +24,10 @@ class Outcome(NamedTuple):
     # refusal can name a limit that fits both budgets (FR-090).
     fewer: Fewer | None = None
     records: int = 0
+    # The parameter a refusal tells the caller to lower, and what to say when
+    # even one record does not fit.
+    knob: str = "limit"
+    floor: str = SINGLE_RECORD_TOO_LARGE
 
 
 @dataclass(frozen=True)

@@ -372,6 +372,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/product/repos/{repo_id}/trace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Trace
+         * @description A bounded first-discovery tree of recorded edges around one exact anchor.
+         */
+        get: operations["trace_v1_product_repos__repo_id__trace_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1392,6 +1412,46 @@ export interface components {
              */
             resolution: "none" | "unique" | "ambiguous";
         };
+        /** ProductTrace */
+        ProductTrace: {
+            /** Commit Sha */
+            commit_sha?: string | null;
+            /**
+             * Depth Limited
+             * @description True only when an unexplored matching edge was cut off by max_depth.
+             */
+            depth_limited: boolean;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "outgoing" | "incoming";
+            envelope: components["schemas"]["EvidenceEnvelope"];
+            /** Gaps */
+            gaps: components["schemas"]["TraceGap"][];
+            /** Gaps Truncated */
+            gaps_truncated: boolean;
+            /** Generation Id */
+            generation_id: string;
+            /** Hops */
+            hops: components["schemas"]["TraceHop"][];
+            /**
+             * Limited Visibility
+             * @description True when at least one edge was left out because an endpoint is not available to this operation. Carries no count and no identity.
+             */
+            limited_visibility: boolean;
+            limits: components["schemas"]["TraceLimits"];
+            /** Relation Types */
+            relation_types: string[];
+            /** Repo Id */
+            repo_id: string;
+            start: components["schemas"]["RelationshipAnchor"];
+            /**
+             * Truncated
+             * @description True only when max_nodes stopped the walk before an unvisited indexed node.
+             */
+            truncated: boolean;
+        };
         /** Rates */
         Rates: {
             /** Input Per Million */
@@ -1603,6 +1663,68 @@ export interface components {
             kind: "ollama" | "hosted";
             /** Model */
             model: string;
+        };
+        /** TraceEdge */
+        TraceEdge: {
+            evidence: components["schemas"]["EdgeEvidence"];
+            /** From Id */
+            from_id: string;
+            /**
+             * Relation Type
+             * @enum {string}
+             */
+            relation_type: "CALL" | "DEFINES" | "IMPORTS" | "INHERITS" | "OVERRIDES";
+            /** To Id */
+            to_id: string;
+        };
+        /** TraceGap */
+        TraceGap: {
+            /** Call Site Count */
+            call_site_count?: number | null;
+            /** Call Sites */
+            call_sites?: number[] | null;
+            /** Call Sites Truncated */
+            call_sites_truncated?: boolean | null;
+            /** Parent Id */
+            parent_id: string;
+            /**
+             * Reason
+             * @description The index could not bind this name to an indexed node. It does not say the name is external or where it is defined.
+             * @enum {string}
+             */
+            reason: "unresolved_name" | "unresolved_import_root";
+            /**
+             * Relation Type
+             * @enum {string}
+             */
+            relation_type: "CALL" | "DEFINES" | "IMPORTS" | "INHERITS" | "OVERRIDES";
+            /** Symbolic Label */
+            symbolic_label?: string | null;
+        };
+        /** TraceHop */
+        TraceHop: {
+            /**
+             * Depth
+             * @description Edges from the start, at least 1.
+             */
+            depth: number;
+            /** @description The first edge that reached this node, in stored orientation. */
+            edge: components["schemas"]["TraceEdge"];
+            node: components["schemas"]["RelationshipAnchor"];
+            /**
+             * Parent Id
+             * @description The node this one was first reached from (a start or a hop).
+             */
+            parent_id: string;
+        };
+        /** TraceLimits */
+        TraceLimits: {
+            /** Max Depth */
+            max_depth: number;
+            /** Max Gaps */
+            max_gaps: number;
+            /** Max Nodes */
+            max_nodes: number;
         };
         /** Usage */
         Usage: {
@@ -3147,6 +3269,98 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProductSymbols"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Requested Range Not Satisfiable */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+        };
+    };
+    trace_v1_product_repos__repo_id__trace_get: {
+        parameters: {
+            query: {
+                generation_id: string;
+                canonical_id: string;
+                direction?: string;
+                relation_types?: string[] | null;
+                max_depth?: number;
+                max_nodes?: number;
+            };
+            header?: never;
+            path: {
+                repo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductTrace"];
                 };
             };
             /** @description Bad Request */

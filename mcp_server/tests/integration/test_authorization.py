@@ -76,6 +76,7 @@ async def test_no_input_schema_accepts_url_header_origin_or_local_path(server):
         "open_repository",
         "orient_repository",
         "read_source",
+        "trace_symbol",
     }
 
 

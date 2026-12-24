@@ -797,3 +797,257 @@ async def relationships(
         return failure_response(exc)
     except Exception:
         return unexpected_failure_response()
+
+
+# --- S3: trace (product API 0.14.0) -----------------------------------------------
+
+TRACE_LIMITATION = (
+    "this is the bounded first-discovery tree of recorded edges from the start, "
+    "each node attributed to the first edge that reached it: not every path, not "
+    "all callers or callees, not an execution order and not an impact assessment; "
+    "unresolved names are listed as gaps and are not followed; a node absent here "
+    "is not thereby unreachable; read the source at the listed lines for the "
+    "statement"
+)
+DEPTH_LIMITED_LIMITATION = (
+    "the depth limit stopped the walk with matching edges still unexplored"
+)
+TRUNCATED_LIMITATION = (
+    "the node limit stopped the walk before every reachable indexed node was included"
+)
+GAPS_TRUNCATED_LIMITATION = "more unresolved names were found than the gap limit lists"
+
+
+class TraceLimits(BaseModel):
+    max_depth: int
+    max_nodes: int
+    max_gaps: int
+
+
+class TraceEdge(BaseModel):
+    from_id: str
+    relation_type: Literal["CALL", "DEFINES", "IMPORTS", "INHERITS", "OVERRIDES"]
+    to_id: str
+    evidence: EdgeEvidence
+
+
+class TraceHop(BaseModel):
+    depth: int = Field(description="Edges from the start, at least 1.")
+    parent_id: str = Field(
+        description="The node this one was first reached from (a start or a hop)."
+    )
+    node: RelationshipAnchor
+    edge: TraceEdge = Field(
+        description="The first edge that reached this node, in stored orientation."
+    )
+
+
+class TraceGap(BaseModel):
+    parent_id: str
+    relation_type: Literal["CALL", "DEFINES", "IMPORTS", "INHERITS", "OVERRIDES"]
+    reason: Literal["unresolved_name", "unresolved_import_root"] = Field(
+        description=(
+            "The index could not bind this name to an indexed node. It does not "
+            "say the name is external or where it is defined."
+        )
+    )
+    symbolic_label: Optional[str] = None
+    call_sites: Optional[list[int]] = None
+    call_site_count: Optional[int] = None
+    call_sites_truncated: Optional[bool] = None
+
+    @model_serializer(mode="wrap")
+    def _drop_absent(self, handler):
+        return {k: v for k, v in handler(self).items() if v is not None}
+
+
+class ProductTrace(BaseModel):
+    repo_id: str
+    generation_id: str
+    commit_sha: Optional[str] = None
+    start: RelationshipAnchor
+    direction: Literal["outgoing", "incoming"]
+    relation_types: list[str]
+    limits: TraceLimits
+    hops: list[TraceHop]
+    gaps: list[TraceGap]
+    depth_limited: bool = Field(
+        description=(
+            "True only when an unexplored matching edge was cut off by max_depth."
+        )
+    )
+    truncated: bool = Field(
+        description=(
+            "True only when max_nodes stopped the walk before an unvisited "
+            "indexed node."
+        )
+    )
+    gaps_truncated: bool
+    limited_visibility: bool = Field(
+        description=(
+            "True when at least one edge was left out because an endpoint is not "
+            "available to this operation. Carries no count and no identity."
+        )
+    )
+    envelope: EvidenceEnvelope
+
+
+def _bounded(name: str, value: int, default_ceiling: int) -> int:
+    if type(value) is not int or not 1 <= value <= default_ceiling:
+        raise ProductFailure(
+            "invalid_request", 400, f"{name} must be between 1 and {default_ceiling}"
+        )
+    return value
+
+
+def _trace_walk(graph, canonical_id, direction, types, max_depth, max_nodes):
+    anchor = product_graph.resolve_anchor(graph, canonical_id)
+    if anchor is None:
+        raise _not_found()
+    try:
+        return product_graph.trace(
+            graph, anchor, direction, types, max_depth, max_nodes
+        )
+    except product_graph.TooManyEdges as exc:
+        raise ProductFailure(
+            "resource_limit",
+            413,
+            "the trace would examine too many recorded edges; "
+            "select fewer types or a smaller depth",
+            {
+                "limit": "edges",
+                "measured": exc.measured,
+                "allowed": product_graph.MAX_TRACE_SCAN,
+            },
+        ) from exc
+
+
+def _anchor_model(info: product_graph.AnchorInfo) -> RelationshipAnchor:
+    return RelationshipAnchor(
+        canonical_id=info.canonical_id, path=info.path, symbol_path=info.symbol_path
+    )
+
+
+def _trace_hop(hop: product_graph.TraceHop) -> TraceHop:
+    edge = hop.edge
+    return TraceHop(
+        depth=hop.depth,
+        parent_id=hop.parent_id,
+        node=_anchor_model(hop.node),
+        edge=TraceEdge(
+            from_id=edge.from_id,
+            relation_type=edge.relation_type,  # type: ignore[arg-type]
+            to_id=edge.to_id,
+            evidence=EdgeEvidence(**edge.evidence),
+        ),
+    )
+
+
+def _trace_gap(gap: product_graph.TraceGap) -> TraceGap:
+    return TraceGap(
+        parent_id=gap.parent_id,
+        relation_type=gap.relation_type,  # type: ignore[arg-type]
+        reason=gap.reason,  # type: ignore[arg-type]
+        symbolic_label=gap.symbolic_label,
+        **gap.evidence,
+    )
+
+
+def _trace_limitations(result: product_graph.TraceResult) -> list[str]:
+    out = [TRACE_LIMITATION]
+    out += [_NOTE_TEXT[n] for n in sorted(result.notes)]
+    for flag, text in (
+        (result.depth_limited, DEPTH_LIMITED_LIMITATION),
+        (result.truncated, TRUNCATED_LIMITATION),
+        (result.gaps_truncated, GAPS_TRUNCATED_LIMITATION),
+        (result.limited_visibility, LIMITED_VISIBILITY_LIMITATION),
+    ):
+        if flag:
+            out.append(text)
+    return out
+
+
+@router.get("/repos/{repo_id}/trace", response_model=ProductTrace, responses=ERRORS)
+async def trace(
+    repo_id: str,
+    generation_id: str,
+    canonical_id: str,
+    direction: str = "outgoing",
+    relation_types: Optional[list[str]] = Query(default=None),
+    max_depth: int = product_graph.TRACE_DEFAULT_DEPTH,
+    max_nodes: int = product_graph.TRACE_DEFAULT_NODES,
+):
+    """A bounded first-discovery tree of recorded edges around one exact anchor."""
+    try:
+        started = monotonic()
+        deadline = started + REQUEST_DEADLINE_SECONDS
+        repo = _canonical_uuid("repo_id", repo_id)
+        gen = _canonical_uuid("generation_id", generation_id)
+        anchor_id = _text("canonical_id", canonical_id, MAX_QUERY_CHARS)
+        if direction not in DIRECTIONS:
+            raise ProductFailure(
+                "invalid_request", 400, "direction must be outgoing or incoming"
+            )
+        types = _relation_types(relation_types)
+        depth = _bounded("max_depth", max_depth, product_graph.TRACE_MAX_DEPTH)
+        nodes = _bounded("max_nodes", max_nodes, product_graph.TRACE_MAX_NODES)
+
+        access = get_access()
+        graph_wait = max(0.0, deadline - monotonic() - GRAPH_WAIT_HOLDBACK_SECONDS)
+        graph = await _graph_call(
+            access.acquire, repo, gen, graph_wait, until=monotonic() + graph_wait + 1.0
+        )
+        try:
+            result = await _within(
+                deadline - FINAL_CHECK_RESERVE_SECONDS,
+                lambda: asyncio.to_thread(
+                    _trace_walk, graph, anchor_id, direction, types, depth, nodes
+                ),
+            )
+        except ProductFailure as exc:
+            if exc.code == "not_found":
+                # A generation that has moved on is `stale`, whatever was asked.
+                await _graph_call(access.ensure_current, repo, gen, until=deadline)
+            raise
+        commit, commit_notes = await _commit(
+            repo, gen, deadline - FINAL_CHECK_RESERVE_SECONDS
+        )
+        partial = (
+            result.depth_limited
+            or result.truncated
+            or result.gaps_truncated
+            or result.limited_visibility
+            or bool(result.notes)
+        )
+        env = envelope.EvidenceEnvelope(
+            repo_id=repo,
+            generation_id=gen,
+            commit_sha=commit,
+            coverage="partial" if partial else "complete",
+            limitations=[*_trace_limitations(result), *commit_notes],
+        )
+        await _graph_call(access.ensure_current, repo, gen, until=deadline)
+        return ProductTrace(
+            repo_id=repo,
+            generation_id=gen,
+            commit_sha=env.commit_sha,
+            start=_anchor_model(result.start),
+            direction=direction,  # type: ignore[arg-type]
+            relation_types=list(result.relation_types),
+            limits=TraceLimits(
+                max_depth=result.max_depth,
+                max_nodes=result.max_nodes,
+                max_gaps=result.max_gaps,
+            ),
+            hops=[_trace_hop(h) for h in result.hops],
+            gaps=[_trace_gap(g) for g in result.gaps],
+            depth_limited=result.depth_limited,
+            truncated=result.truncated,
+            gaps_truncated=result.gaps_truncated,
+            limited_visibility=result.limited_visibility,
+            envelope=env,
+        )
+    except ProductFailure as exc:
+        return failure_response(exc)
+    except Exception:
+        return unexpected_failure_response()

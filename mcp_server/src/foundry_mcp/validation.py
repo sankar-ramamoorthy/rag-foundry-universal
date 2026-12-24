@@ -73,6 +73,9 @@ DIRECTIONS = ("outgoing", "incoming")
 RELATION_TYPES = ("CALL", "DEFINES", "IMPORTS", "INHERITS", "OVERRIDES")
 DEFAULT_RELATION_TYPES = ("CALL",)
 RELATIONSHIPS_DEFAULT, RELATIONSHIPS_MAX = 10, 50
+TRACE_DEPTH_DEFAULT, TRACE_DEPTH_MAX = 2, 6
+TRACE_NODES_DEFAULT, TRACE_NODES_MAX = 12, 30
+TRACE_GAPS_MAX = 50
 
 
 def require_direction(value: object) -> str:
@@ -113,6 +116,17 @@ def require_limit(value: object, default: int, maximum: int) -> int:
         raise invalid_request("limit must be an integer.")
     if value < 1 or value > maximum:
         raise invalid_request(f"limit must be between 1 and {maximum}.")
+    return value
+
+
+def require_bounded(value: object, name: str, default: int, maximum: int) -> int:
+    """An optional integer in 1..maximum (a trace's depth or node limit)."""
+    if value is None:
+        return default
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise invalid_request(f"{name} must be an integer.")
+    if value < 1 or value > maximum:
+        raise invalid_request(f"{name} must be between 1 and {maximum}.")
     return value
 
 

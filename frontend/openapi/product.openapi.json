@@ -3085,6 +3085,103 @@
         "title": "ProductSymbols",
         "type": "object"
       },
+      "ProductTrace": {
+        "properties": {
+          "commit_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit Sha"
+          },
+          "depth_limited": {
+            "description": "True only when an unexplored matching edge was cut off by max_depth.",
+            "title": "Depth Limited",
+            "type": "boolean"
+          },
+          "direction": {
+            "enum": [
+              "outgoing",
+              "incoming"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "envelope": {
+            "$ref": "#/components/schemas/EvidenceEnvelope"
+          },
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/TraceGap"
+            },
+            "title": "Gaps",
+            "type": "array"
+          },
+          "gaps_truncated": {
+            "title": "Gaps Truncated",
+            "type": "boolean"
+          },
+          "generation_id": {
+            "title": "Generation Id",
+            "type": "string"
+          },
+          "hops": {
+            "items": {
+              "$ref": "#/components/schemas/TraceHop"
+            },
+            "title": "Hops",
+            "type": "array"
+          },
+          "limited_visibility": {
+            "description": "True when at least one edge was left out because an endpoint is not available to this operation. Carries no count and no identity.",
+            "title": "Limited Visibility",
+            "type": "boolean"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/TraceLimits"
+          },
+          "relation_types": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Relation Types",
+            "type": "array"
+          },
+          "repo_id": {
+            "title": "Repo Id",
+            "type": "string"
+          },
+          "start": {
+            "$ref": "#/components/schemas/RelationshipAnchor"
+          },
+          "truncated": {
+            "description": "True only when max_nodes stopped the walk before an unvisited indexed node.",
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "repo_id",
+          "generation_id",
+          "start",
+          "direction",
+          "relation_types",
+          "limits",
+          "hops",
+          "gaps",
+          "depth_limited",
+          "truncated",
+          "gaps_truncated",
+          "limited_visibility",
+          "envelope"
+        ],
+        "title": "ProductTrace",
+        "type": "object"
+      },
       "Rates": {
         "properties": {
           "input_per_million": {
@@ -3706,6 +3803,174 @@
         "title": "Target",
         "type": "object"
       },
+      "TraceEdge": {
+        "properties": {
+          "evidence": {
+            "$ref": "#/components/schemas/EdgeEvidence"
+          },
+          "from_id": {
+            "title": "From Id",
+            "type": "string"
+          },
+          "relation_type": {
+            "enum": [
+              "CALL",
+              "DEFINES",
+              "IMPORTS",
+              "INHERITS",
+              "OVERRIDES"
+            ],
+            "title": "Relation Type",
+            "type": "string"
+          },
+          "to_id": {
+            "title": "To Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_id",
+          "relation_type",
+          "to_id",
+          "evidence"
+        ],
+        "title": "TraceEdge",
+        "type": "object"
+      },
+      "TraceGap": {
+        "properties": {
+          "call_site_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Site Count"
+          },
+          "call_sites": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Sites"
+          },
+          "call_sites_truncated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Sites Truncated"
+          },
+          "parent_id": {
+            "title": "Parent Id",
+            "type": "string"
+          },
+          "reason": {
+            "description": "The index could not bind this name to an indexed node. It does not say the name is external or where it is defined.",
+            "enum": [
+              "unresolved_name",
+              "unresolved_import_root"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "relation_type": {
+            "enum": [
+              "CALL",
+              "DEFINES",
+              "IMPORTS",
+              "INHERITS",
+              "OVERRIDES"
+            ],
+            "title": "Relation Type",
+            "type": "string"
+          },
+          "symbolic_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbolic Label"
+          }
+        },
+        "required": [
+          "parent_id",
+          "relation_type",
+          "reason"
+        ],
+        "title": "TraceGap",
+        "type": "object"
+      },
+      "TraceHop": {
+        "properties": {
+          "depth": {
+            "description": "Edges from the start, at least 1.",
+            "title": "Depth",
+            "type": "integer"
+          },
+          "edge": {
+            "$ref": "#/components/schemas/TraceEdge",
+            "description": "The first edge that reached this node, in stored orientation."
+          },
+          "node": {
+            "$ref": "#/components/schemas/RelationshipAnchor"
+          },
+          "parent_id": {
+            "description": "The node this one was first reached from (a start or a hop).",
+            "title": "Parent Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "depth",
+          "parent_id",
+          "node",
+          "edge"
+        ],
+        "title": "TraceHop",
+        "type": "object"
+      },
+      "TraceLimits": {
+        "properties": {
+          "max_depth": {
+            "title": "Max Depth",
+            "type": "integer"
+          },
+          "max_gaps": {
+            "title": "Max Gaps",
+            "type": "integer"
+          },
+          "max_nodes": {
+            "title": "Max Nodes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_depth",
+          "max_nodes",
+          "max_gaps"
+        ],
+        "title": "TraceLimits",
+        "type": "object"
+      },
       "Usage": {
         "properties": {
           "budget": {
@@ -3824,7 +4089,7 @@
   },
   "info": {
     "title": "Foundry product API",
-    "version": "0.13.0"
+    "version": "0.14.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -6031,6 +6296,176 @@
           }
         },
         "summary": "Symbols",
+        "tags": [
+          "product"
+        ]
+      }
+    },
+    "/v1/product/repos/{repo_id}/trace": {
+      "get": {
+        "description": "A bounded first-discovery tree of recorded edges around one exact anchor.",
+        "operationId": "trace_v1_product_repos__repo_id__trace_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repo_id",
+            "required": true,
+            "schema": {
+              "title": "Repo Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "generation_id",
+            "required": true,
+            "schema": {
+              "title": "Generation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "canonical_id",
+            "required": true,
+            "schema": {
+              "title": "Canonical Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "direction",
+            "required": false,
+            "schema": {
+              "default": "outgoing",
+              "title": "Direction",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "relation_types",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Relation Types"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_depth",
+            "required": false,
+            "schema": {
+              "default": 2,
+              "title": "Max Depth",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_nodes",
+            "required": false,
+            "schema": {
+              "default": 12,
+              "title": "Max Nodes",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductTrace"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "416": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Requested Range Not Satisfiable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Trace",
         "tags": [
           "product"
         ]

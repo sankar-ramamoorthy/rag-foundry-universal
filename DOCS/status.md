@@ -55,13 +55,15 @@ graph traversal stays in [#572](https://github.com/sankar-ramamoorthy/rag-foundr
 S0 (foundations on synthetic fixtures) was conditionally approved and its two review
 findings are fixed; S1 (the `symbols` route and `find_symbols`, product API 0.12.0) is
 accepted after independent verification; S2 (the `relationships` route and
-`get_relationships`, product API 0.13.0, with the #572 characterization note) is done
-locally on synthetic fixtures and awaits independent review before S3; nothing is pushed
-and no live repository was used. Evidence:
+`get_relationships`, product API 0.13.0, with the #572 characterization note) is
+accepted and its four review findings are fixed; S1 and S2 are on PR #587; S3 (the
+`trace` route and `trace_symbol`, product API 0.14.0) is built locally on synthetic
+fixtures, independent of S4; no live repository was used. Evidence:
 [S0 characterization, measurements and limits](/DOCS/test_results/2026-12-23-578-s0-foundations.md),
 [S1 route, tool, event-loop and deadline measurements](/DOCS/test_results/2026-12-23-578-s1-symbols.md),
 [#572 edge characterization](/DOCS/test_results/2026-12-23-572-trace-edge-characterization.md),
-[S2 relationships](/DOCS/test_results/2026-12-23-578-s2-relationships.md).
+[S2 relationships](/DOCS/test_results/2026-12-23-578-s2-relationships.md),
+[S3 trace](/DOCS/test_results/2026-12-23-578-s3-trace.md).
 
 ## Readable configuration and manifest files (2026-12-21)
 

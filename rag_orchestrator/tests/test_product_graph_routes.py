@@ -18,7 +18,7 @@ from jsonschema import Draft202012Validator
 from shared.declaration_navigation import DeclarationPage  # noqa: F401
 
 from src.api.v1 import product_graph_routes as routes
-from src.api.v1 import product_openapi
+from src.api.v1 import product_openapi, product_routes
 from src.api.v1.main import app
 from src.core import envelope
 from src.retrieval.codebase_queries import CodebaseGraph, GraphSnapshotError, Node
@@ -503,7 +503,7 @@ def test_a_real_response_validates_against_the_published_schema(world):
     schema = op["responses"]["200"]["content"]["application/json"]["schema"]
     resolver_schema = {**schema, "components": artifact["components"]}
     Draft202012Validator(resolver_schema).validate(body)
-    assert artifact["info"]["version"] == "0.13.0"
+    assert artifact["info"]["version"] == product_routes.PRODUCT_API_VERSION
 
 
 # --- S1 review, finding 1: the whole budget is enforced ---

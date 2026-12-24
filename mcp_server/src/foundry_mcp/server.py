@@ -27,6 +27,7 @@ from .tools import (
     open_repository,
     orient_repository,
     read_source,
+    trace_symbol,
 )
 from .tools.common import Deps, Outcome
 
@@ -63,6 +64,8 @@ async def _respond(
             if fewer is None
             else lambda n: (lambda s, e: ({**s, "ok": True}, e))(*fewer(n)),
             outcome.records,
+            outcome.knob,
+            outcome.floor,
         )
     except ToolFailure as failure:
         # Only the code is logged: never a path, text, secret or cursor (FR-028).
@@ -212,6 +215,35 @@ def build_server(
                 relation_types,
                 limit,
                 cursor,
+            ),
+            _request_id(ctx),
+        )
+
+    @mcp.tool(
+        name="trace_symbol",
+        description=trace_symbol.DESCRIPTION,
+        annotations=_READ_ONLY,
+    )
+    async def trace_symbol_tool(
+        ctx: Context,
+        repo_id: str,
+        generation_id: str,
+        canonical_id: str,
+        direction: str | None = None,
+        relation_types: list[str] | None = None,
+        max_depth: int | None = None,
+        max_nodes: int | None = None,
+    ) -> CallToolResult:
+        return await _respond(
+            lambda: trace_symbol.run(
+                deps,
+                repo_id,
+                generation_id,
+                canonical_id,
+                direction,
+                relation_types,
+                max_depth,
+                max_nodes,
             ),
             _request_id(ctx),
         )

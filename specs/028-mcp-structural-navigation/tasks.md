@@ -57,9 +57,9 @@ Format: `- [ ] ID [P] [Story] description with path`. `[P]` = can run in paralle
 
 ## Phase 4: S3 `trace` and `trace_symbol` (NOT STARTED)
 
-- [ ] T040 Contract tests; product trace function with the documented first-parent rule, placeholders as gaps outside `max_nodes` with their own cap, the three indicators, gap site fields (FR-025). C1 to C5 including the differential test against the legacy walk on the subset where they must agree. `rag_orchestrator/src/retrieval/product_graph.py`.
-- [ ] T041 Route (0.14.0) and adapter tool `trace_symbol` (no continuation). `mcp_server/`.
-- [ ] T042 Review gate.
+- [X] T040 Contract tests; product trace function with the documented first-parent rule, placeholders as gaps outside `max_nodes` with their own cap, the three indicators, gap site fields (FR-025). C1 to C5 including the differential test against the legacy walk on the subset where they must agree. `rag_orchestrator/src/retrieval/product_graph.py`.
+- [X] T041 Route (0.14.0) and adapter tool `trace_symbol` (no continuation). `mcp_server/`.
+- [ ] T042 Review gate: by the owner's call (Codex no longer gates slices).
 
 ## Phase 5: S4 Closeout (NOT STARTED)
 
