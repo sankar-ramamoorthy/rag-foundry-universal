@@ -93,7 +93,11 @@ SINGLE_RECORD_TOO_LARGE = (
 
 
 def fitting_advice(
-    fewer: Fewer, records: int, request_id: int | str = _FALLBACK_REQUEST_ID
+    fewer: Fewer,
+    records: int,
+    request_id: int | str = _FALLBACK_REQUEST_ID,
+    knob: str = "limit",
+    floor: str = SINGLE_RECORD_TOO_LARGE,
 ) -> str:
     """The largest limit below `records` whose page fits BOTH budgets, measured
     the way the real answer is (evidence size, and the complete response as
@@ -104,8 +108,8 @@ def fitting_advice(
         if serialized_size(evidence) > EVIDENCE_BUDGET:
             continue
         if wire_size(_result(structured), request_id) <= TOTAL_BUDGET:
-            return f"Use limit {count} or smaller."
-    return SINGLE_RECORD_TOO_LARGE
+            return f"Use {knob} {count} or smaller."
+    return floor
 
 
 def enforce(
@@ -115,6 +119,8 @@ def enforce(
     request_id: int | str = _FALLBACK_REQUEST_ID,
     fewer: Fewer | None = None,
     records: int = 0,
+    knob: str = "limit",
+    floor: str = SINGLE_RECORD_TOO_LARGE,
 ) -> CallToolResult:
     """Check both budgets and return the result exactly as it will be sent.
 
@@ -126,7 +132,7 @@ def enforce(
     if evidence_size <= EVIDENCE_BUDGET and total <= TOTAL_BUDGET:
         return result
     if fewer is not None:
-        how_to_ask_for_less = fitting_advice(fewer, records, request_id)
+        how_to_ask_for_less = fitting_advice(fewer, records, request_id, knob, floor)
     if evidence_size > EVIDENCE_BUDGET:
         raise refuse("evidence", EVIDENCE_BUDGET, evidence_size, how_to_ask_for_less)
     raise refuse("total", TOTAL_BUDGET, total, how_to_ask_for_less)

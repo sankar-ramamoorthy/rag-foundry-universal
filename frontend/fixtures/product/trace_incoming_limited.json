@@ -1,0 +1,71 @@
+{
+  "description": "Incoming trace stopped by both limits: depth_limited and truncated.",
+  "request": {
+    "method": "GET",
+    "path": "/v1/product/repos/{repo_id}/trace"
+  },
+  "status": 200,
+  "body": {
+    "repo_id": "00000000-0000-4000-8000-000000000001",
+    "generation_id": "00000000-0000-4000-8000-000000000002",
+    "commit_sha": null,
+    "start": {
+      "canonical_id": "a.py#Client.send",
+      "path": "a.py",
+      "symbol_path": "Client.send"
+    },
+    "direction": "incoming",
+    "relation_types": [
+      "CALL"
+    ],
+    "limits": {
+      "max_depth": 1,
+      "max_nodes": 1,
+      "max_gaps": 50
+    },
+    "hops": [
+      {
+        "depth": 1,
+        "parent_id": "a.py#Client.send",
+        "node": {
+          "canonical_id": "b.py#caller1",
+          "path": "b.py",
+          "symbol_path": "caller1"
+        },
+        "edge": {
+          "from_id": "b.py#caller1",
+          "relation_type": "CALL",
+          "to_id": "a.py#Client.send",
+          "evidence": {
+            "call_sites": [
+              10,
+              10,
+              12
+            ],
+            "call_site_count": 3,
+            "call_sites_truncated": false,
+            "confidence": 1.0
+          }
+        }
+      }
+    ],
+    "gaps": [],
+    "depth_limited": false,
+    "truncated": true,
+    "gaps_truncated": false,
+    "limited_visibility": true,
+    "envelope": {
+      "schema_version": "1",
+      "repo_id": "00000000-0000-4000-8000-000000000001",
+      "generation_id": "00000000-0000-4000-8000-000000000002",
+      "commit_sha": null,
+      "coverage": "partial",
+      "limitations": [
+        "this is the bounded first-discovery tree of recorded edges from the start, each node attributed to the first edge that reached it: not every path, not all callers or callees, not an execution order and not an impact assessment; unresolved names are listed as gaps and are not followed; a node absent here is not thereby unreachable; read the source at the listed lines for the statement",
+        "the node limit stopped the walk before every reachable indexed node was included",
+        "some recorded edges are not shown because an endpoint is not available to this operation",
+        "commit_sha not recorded for this generation"
+      ]
+    }
+  }
+}

@@ -42,7 +42,7 @@ def test_artifact_is_the_pinned_product_api(spec):
     digest = hashlib.sha256(
         ARTIFACT.read_bytes().replace(b"\r\n", b"\n")  # LF-normalised
     ).hexdigest()
-    assert spec["info"]["version"] == "0.13.0"
+    assert spec["info"]["version"] == "0.14.0"
     assert digest == PINNED.read_text().split()[0], (
         "the published product API changed: review the adapter against it, "
         "then update PRODUCT_API.sha256"
@@ -64,6 +64,15 @@ ROUTES = {
         "relation_types",
         "limit",
         "cursor",
+    ],
+    "trace": [
+        "repo_id",
+        "generation_id",
+        "canonical_id",
+        "direction",
+        "relation_types",
+        "max_depth",
+        "max_nodes",
     ],
 }
 
@@ -122,6 +131,27 @@ VARIANTS = [
         {**Q, "canonical_id": "httpx/_client.py", "relation_types": "IMPORTS"},
     ),
     ("relationships", {**Q, "canonical_id": "httpx/_client.py#Client._send"}),  # none
+    # trace: hops with evidence, gaps with call sites, both limits, both directions
+    ("trace", {**Q, "canonical_id": "httpx/_client.py#Client.get"}),
+    (
+        "trace",
+        {**Q, "canonical_id": "httpx/_client.py#Client.get", "direction": "incoming"},
+    ),
+    (
+        "trace",
+        {
+            **Q,
+            "canonical_id": "httpx/_client.py#Client",
+            "relation_types": "CALL,DEFINES,INHERITS",
+            "max_depth": "1",
+            "max_nodes": "1",
+        },
+    ),
+    (
+        "trace",
+        {**Q, "canonical_id": "httpx/_client.py", "relation_types": "IMPORTS"},
+    ),
+    ("trace", {**Q, "canonical_id": "httpx/_client.py#Client._send"}),  # none reached
 ]
 
 
@@ -311,6 +341,11 @@ PAIRS = {
     "RelationshipAnchor": "RelationshipAnchor",
     "EdgeEvidence": "EdgeEvidence",
     "ImportedName": "ImportedName",
+    "Trace": "ProductTrace",
+    "TraceLimits": "TraceLimits",
+    "TraceEdge": "TraceEdge",
+    "TraceHop": "TraceHop",
+    "TraceGap": "TraceGap",
 }
 BY_ARTIFACT = {v: k for k, v in PAIRS.items()}
 

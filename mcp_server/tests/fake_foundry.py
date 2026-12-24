@@ -44,6 +44,7 @@ _RESPONSE_SCHEMAS = {
     "source": "ProductSource",
     "symbols": "ProductSymbols",
     "relationships": "ProductRelationships",
+    "trace": "ProductTrace",
 }
 
 
@@ -441,11 +442,111 @@ class FakeFoundry:
             return self.decls_response(q, gen)
         if route == "source":
             return self.source_response(q, gen)
-        if route == "symbols":
-            return self.symbols_response(q, gen)
-        if route == "relationships":
-            return self.relationships_response(q, gen)
+        graph_routes = {
+            "symbols": self.symbols_response,
+            "relationships": self.relationships_response,
+            "trace": self.trace_response,
+        }
+        if route in graph_routes:
+            return graph_routes[route](q, gen)
         return self.error(404, "not_found")
+
+    def trace_response(self, q: dict[str, str], gen: str) -> httpx.Response:
+        """A first-discovery tree over EDGES: breadth first, relation types
+        alphabetical, neighbours by identity; placeholders are gaps."""
+        anchor = q["canonical_id"]
+        if anchor not in EDGE_ANCHORS and anchor not in {
+            f"{p}#{s}" for p, s, *_ in SYMBOLS
+        }:
+            return self.error(404, "not_found", "no such entity in this generation")
+        way = q.get("direction", "outgoing")
+        types = sorted(set(q.get("relation_types", "CALL").split(",")))
+        max_depth = int(q.get("max_depth", "2"))
+        max_nodes = int(q.get("max_nodes", "12"))
+        seen, hops, gaps = {anchor}, [], []
+        truncated = depth_limited = False
+        queue = [(anchor, 0)]
+        while queue and not truncated:
+            node, depth = queue.pop(0)
+            near = [
+                (rel, frm, to, ev)
+                for rel in types
+                for frm, to, r, ev in sorted(EDGES, key=lambda e: (e[0], e[1]))
+                if r == rel and (frm if way == "outgoing" else to) == node
+            ]
+            for rel, frm, to, ev in sorted(
+                near, key=lambda e: (e[0], e[2] if way == "outgoing" else e[1])
+            ):
+                far = to if way == "outgoing" else frm
+                if depth >= max_depth:
+                    depth_limited = (
+                        depth_limited or _is_placeholder(far) or far not in seen
+                    )
+                    continue
+                if _is_placeholder(far):
+                    gaps.append(self._gap(node, rel, far, ev))
+                elif far not in seen:
+                    if len(hops) >= max_nodes:
+                        truncated = True
+                        break
+                    seen.add(far)
+                    hops.append(self._hop(depth + 1, node, frm, rel, to, far, ev))
+                    queue.append((far, depth + 1))
+        path = anchor.split("#", 1)[0]
+        symbol = anchor.split("#", 1)[1] if "#" in anchor else None
+        return httpx.Response(
+            200,
+            json={
+                "repo_id": REPO_ID,
+                "generation_id": gen,
+                "commit_sha": COMMIT,
+                "start": {"canonical_id": anchor, "path": path, "symbol_path": symbol},
+                "direction": way,
+                "relation_types": types,
+                "limits": {
+                    "max_depth": max_depth,
+                    "max_nodes": max_nodes,
+                    "max_gaps": 50,
+                },
+                "hops": hops,
+                "gaps": gaps,
+                "depth_limited": depth_limited,
+                "truncated": truncated,
+                "gaps_truncated": False,
+                "limited_visibility": False,
+                "envelope": self.envelope(gen),
+            },
+        )
+
+    @staticmethod
+    def _hop(depth, parent, frm, rel, to, far, ev) -> dict[str, Any]:
+        path = far.split("#", 1)[0]
+        symbol = far.split("#", 1)[1] if "#" in far else None
+        return {
+            "depth": depth,
+            "parent_id": parent,
+            "node": {"canonical_id": far, "path": path, "symbol_path": symbol},
+            "edge": {"from_id": frm, "relation_type": rel, "to_id": to, "evidence": ev},
+        }
+
+    @staticmethod
+    def _gap(parent, rel, far, ev) -> dict[str, Any]:
+        gap = {
+            "parent_id": parent,
+            "relation_type": rel,
+            "reason": "unresolved_import_root"
+            if far.startswith("EXTERNAL_MODULE:")
+            else "unresolved_name",
+            "symbolic_label": far.split(":", 1)[1],
+        }
+        if rel == "CALL":
+            gap.update(
+                {
+                    k: ev[k]
+                    for k in ("call_sites", "call_site_count", "call_sites_truncated")
+                }
+            )
+        return gap
 
     def relationships_response(self, q: dict[str, str], gen: str) -> httpx.Response:
         anchor = q["canonical_id"]

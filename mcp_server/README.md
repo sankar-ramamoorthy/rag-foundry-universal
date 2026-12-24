@@ -17,6 +17,7 @@ reads no database, calls no model, and adds no Foundry endpoint.
 | `read_source` | `/source` | exact text for a line range (at most 200 lines) |
 | `find_symbols` | `/symbols` | exact-name lookup of indexed code symbols (spec 028); needs `structural_metadata_approved` |
 | `get_relationships` | `/relationships` | the recorded direct typed edges around one exact entity (spec 028); needs `structural_metadata_approved` |
+| `trace_symbol` | `/trace` | a bounded first-discovery tree of recorded edges from one exact entity (spec 028); needs `structural_metadata_approved` |
 
 `find_symbols` is the first structural tool ([spec 028](../specs/028-mcp-structural-navigation/spec.md),
 issue #578). `resolution` (none, unique, ambiguous) and `candidate_count` describe the
@@ -34,7 +35,17 @@ proof of an external dependency) and evidence only where recorded (call sites ar
 caller's lines, at most 64 with the exact count). A missing edge is not proof there is no
 call. An over-budget page is refused with the largest limit that fits.
 
-Not in this increment: trace, impact, retrieval, Ask, Investigate,
+`trace_symbol` walks recorded edges breadth first from one exact `canonical_id` and
+returns a FIRST-DISCOVERY TREE, not every edge: each node is attributed to the first
+edge that reached it (use `get_relationships` for all direct edges). `max_depth`
+(default 2, maximum 6) and `max_nodes` (default 12, maximum 30) are reported
+separately as `depth_limited` and `truncated`; a name the index could not bind is a
+gap (with its call sites for a CALL), never a node, never followed, and not proof of
+an external dependency. There is no continuation: to go further, start a new trace
+from a node at the edge of the last one. An over-budget trace is refused with the
+largest `max_nodes` that fits, or says plainly that none does.
+
+Not in this increment: impact, retrieval, Ask, Investigate,
 repository listing, anything that writes.
 
 ## Before you use it: what you are approving
@@ -122,6 +133,7 @@ you approved above.
 
 - `find_files` default 20, maximum 50. `list_declarations` default 20, maximum 64.
   `find_symbols` and `get_relationships` default 10, maximum 50.
+  `trace_symbol` `max_depth` default 2 (maximum 6), `max_nodes` default 12 (maximum 30).
   `read_source` defaults to 80 lines from `start_line` (1) and allows at most 200.
 - A result over 24 KiB of evidence or 64 KiB in total is refused with the measured size
   and how to ask for less. It is never clipped. The total is the complete JSON-RPC

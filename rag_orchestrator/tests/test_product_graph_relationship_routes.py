@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 
 from src.api.v1 import product_graph_routes as routes
-from src.api.v1 import product_openapi
+from src.api.v1 import product_openapi, product_routes
 from src.api.v1.main import app
 from src.core import envelope
 from src.retrieval import product_graph
@@ -566,7 +566,7 @@ def test_a_real_response_validates_against_the_published_schema(world):
         get("a.py", relation_types=["IMPORTS", "DEFINES"]).json(),
     ):
         validator.validate(body)
-    assert artifact["info"]["version"] == "0.13.0"
+    assert artifact["info"]["version"] == product_routes.PRODUCT_API_VERSION
 
 
 FIXTURES = Path(__file__).resolve().parents[2] / "frontend" / "fixtures" / "product"

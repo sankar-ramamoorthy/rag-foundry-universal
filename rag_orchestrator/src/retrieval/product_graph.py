@@ -19,6 +19,7 @@ export carried ranges, with no re-ingestion.
 """
 
 from bisect import bisect_right
+from collections import deque
 from dataclasses import dataclass
 from enum import Enum
 from typing import Callable, Optional
@@ -506,9 +507,7 @@ def _inherit_evidence(meta: dict, notes: set[str]) -> dict:
     evidence: dict = {}
     bases = meta.get("bases")
     if bases is not None:
-        if isinstance(bases, list) and all(
-            _text(b) for b in bases[:EVIDENCE_LIST_CAP]
-        ):
+        if isinstance(bases, list) and all(_text(b) for b in bases[:EVIDENCE_LIST_CAP]):
             evidence["bases"] = bases[:EVIDENCE_LIST_CAP]
             evidence["base_count"] = len(bases)
             evidence["bases_truncated"] = len(bases) > EVIDENCE_LIST_CAP
@@ -571,3 +570,209 @@ def describe_edges(
             )
         )
     return records, notes
+
+
+# --- S3: bounded trace -----------------------------------------------------------
+#
+# A breadth-first FIRST-DISCOVERY tree from one anchor: each node is attributed to
+# the first edge that reaches it, so it is not the set of edges (use `relationships`
+# for those). Written separately from the legacy `trace_impact.traced_path`, which is
+# left untouched; the differential test (C4) pins that the two agree wherever their
+# rules overlap. Differences by design: the order is independent of storage (relation
+# types alphabetical, neighbours by identity), placeholders are gaps outside the node
+# allowance and never traversed, withheld nodes are removed and only flagged.
+
+TRACE_DEFAULT_DEPTH, TRACE_MAX_DEPTH = 2, 6
+TRACE_DEFAULT_NODES, TRACE_MAX_NODES = 12, 30
+TRACE_MAX_GAPS = 50
+# The most visible edges one trace will examine in total (a work bound, not a result
+# bound: reaching it is a `resource_limit`, never a shortened tree).
+MAX_TRACE_SCAN = 100_000
+
+
+@dataclass(frozen=True)
+class TraceHop:
+    depth: int
+    parent_id: str
+    node: AnchorInfo
+    edge: EdgeRecord
+
+
+@dataclass(frozen=True)
+class TraceGap:
+    """An edge whose target the index could not bind: not a node, not traversed."""
+
+    parent_id: str
+    relation_type: str
+    reason: str  # a ResolutionState other than indexed_target
+    symbolic_label: Optional[str]
+    evidence: dict  # the FR-025 call-site fields for CALL, otherwise empty
+
+
+@dataclass(frozen=True)
+class TraceResult:
+    start: AnchorInfo
+    direction: str
+    relation_types: tuple[str, ...]
+    max_depth: int
+    max_nodes: int
+    max_gaps: int
+    hops: list[TraceHop]
+    gaps: list[TraceGap]
+    depth_limited: bool
+    truncated: bool
+    gaps_truncated: bool
+    limited_visibility: bool
+    notes: set[str]
+
+
+def _node_info(node: Node) -> AnchorInfo:
+    return AnchorInfo(node.canonical_id, node.file_path, classify(node).symbol_path)
+
+
+_PLACEHOLDERS = (NodeClass.PLACEHOLDER_SYMBOL, NodeClass.PLACEHOLDER_MODULE)
+
+
+class _Walk:
+    """The state of one trace; each step is a small method so the rules read
+    one at a time."""
+
+    def __init__(self, graph, start, direction, types, max_depth, max_nodes, max_gaps):
+        self.graph, self.start = graph, start
+        self.outgoing = direction == "outgoing"
+        self.direction, self.types = direction, types
+        self.max_depth, self.max_nodes, self.max_gaps = max_depth, max_nodes, max_gaps
+        self.visited = {start.canonical_id}
+        self.hops: list[TraceHop] = []
+        self.gaps: list[TraceGap] = []
+        self.notes: set[str] = set()
+        self.scanned = 0
+        self.depth_limited = self.truncated = False
+        self.gaps_truncated = self.limited = False
+
+    def neighbours(self, node: Node) -> list[tuple[str, Node, NodeClass]]:
+        table = node.out_edges if self.outgoing else node.in_edges
+        found: list[tuple[str, Node, NodeClass]] = []
+        for rel in self.types:
+            for other in sorted(table.get(rel, ()), key=lambda n: n.canonical_id):
+                classified = classify(other)
+                if not visible(classified, Role.ENDPOINT):
+                    self.limited = True  # removed whole: no count, no identity
+                    continue
+                found.append((rel, other, classified.kind))
+        if len(found) > MAX_EDGE_SCAN:
+            raise TooManyEdges(len(found))
+        self.scanned += len(found)
+        if self.scanned > MAX_TRACE_SCAN:
+            raise TooManyEdges(self.scanned)
+        return found
+
+    def has_frontier(self, node: Node) -> bool:
+        """An unexplored matching edge the depth limit cut off: a visible edge to
+        anything not yet reached. An unresolved name counts (it is unexplored); it
+        is never marked visited, so no separate test is needed for it."""
+        return any(
+            other.canonical_id not in self.visited
+            for _rel, other, _kind in self.neighbours(node)
+        )
+
+    def key(self, node: Node, rel: str, other: Node) -> EdgeKey:
+        if self.outgoing:
+            return EdgeKey(rel, node.canonical_id, other.canonical_id)
+        return EdgeKey(rel, other.canonical_id, node.canonical_id)
+
+    def record(self, key: EdgeKey) -> EdgeRecord:
+        [record], found = describe_edges(self.graph, [key])
+        self.notes |= found
+        return record
+
+    def add_gap(self, node: Node, rel: str, key: EdgeKey) -> None:
+        if len(self.gaps) >= self.max_gaps:
+            self.gaps_truncated = True
+            return
+        record = self.record(key)
+        sites = ("call_sites", "call_site_count", "call_sites_truncated")
+        evidence = {k: v for k, v in record.evidence.items() if k in sites}
+        self.gaps.append(
+            TraceGap(
+                node.canonical_id,
+                rel,
+                record.target_resolution,
+                record.symbolic_label,
+                evidence,
+            )
+        )
+
+    def add_hop(self, node: Node, depth: int, other: Node, key: EdgeKey) -> bool:
+        """Record `other` as reached from `node`; False when the node cap stops
+        the walk (an unvisited indexed node was kept out)."""
+        if len(self.hops) >= self.max_nodes:
+            self.truncated = True
+            return False
+        self.visited.add(other.canonical_id)
+        info = _node_info(other)
+        self.hops.append(TraceHop(depth + 1, node.canonical_id, info, self.record(key)))
+        return True
+
+    def expand(self, node: Node, depth: int, queue: deque) -> None:
+        for rel, other, kind in self.neighbours(node):
+            key = self.key(node, rel, other)
+            if kind in _PLACEHOLDERS:
+                self.add_gap(node, rel, key)
+            elif other.canonical_id in self.visited:
+                continue
+            elif not self.add_hop(node, depth, other, key):
+                return
+            else:
+                queue.append((other, depth + 1))
+
+    def run(self) -> TraceResult:
+        queue: deque[tuple[Node, int]] = deque(
+            [(self.graph.nodes[self.start.canonical_id], 0)]
+        )
+        while queue and not self.truncated:
+            node, depth = queue.popleft()
+            if depth >= self.max_depth:
+                self.depth_limited = self.depth_limited or self.has_frontier(node)
+            else:
+                self.expand(node, depth, queue)
+        if self.truncated:
+            # The walk stopped early, but a node waiting at the depth limit still
+            # says whether the depth limit also cut something off.
+            for node, depth in queue:
+                if depth >= self.max_depth and not self.depth_limited:
+                    self.depth_limited = self.has_frontier(node)
+        return TraceResult(
+            self.start,
+            self.direction,
+            self.types,
+            self.max_depth,
+            self.max_nodes,
+            self.max_gaps,
+            self.hops,
+            self.gaps,
+            self.depth_limited,
+            self.truncated,
+            self.gaps_truncated,
+            self.limited,
+            self.notes,
+        )
+
+
+def trace(
+    graph: CodebaseGraph,
+    start: AnchorInfo,
+    direction: str,
+    relation_types: tuple[str, ...],
+    max_depth: int,
+    max_nodes: int,
+    max_gaps: int = TRACE_MAX_GAPS,
+) -> TraceResult:
+    """The bounded first-discovery tree around `start` (spec 028 FR-030 to FR-034).
+
+    Order: depth, then discovery order, relation types alphabetical, neighbours by
+    canonical identity: independent of how the rows were stored. Raises
+    `TooManyEdges` when the walk would examine more than `MAX_TRACE_SCAN` visible
+    edges (or a single node has more than `MAX_EDGE_SCAN`)."""
+    types = tuple(sorted(set(relation_types)))
+    return _Walk(graph, start, direction, types, max_depth, max_nodes, max_gaps).run()

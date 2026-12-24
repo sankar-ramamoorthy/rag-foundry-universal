@@ -247,6 +247,53 @@ class Relationships(_Model):
     next_cursor: StrictStr | None = None
 
 
+class TraceLimits(_Model):
+    max_depth: StrictInt
+    max_nodes: StrictInt
+    max_gaps: StrictInt
+
+
+class TraceEdge(_Model):
+    from_id: StrictStr
+    relation_type: Literal["CALL", "DEFINES", "IMPORTS", "INHERITS", "OVERRIDES"]
+    to_id: StrictStr
+    evidence: EdgeEvidence
+
+
+class TraceHop(_Model):
+    depth: StrictInt
+    parent_id: StrictStr
+    node: RelationshipAnchor
+    edge: TraceEdge
+
+
+class TraceGap(_Model):
+    parent_id: StrictStr
+    relation_type: Literal["CALL", "DEFINES", "IMPORTS", "INHERITS", "OVERRIDES"]
+    reason: Literal["unresolved_name", "unresolved_import_root"]
+    symbolic_label: StrictStr | None = None
+    call_sites: list[StrictInt] | None = None
+    call_site_count: StrictInt | None = None
+    call_sites_truncated: StrictBool | None = None
+
+
+class Trace(_Model):
+    repo_id: StrictStr
+    generation_id: StrictStr
+    start: RelationshipAnchor
+    direction: Literal["outgoing", "incoming"]
+    relation_types: list[StrictStr]
+    limits: TraceLimits
+    hops: list[TraceHop]
+    gaps: list[TraceGap]
+    depth_limited: StrictBool
+    truncated: StrictBool
+    gaps_truncated: StrictBool
+    limited_visibility: StrictBool
+    envelope: Envelope
+    commit_sha: StrictStr | None = None
+
+
 def parse[M: _Model](model: type[M], body: object) -> M:
     """Validate an upstream body, or raise ``invalid_upstream``."""
     try:

@@ -11,7 +11,7 @@ from helpers import PIN, call, failed, ok
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
 
-async def test_exactly_seven_read_only_tools(server):
+async def test_exactly_eight_read_only_tools(server):
     async with Client(server) as c:
         tools = (await c.list_tools()).tools
     assert sorted(t.name for t in tools) == [
@@ -22,6 +22,7 @@ async def test_exactly_seven_read_only_tools(server):
         "open_repository",
         "orient_repository",
         "read_source",
+        "trace_symbol",
     ]
     for t in tools:
         assert t.annotations is not None
