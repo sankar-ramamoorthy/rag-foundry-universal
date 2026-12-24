@@ -47,7 +47,7 @@ each returned citations verified against the pinned checkout. This satisfies
 SC-001 for these clients. T042 remains deferred. MCP-2 and the MCP-4 benefit
 evaluation remain outstanding (protocol section 7A frozen, 7B deferred).
 
-**MCP-2 (structural navigation): S0 to S3 merged (#587, #588); closeout run done on synthetic data.**
+**MCP-2 (structural navigation): S0 to S3 merged (#587, #588); closeout and HTTPX rows done.**
 [#578](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/578),
 [spec 028](/specs/028-mcp-structural-navigation/spec.md) (spec, research and decisions,
 plan, proposed product API and tool contracts, acceptance matrix). Characterization of
@@ -60,15 +60,18 @@ accepted and its four review findings are fixed; S3 (the `trace` route and
 `trace_symbol`, product API 0.14.0) is merged. The closeout (T050, T051) drove all
 eight tools through the real stdio adapter against an isolated local stack holding a
 synthetic repository: 29 of 29 checks across two generations, stale handling, every
-cited call-site line verified against the source. Not done and not authorised: the
-HTTPX rows (T052), real-client checks on the structural tools, any hosted model, any
+cited call-site line verified against the source. The HTTPX rows (T052, model-free,
+read-only, on the deployed host) followed: 7 of 8 reproduce and the eighth differed
+only because the quickstart's expected line numbers were wrong (corrected). Not done
+and not authorised: real-client checks on the structural tools, any hosted model, any
 benefit claim (that is MCP-4). Evidence:
 [S0 characterization, measurements and limits](/DOCS/test_results/2026-12-23-578-s0-foundations.md),
 [S1 route, tool, event-loop and deadline measurements](/DOCS/test_results/2026-12-23-578-s1-symbols.md),
 [#572 edge characterization](/DOCS/test_results/2026-12-23-572-trace-edge-characterization.md),
 [S2 relationships](/DOCS/test_results/2026-12-23-578-s2-relationships.md),
 [S3 trace](/DOCS/test_results/2026-12-23-578-s3-trace.md),
-[closeout run](/DOCS/test_results/2026-12-24-578-s4-closeout.md).
+[closeout run](/DOCS/test_results/2026-12-24-578-s4-closeout.md),
+[HTTPX rows](/DOCS/test_results/2026-12-24-578-t052-httpx-rows.md).
 
 ## Readable configuration and manifest files (2026-12-21)
 

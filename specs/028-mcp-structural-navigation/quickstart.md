@@ -23,7 +23,7 @@ Reported on repository `encode/httpx`, source `e347fb5e93b91f7cf63a575f595f33db8
 | Reverse | Incoming CALL to `Client._send_single_request` keeps the caller and line 979. |
 | Public API break | `httpx/_api.py#get` calls `request` at 195; `request` calls `Client` at 102; the `client.request` call at 109 is an unresolved name; no edge to `Client.get` exists. |
 | Dynamic dispatch | `Client._send_single_request` calls `_transport_for_url` at 1005; `transport.handle_request` at 1014 is an unresolved name; incoming OVERRIDES on `BaseTransport.handle_request` lists candidate implementations without choosing one. |
-| External boundary | `HTTPTransport.handle_request` (230 to 259): `httpcore` use at 237, 250, 254 is read from source; the module import is an `unresolved_import_root` or an indexed module as recorded, not an asserted dependency. |
+| External boundary | `HTTPTransport.handle_request` (230 to 259): `httpcore` use at 235 (the import inside the function), 237, 239 and 249 is read from source (corrected 2026-12-24: the first draft said 237, 250, 254, which the pinned source does not have); the module import is an `unresolved_import_root` or an indexed module as recorded, not an asserted dependency. |
 
 Each row records steps taken, supporting ranges, and conclusions the tools did not support. Navigation effort is compared descriptively only; this is not the AG1 value evaluation.
 

@@ -1,0 +1,551 @@
+{
+ "summary": {
+  "tools_listed": [
+   "find_files",
+   "find_symbols",
+   "get_relationships",
+   "list_declarations",
+   "open_repository",
+   "orient_repository",
+   "read_source",
+   "trace_symbol"
+  ],
+  "calls": 16,
+  "errors": [],
+  "max_seconds": 0.933,
+  "first_call_seconds": 0.933,
+  "max_wire_bytes": 47107,
+  "rows_matching": 7,
+  "rows_total": 8
+ },
+ "rows": [
+  {
+   "row": "Timeout lookup",
+   "expected": "find_symbols finds the class; its range reads exactly through read_source.",
+   "observed": {
+    "resolution": "unique",
+    "candidates": [
+     "httpx/_config.py#Timeout"
+    ],
+    "location": {
+     "status": "verified_range",
+     "declaration_check": "one_occurrence",
+     "start_line": 72,
+     "end_line": 156,
+     "basis": "stored_span",
+     "occurrence_count": 1,
+     "occurrence_count_kind": "exact",
+     "inventory_coverage": "partial"
+    }
+   },
+   "matches_expectation": true,
+   "steps": [
+    "find_symbols Timeout",
+    "read_source httpx/_config.py 72-156",
+    "served text equals the pinned checkout: True (digest 800161e809bf)"
+   ],
+   "notes": ""
+  },
+  {
+   "row": "Ambiguity",
+   "expected": "`get` is ambiguous; `Client.get` is httpx/_client.py#Client.get, 1036 to 1063.",
+   "observed": {
+    "get_resolution": "ambiguous",
+    "get_candidate_count": 6,
+    "client_get_resolution": "unique",
+    "client_get_candidates": [
+     "httpx/_client.py#Client.get"
+    ],
+    "client_get_location": {
+     "status": "verified_range",
+     "declaration_check": "one_occurrence",
+     "start_line": 1036,
+     "end_line": 1063,
+     "basis": "stored_span",
+     "occurrence_count": 1,
+     "occurrence_count_kind": "exact",
+     "inventory_coverage": "partial"
+    }
+   },
+   "matches_expectation": true,
+   "steps": [
+    "find_symbols get",
+    "find_symbols Client.get"
+   ],
+   "notes": ""
+  },
+  {
+   "row": "Call evidence",
+   "expected": "Client.get to Client.request at 1053, confidence 1.0, count 1; Client.request to BaseClient.build_request at 812.",
+   "observed": {
+    "get_to_request": {
+     "sites": [
+      1053
+     ],
+     "confidence": 1.0,
+     "count": 1
+    },
+    "request_to_build_request": {
+     "sites": [
+      812
+     ]
+    }
+   },
+   "matches_expectation": true,
+   "steps": [
+    "get_relationships Client.get",
+    "get_relationships Client.request"
+   ],
+   "notes": "Each cited line was compared with the checkout: [(True, True)]"
+  },
+  {
+   "row": "Central chain",
+   "expected": "Five edges from Client.get to Client._send_single_request, each verified; depth 5 shows truncated or the full chain; a missing hop is never added.",
+   "observed": {
+    "depth5": {
+     "hops": 24,
+     "depth_limited": true,
+     "truncated": false,
+     "reaches_send_single_request": true
+    },
+    "depth6": {
+     "hops": 30,
+     "depth_limited": true,
+     "truncated": true,
+     "gaps": 39
+    },
+    "first_discovery_path": [
+     "Client.get -> Client.request",
+     "Client.request -> Client.send",
+     "Client.send -> Client._send_handling_auth",
+     "Client._send_handling_auth -> Client._send_handling_redirects",
+     "Client._send_handling_redirects -> Client._send_single_request"
+    ],
+    "edge_lines_checked_against_checkout": [
+     {
+      "edge": "Client.get -> request",
+      "line": 1053,
+      "line_holds_the_call": true
+     },
+     {
+      "edge": "Client.request -> send",
+      "line": 825,
+      "line_holds_the_call": true
+     },
+     {
+      "edge": "Client.send -> _send_handling_auth",
+      "line": 914,
+      "line_holds_the_call": true
+     },
+     {
+      "edge": "Client._send_handling_auth -> _send_handling_redirects",
+      "line": 942,
+      "line_holds_the_call": true
+     },
+     {
+      "edge": "Client._send_handling_redirects -> _send_single_request",
+      "line": 979,
+      "line_holds_the_call": true
+     }
+    ]
+   },
+   "matches_expectation": true,
+   "steps": [
+    "trace_symbol Client.get depth 5",
+    "trace_symbol Client.get depth 6",
+    "per-edge line check against the checkout"
+   ],
+   "notes": "A first-discovery tree: the path shown is the first route found, not the only one."
+  },
+  {
+   "row": "Reverse",
+   "expected": "Incoming CALL to Client._send_single_request keeps the caller and line 979.",
+   "observed": {
+    "callers": [
+     [
+      "Client._send_handling_redirects",
+      [
+       979
+      ]
+     ]
+    ]
+   },
+   "matches_expectation": true,
+   "steps": [
+    "get_relationships _send_single_request incoming"
+   ],
+   "notes": ""
+  },
+  {
+   "row": "Public API break",
+   "expected": "_api.get calls request at 195; request calls Client at 102; the client.request call at 109 is an unresolved name; no edge to Client.get exists.",
+   "observed": {
+    "api_get_to_request": [
+     195
+    ],
+    "api_request_to_Client": [
+     102
+    ],
+    "unresolved": [
+     [
+      "client.request",
+      "unresolved_name",
+      [
+       109
+      ]
+     ]
+    ],
+    "any_edge_to_Client_get": false
+   },
+   "matches_expectation": true,
+   "steps": [
+    "get_relationships _api.get",
+    "get_relationships _api.request"
+   ],
+   "notes": ""
+  },
+  {
+   "row": "Dynamic dispatch",
+   "expected": "_send_single_request calls _transport_for_url at 1005; transport.handle_request at 1014 is an unresolved name; incoming OVERRIDES on BaseTransport.handle_request lists candidates without choosing one.",
+   "observed": {
+    "to_transport_for_url": [
+     1005
+    ],
+    "unresolved": [
+     [
+      "RuntimeError",
+      [
+       1009
+      ]
+     ],
+     [
+      "isinstance",
+      [
+       1008,
+       1016
+      ]
+     ],
+     [
+      "logger.info",
+      [
+       1025
+      ]
+     ],
+     [
+      "self.cookies.extract_cookies",
+      [
+       1022
+      ]
+     ],
+     [
+      "time.perf_counter",
+      [
+       1006
+      ]
+     ],
+     [
+      "transport.handle_request",
+      [
+       1014
+      ]
+     ]
+    ],
+    "override_candidates": [
+     "httpx/_transports/default.py#HTTPTransport.handle_request",
+     "httpx/_transports/mock.py#MockTransport.handle_request",
+     "httpx/_transports/wsgi.py#WSGITransport.handle_request"
+    ],
+    "override_total_edges": 3
+   },
+   "matches_expectation": true,
+   "steps": [
+    "get_relationships _send_single_request",
+    "get_relationships BaseTransport.handle_request incoming OVERRIDES"
+   ],
+   "notes": "The tools list the candidates and do not pick one; which implementation runs is not stated."
+  },
+  {
+   "row": "External boundary",
+   "expected": "HTTPTransport.handle_request (230 to 259): httpcore use at 237, 250, 254 is read from source; the module import is an unresolved_import_root or an indexed module as recorded, not an asserted dependency.",
+   "observed": {
+    "location": {
+     "status": "verified_range",
+     "declaration_check": "one_occurrence",
+     "start_line": 230,
+     "end_line": 259,
+     "basis": "stored_span",
+     "occurrence_count": 1,
+     "occurrence_count_kind": "exact",
+     "inventory_coverage": "partial"
+    },
+    "httpcore_lines_in_range_in_checkout": [
+     235,
+     237,
+     239,
+     249
+    ],
+    "httpcore_import_edges": [
+     [
+      "EXTERNAL_MODULE:httpcore",
+      "unresolved_import_root",
+      [
+       {
+        "name": "httpcore",
+        "alias": null
+       }
+      ]
+     ]
+    ]
+   },
+   "matches_expectation": false,
+   "steps": [
+    "find_symbols HTTPTransport.handle_request",
+    "read_source its range",
+    "get_relationships (IMPORTS) on its file"
+   ],
+   "notes": "The adapter reports what the index recorded; the use of httpcore in the body is read from the source, not from the graph."
+  }
+ ],
+ "calls": [
+  {
+   "n": 1,
+   "tool": "find_symbols",
+   "args": {
+    "query": "Timeout"
+   },
+   "attempt": 1,
+   "seconds": 0.933,
+   "structured_bytes": 1216,
+   "wire_bytes": 2685,
+   "is_error": false,
+   "code": null,
+   "retry_after_seconds": null
+  },
+  {
+   "n": 2,
+   "tool": "read_source",
+   "args": {
+    "path": "httpx/_config.py",
+    "start_line": 72,
+    "end_line": 156
+   },
+   "attempt": 1,
+   "seconds": 0.105,
+   "structured_bytes": 4421,
+   "wire_bytes": 9208,
+   "is_error": false,
+   "code": null,
+   "retry_after_seconds": null
+  },
+  {
+   "n": 3,
+   "tool": "find_symbols",
+   "args": {
+    "query": "get"
+   },
+   "attempt": 1,
+   "seconds": 0.336,
+   "structured_bytes": 3072,
+   "wire_bytes": 6637,
+   "is_error": false,
+   "code": null,
+   "retry_after_seconds": null
+  },
+  {
+   "n": 4,
+   "tool": "find_symbols",
+   "args": {
+    "query": "Client.get"
+   },
+   "attempt": 1,
+   "seconds": 0.134,
+   "structured_bytes": 1229,
+   "wire_bytes": 2711,
+   "is_error": false,
+   "code": null,
+   "retry_after_seconds": null
+  },
+  {
+   "n": 5,
+   "tool": "get_relationships",
+   "args": {
+    "canonical_id": "httpx/_client.py#Client.get"
+   },
+   "attempt": 1,
+   "seconds": 0.058,
+   "structured_bytes": 1460,
+   "wire_bytes": 3177,
+   "is_error": false,
+   "code": null,
+   "retry_after_seconds": null
+  },
+  {
+   "n": 6,
+   "tool": "get_relationships",
+   "args": {
+    "canonical_id": "httpx/_client.py#Client.request"
+   },
+   "attempt": 1,
+   "seconds": 0.065,
+   "structured_bytes": 2178,
+   "wire_bytes": 4689,
+   "is_error": false,
+   "code": null,
+   "retry_after_seconds": null
+  },
+  {
+   "n": 7,
+   "tool": "trace_symbol",
+   "args": {
+    "canonical_id": "httpx/_client.py#Client.get",
+    "max_depth": 5,
+    "max_nodes": 30
+   },
+   "attempt": 1,
+   "seconds": 0.091,
+   "structured_bytes": 18224,
+   "wire_bytes": 38463,
+   "is_error": false,
+   "code": null,
+   "retry_after_seconds": null
+  },
+  {
+   "n": 8,
+   "tool": "trace_symbol",
+   "args": {
+    "canonical_id": "httpx/_client.py#Client.get",
+    "max_depth": 6,
+    "max_nodes": 30
+   },
+   "attempt": 1,
+   "seconds": 0.072,
+   "structured_bytes": 22347,
+   "wire_bytes": 47107,
+   "is_error": false,
+   "code": null,
+   "retry_after_seconds": null
+  },
+  {
+   "n": 9,
+   "tool": "get_relationships",
+   "args": {
+    "canonical_id": "httpx/_client.py#Client._send_single_request",
+    "direction": "incoming"
+   },
+   "attempt": 1,
+   "seconds": 0.073,
+   "structured_bytes": 1527,
+   "wire_bytes": 3311,
+   "is_error": false,
+   "code": null,
+   "retry_after_seconds": null
+  },
+  {
+   "n": 10,
+   "tool": "get_relationships",
+   "args": {
+    "canonical_id": "httpx/_api.py#get"
+   },
+   "attempt": 1,
+   "seconds": 0.071,
+   "structured_bytes": 1413,
+   "wire_bytes": 3084,
+   "is_error": false,
+   "code": null,
+   "retry_after_seconds": null
+  },
+  {
+   "n": 11,
+   "tool": "get_relationships",
+   "args": {
+    "canonical_id": "httpx/_api.py#request"
+   },
+   "attempt": 1,
+   "seconds": 0.08,
+   "structured_bytes": 1767,
+   "wire_bytes": 3830,
+   "is_error": false,
+   "code": null,
+   "retry_after_seconds": null
+  },
+  {
+   "n": 12,
+   "tool": "get_relationships",
+   "args": {
+    "canonical_id": "httpx/_client.py#Client._send_single_request"
+   },
+   "attempt": 1,
+   "seconds": 0.074,
+   "structured_bytes": 4489,
+   "wire_bytes": 9540,
+   "is_error": false,
+   "code": null,
+   "retry_after_seconds": null
+  },
+  {
+   "n": 13,
+   "tool": "get_relationships",
+   "args": {
+    "canonical_id": "httpx/_transports/base.py#BaseTransport.handle_request",
+    "direction": "incoming",
+    "relation_types": [
+     "OVERRIDES"
+    ]
+   },
+   "attempt": 1,
+   "seconds": 0.059,
+   "structured_bytes": 2277,
+   "wire_bytes": 4876,
+   "is_error": false,
+   "code": null,
+   "retry_after_seconds": null
+  },
+  {
+   "n": 14,
+   "tool": "find_symbols",
+   "args": {
+    "query": "HTTPTransport.handle_request"
+   },
+   "attempt": 1,
+   "seconds": 0.114,
+   "structured_bytes": 1305,
+   "wire_bytes": 2864,
+   "is_error": false,
+   "code": null,
+   "retry_after_seconds": null
+  },
+  {
+   "n": 15,
+   "tool": "read_source",
+   "args": {
+    "path": "httpx/_transports/default.py",
+    "start_line": 230,
+    "end_line": 259
+   },
+   "attempt": 1,
+   "seconds": 0.054,
+   "structured_bytes": 1985,
+   "wire_bytes": 4234,
+   "is_error": false,
+   "code": null,
+   "retry_after_seconds": null
+  },
+  {
+   "n": 16,
+   "tool": "get_relationships",
+   "args": {
+    "canonical_id": "httpx/_transports/default.py",
+    "relation_types": [
+     "IMPORTS"
+    ]
+   },
+   "attempt": 1,
+   "seconds": 0.069,
+   "structured_bytes": 5958,
+   "wire_bytes": 12654,
+   "is_error": false,
+   "code": null,
+   "retry_after_seconds": null
+  }
+ ]
+}
