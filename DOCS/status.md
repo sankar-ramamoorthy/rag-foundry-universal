@@ -38,10 +38,14 @@ supported product API 0.11.0: `open_repository`, `orient_repository`, `find_file
 Foundry endpoint and calls no model. Verified by offline unit, contract and integration
 tests (a fake Foundry whose every response is validated against the published OpenAPI schemas; its own CI job), and by a run against an isolated local Foundry holding a synthetic repository (T043).
 See the [completion report](/DOCS/test_results/2026-12-23-571-mcp-pilot-completion.md).
-**Not done:** discovery and calls through the real Claude Code and Codex clients
-(operator tasks T040/T041, untested), any evaluation (MCP-4; protocol section 7A is
-frozen, 7B deferred), and MCP-2 (symbols, relationships, trace, impact). This pilot
-shows interoperability and evidence delivery, not benefit to an agent.
+**Real clients (2026-12-23):** Claude Code 2.1.357 and Codex 0.179.0 each discovered all five tools
+without a model (T040, discovery only; [report](/DOCS/test_results/2026-12-23-571-t040-discovery.md)).
+Both clients then called all five tools on the same HTTPX generation in separate
+authorized T041 runs. [Claude Code 2.1.357](/DOCS/test_results/2026-12-23-571-t041-claude-code-httpx-timeout.md)
+and [Codex CLI 0.180.0](/DOCS/test_results/2026-12-23-571-t041-codex-httpx-timeout.md)
+each returned citations verified against the pinned checkout. This satisfies
+SC-001 for these clients. T042 remains deferred. MCP-2 and the MCP-4 benefit
+evaluation remain outstanding (protocol section 7A frozen, 7B deferred).
 
 **MCP-2 (structural navigation): draft for owner review, nothing authorised.**
 [#578](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/578),

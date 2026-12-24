@@ -51,7 +51,7 @@ rule), do not change the contract here.
    published OpenAPI artifact, and T043 runs the same cases against a real local Foundry
    with a synthetic repository (operator-run, needs the stack up).
 5. **Real-client checks are the operator's.** Discovery is possible without a model
-   (`claude mcp list`, `codex mcp list` connect and list tools), but calling a tool through
+   (`claude mcp list` shows connection status; the tools are seen in Claude Code's `/mcp` view and Codex's app-server `mcpServerStatus/list`; `codex mcp list` shows configuration only), but calling a tool through
    a client drives a hosted model. T040 and T041 are the operator's and T041 is authorized separately; a client not
    exercised is reported as untested (SC-007).
 6. **Snapshot equivalence** (evaluation-protocol section 2) is evaluation tooling, not
@@ -128,8 +128,8 @@ rule), do not change the contract here.
 
 - [X] T038 [US6] `mcp_server/README.md`: exact setup for Claude Code and for Codex (approval record path, command, no network defaults), the approval record format, and what the operator must review first.
 - [X] T039 [US6] Model-free client-side reference: the SDK client lists and calls all five tools in `tests/integration` (in memory, against the fake) and lists and calls over a real stdio subprocess in `tests/integration/test_stdio.py` (against an unreachable origin, so calls return `transport_error`). A stdio run against a live HTTP fake is part of T043.
-- [ ] T040 [US6] (operator) Discovery check with each real client, without a model: `claude mcp list` and `codex mcp list` against a locally configured server. Record versions and output.
-- [ ] T041 [US6] (operator, separately authorized) One call to each tool through Claude Code, then through Codex. Record client version, model destination approved, calls and results. A client not exercised is reported as untested.
+- [X] T040 [US6] (operator) Discovery check with each real client, without a model, against a locally configured server. Run 2026-12-23 on Linux with a synthetic approval: Claude Code 2.1.357 (`claude mcp list` connectivity, then `/mcp` discovery, operator-observed) and Codex 0.179.0 (app-server `mcpServerStatus/list`, independently verified, wire captured). Both discovered all five tools. **Discovery only**: no tool was called, so SC-001 also required T041. `codex mcp list` shows config only. See [the report](/DOCS/test_results/2026-12-23-571-t040-discovery.md).
+- [X] T041 [US6] (operator, separately authorized) Both clients called all five tools on the same HTTPX generation on 2026-12-23 (SC-001). [Claude Code 2.1.357](/DOCS/test_results/2026-12-23-571-t041-claude-code-httpx-timeout.md) made seven successful calls and [Codex CLI 0.180.0](/DOCS/test_results/2026-12-23-571-t041-codex-httpx-timeout.md) made five. Reports record approved destinations, calls, results and citation checks against the pinned checkout.
 
 ## Phase 9: Evaluation support (optional, after the pilot; not gating)
 

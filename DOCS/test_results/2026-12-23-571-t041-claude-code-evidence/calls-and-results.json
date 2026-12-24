@@ -1,0 +1,651 @@
+{
+ "client": "Claude Code 2.1.357",
+ "model": "claude-sonnet-5-6",
+ "mcp_server": [
+  {
+   "name": "foundry-httpx",
+   "status": "connected",
+   "source": "dynamic"
+  }
+ ],
+ "builtin_tools": "none (--tools \"\")",
+ "available_tools": [
+  "mcp__foundry-httpx__find_files",
+  "mcp__foundry-httpx__list_declarations",
+  "mcp__foundry-httpx__open_repository",
+  "mcp__foundry-httpx__orient_repository",
+  "mcp__foundry-httpx__read_source"
+ ],
+ "turns": 8,
+ "duration_ms": 25048,
+ "total_cost_usd": 0.1155482,
+ "usage": {
+  "input_tokens": 12,
+  "cache_creation_input_tokens": 18310,
+  "cache_read_input_tokens": 46742,
+  "output_tokens": 3761
+ },
+ "outcome": "success",
+ "calls": [
+  {
+   "tool": "open_repository",
+   "input": {},
+   "is_error": false,
+   "result_bytes": 220,
+   "result": {
+    "pin": {
+     "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+     "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73",
+     "commit_sha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20"
+    },
+    "alias": "httpx-dev",
+    "still_current": true,
+    "ok": true
+   }
+  },
+  {
+   "tool": "orient_repository",
+   "input": {
+    "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+    "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73"
+   },
+   "is_error": false,
+   "result_bytes": 1004,
+   "result": {
+    "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+    "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73",
+    "languages": {
+     "json": 1,
+     "markdown": 26,
+     "other": 24,
+     "python": 60,
+     "text": 1,
+     "toml": 1,
+     "yaml": 1
+    },
+    "file_counts": {
+     "indexed": 86,
+     "non_indexed": 28,
+     "total": 114
+    },
+    "manifests": [
+     {
+      "kind": "pyproject.toml",
+      "path": "pyproject.toml"
+     },
+     {
+      "kind": "requirements.txt",
+      "path": "requirements.txt"
+     }
+    ],
+    "services": [],
+    "test_dirs": [
+     "tests"
+    ],
+    "docs_dirs": [
+     "docs"
+    ],
+    "heuristic_fields": [
+     "test_dirs",
+     "docs_dirs"
+    ],
+    "gaps": [],
+    "envelope": {
+     "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+     "commit_sha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+     "coverage": "complete",
+     "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73",
+     "limitations": [
+      "heuristic field: test_dirs",
+      "heuristic field: docs_dirs"
+     ],
+     "schema_version": "1"
+    },
+    "commit_sha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+    "pin": {
+     "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+     "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73",
+     "commit_sha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20"
+    },
+    "ok": true
+   }
+  },
+  {
+   "tool": "find_files",
+   "input": {
+    "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+    "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73",
+    "glob": "httpx/**/*.py",
+    "limit": 50
+   },
+   "is_error": false,
+   "result_bytes": 5666,
+   "result": {
+    "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+    "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73",
+    "files": [
+     {
+      "path": "httpx/__init__.py",
+      "canonical_id": "httpx/__init__.py",
+      "document_id": "d8d57eb8-5a4f-4a59-b290-9970cafdbda6",
+      "doc_type": "python source",
+      "source_status": "available",
+      "total_lines": 106,
+      "unavailable_reason": null
+     },
+     {
+      "path": "httpx/__version__.py",
+      "canonical_id": "httpx/__version__.py",
+      "document_id": "464d1df5-7f51-4c27-8d5a-10e88d9773b5",
+      "doc_type": "python source",
+      "source_status": "available",
+      "total_lines": 3,
+      "unavailable_reason": null
+     },
+     {
+      "path": "httpx/_api.py",
+      "canonical_id": "httpx/_api.py",
+      "document_id": "26be1bf1-2107-4838-ae11-2d4be0fd4631",
+      "doc_type": "python source",
+      "source_status": "available",
+      "total_lines": 438,
+      "unavailable_reason": null
+     },
+     {
+      "path": "httpx/_auth.py",
+      "canonical_id": "httpx/_auth.py",
+      "document_id": "9af223b2-f9dc-4592-9f03-ca1afc28ad93",
+      "doc_type": "python source",
+      "source_status": "available",
+      "total_lines": 348,
+      "unavailable_reason": null
+     },
+     {
+      "path": "httpx/_client.py",
+      "canonical_id": "httpx/_client.py",
+      "document_id": "6c15c0e9-cf86-445f-b492-8b039f85340c",
+      "doc_type": "python source",
+      "source_status": "available",
+      "total_lines": 2019,
+      "unavailable_reason": null
+     },
+     {
+      "path": "httpx/_config.py",
+      "canonical_id": "httpx/_config.py",
+      "document_id": "8b2922e5-724c-4872-b88f-8e1ed116ecef",
+      "doc_type": "python source",
+      "source_status": "available",
+      "total_lines": 248,
+      "unavailable_reason": null
+     },
+     {
+      "path": "httpx/_content.py",
+      "canonical_id": "httpx/_content.py",
+      "document_id": "4502830a-05f7-444d-b006-8775895b7cf9",
+      "doc_type": "python source",
+      "source_status": "available",
+      "total_lines": 240,
+      "unavailable_reason": null
+     },
+     {
+      "path": "httpx/_decoders.py",
+      "canonical_id": "httpx/_decoders.py",
+      "document_id": "75367dcf-d852-45cd-9e9f-1855f85eaef4",
+      "doc_type": "python source",
+      "source_status": "available",
+      "total_lines": 393,
+      "unavailable_reason": null
+     },
+     {
+      "path": "httpx/_exceptions.py",
+      "canonical_id": "httpx/_exceptions.py",
+      "document_id": "c66ba3d8-fe65-443f-82f0-8b255d81a831",
+      "doc_type": "python source",
+      "source_status": "available",
+      "total_lines": 377,
+      "unavailable_reason": null
+     },
+     {
+      "path": "httpx/_main.py",
+      "canonical_id": "httpx/_main.py",
+      "document_id": "5d4d22a0-f396-455e-a936-f62920cf3115",
+      "doc_type": "python source",
+      "source_status": "available",
+      "total_lines": 506,
+      "unavailable_reason": null
+     },
+     {
+      "path": "httpx/_models.py",
+      "canonical_id": "httpx/_models.py",
+      "document_id": "fde9705c-15c5-4fe0-b511-a1a8ff5ca02f",
+      "doc_type": "python source",
+      "source_status": "available",
+      "total_lines": 1277,
+      "unavailable_reason": null
+     },
+     {
+      "path": "httpx/_multipart.py",
+      "canonical_id": "httpx/_multipart.py",
+      "document_id": "f3e4cafd-b34c-407d-8d71-7981018e3a75",
+      "doc_type": "python source",
+      "source_status": "available",
+      "total_lines": 300,
+      "unavailable_reason": null
+     },
+     {
+      "path": "httpx/_status_codes.py",
+      "canonical_id": "httpx/_status_codes.py",
+      "document_id": "2aa051c8-5d9c-4692-b24d-c8ed151c5656",
+      "doc_type": "python source",
+      "source_status": "available",
+      "total_lines": 162,
+      "unavailable_reason": null
+     },
+     {
+      "path": "httpx/_transports/__init__.py",
+      "canonical_id": "httpx/_transports/__init__.py",
+      "document_id": "59fb275f-c336-4e37-9e4e-267c61e28897",
+      "doc_type": "python source",
+      "source_status": "available",
+      "total_lines": 15,
+      "unavailable_reason": null
+     },
+     {
+      "path": "httpx/_transports/asgi.py",
+      "canonical_id": "httpx/_transports/asgi.py",
+      "document_id": "06e4065c-d2dc-4c5a-beff-baeef6bced75",
+      "doc_type": "python source",
+      "source_status": "available",
+      "total_lines": 187,
+      "unavailable_reason": null
+     },
+     {
+      "path": "httpx/_transports/base.py",
+      "canonical_id": "httpx/_transports/base.py",
+      "document_id": "e39cafb2-2bd5-4c35-b115-e64226d1fd01",
+      "doc_type": "python source",
+      "source_status": "available",
+      "total_lines": 86,
+      "unavailable_reason": null
+     },
+     {
+      "path": "httpx/_transports/default.py",
+      "canonical_id": "httpx/_transports/default.py",
+      "document_id": "d23d3ef1-42d3-42bf-8303-00782523816e",
+      "doc_type": "python source",
+      "source_status": "available",
+      "total_lines": 406,
+      "unavailable_reason": null
+     },
+     {
+      "path": "httpx/_transports/mock.py",
+      "canonical_id": "httpx/_transports/mock.py",
+      "document_id": "dee7366a-1a86-440e-bb2f-cefe8c9147a0",
+      "doc_type": "python source",
+      "source_status": "available",
+      "total_lines": 43,
+      "unavailable_reason": null
+     },
+     {
+      "path": "httpx/_transports/wsgi.py",
+      "canonical_id": "httpx/_transports/wsgi.py",
+      "document_id": "2e7fd6fc-d502-41df-965b-bacc2f45b137",
+      "doc_type": "python source",
+      "source_status": "available",
+      "total_lines": 149,
+      "unavailable_reason": null
+     },
+     {
+      "path": "httpx/_types.py",
+      "canonical_id": "httpx/_types.py",
+      "document_id": "7a7b07d1-79a7-4988-9a07-f2b6fcca1685",
+      "doc_type": "python source",
+      "source_status": "available",
+      "total_lines": 114,
+      "unavailable_reason": null
+     },
+     {
+      "path": "httpx/_urlparse.py",
+      "canonical_id": "httpx/_urlparse.py",
+      "document_id": "204e8612-7bba-4ad2-86f5-b9dd1f6df3aa",
+      "doc_type": "python source",
+      "source_status": "available",
+      "total_lines": 527,
+      "unavailable_reason": null
+     },
+     {
+      "path": "httpx/_urls.py",
+      "canonical_id": "httpx/_urls.py",
+      "document_id": "95ae0835-e741-432b-ba5c-cade96824d1e",
+      "doc_type": "python source",
+      "source_status": "available",
+      "total_lines": 641,
+      "unavailable_reason": null
+     },
+     {
+      "path": "httpx/_utils.py",
+      "canonical_id": "httpx/_utils.py",
+      "document_id": "75471567-ca11-47b5-b3bf-ee08c621fefe",
+      "doc_type": "python source",
+      "source_status": "available",
+      "total_lines": 242,
+      "unavailable_reason": null
+     }
+    ],
+    "envelope": {
+     "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+     "commit_sha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+     "coverage": "complete",
+     "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73",
+     "limitations": [],
+     "schema_version": "1"
+    },
+    "commit_sha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+    "next_cursor": null,
+    "pin": {
+     "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+     "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73",
+     "commit_sha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20"
+    },
+    "ok": true
+   }
+  },
+  {
+   "tool": "list_declarations",
+   "input": {
+    "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+    "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73",
+    "path": "httpx/_config.py",
+    "limit": 64
+   },
+   "is_error": false,
+   "result_bytes": 2635,
+   "result": {
+    "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+    "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73",
+    "commit_sha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+    "path": "httpx/_config.py",
+    "coverage": "partial",
+    "scope": "Python class, function and async function declarations",
+    "reason": "Completeness within the declared extraction scope has not been independently established.",
+    "occurrences": [
+     {
+      "ordinal": 0,
+      "qualified_name": "UnsetType",
+      "kind": "CLASS",
+      "owner_ordinal": null,
+      "start_line": 16,
+      "end_line": 17
+     },
+     {
+      "ordinal": 1,
+      "qualified_name": "create_ssl_context",
+      "kind": "FUNCTION",
+      "owner_ordinal": null,
+      "start_line": 23,
+      "end_line": 69
+     },
+     {
+      "ordinal": 2,
+      "qualified_name": "Timeout",
+      "kind": "CLASS",
+      "owner_ordinal": null,
+      "start_line": 72,
+      "end_line": 156
+     },
+     {
+      "ordinal": 3,
+      "qualified_name": "Timeout.__init__",
+      "kind": "METHOD",
+      "owner_ordinal": 2,
+      "start_line": 86,
+      "end_line": 130
+     },
+     {
+      "ordinal": 4,
+      "qualified_name": "Timeout.as_dict",
+      "kind": "METHOD",
+      "owner_ordinal": 2,
+      "start_line": 132,
+      "end_line": 138
+     },
+     {
+      "ordinal": 5,
+      "qualified_name": "Timeout.__eq__",
+      "kind": "METHOD",
+      "owner_ordinal": 2,
+      "start_line": 140,
+      "end_line": 147
+     },
+     {
+      "ordinal": 6,
+      "qualified_name": "Timeout.__repr__",
+      "kind": "METHOD",
+      "owner_ordinal": 2,
+      "start_line": 149,
+      "end_line": 156
+     },
+     {
+      "ordinal": 7,
+      "qualified_name": "Limits",
+      "kind": "CLASS",
+      "owner_ordinal": null,
+      "start_line": 159,
+      "end_line": 198
+     },
+     {
+      "ordinal": 8,
+      "qualified_name": "Limits.__init__",
+      "kind": "METHOD",
+      "owner_ordinal": 7,
+      "start_line": 173,
+      "end_line": 182
+     },
+     {
+      "ordinal": 9,
+      "qualified_name": "Limits.__eq__",
+      "kind": "METHOD",
+      "owner_ordinal": 7,
+      "start_line": 184,
+      "end_line": 190
+     },
+     {
+      "ordinal": 10,
+      "qualified_name": "Limits.__repr__",
+      "kind": "METHOD",
+      "owner_ordinal": 7,
+      "start_line": 192,
+      "end_line": 198
+     },
+     {
+      "ordinal": 11,
+      "qualified_name": "Proxy",
+      "kind": "CLASS",
+      "owner_ordinal": null,
+      "start_line": 201,
+      "end_line": 243
+     },
+     {
+      "ordinal": 12,
+      "qualified_name": "Proxy.__init__",
+      "kind": "METHOD",
+      "owner_ordinal": 11,
+      "start_line": 202,
+      "end_line": 224
+     },
+     {
+      "ordinal": 13,
+      "qualified_name": "Proxy.raw_auth",
+      "kind": "METHOD",
+      "owner_ordinal": 11,
+      "start_line": 227,
+      "end_line": 233
+     },
+     {
+      "ordinal": 14,
+      "qualified_name": "Proxy.__repr__",
+      "kind": "METHOD",
+      "owner_ordinal": 11,
+      "start_line": 235,
+      "end_line": 243
+     }
+    ],
+    "next_cursor": null,
+    "envelope": {
+     "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+     "commit_sha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+     "coverage": "partial",
+     "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73",
+     "limitations": [
+      "Completeness within the declared extraction scope has not been independently established."
+     ],
+     "schema_version": "1"
+    },
+    "reason_code": null,
+    "pin": {
+     "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+     "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73",
+     "commit_sha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20"
+    },
+    "ok": true
+   }
+  },
+  {
+   "tool": "read_source",
+   "input": {
+    "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+    "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73",
+    "path": "httpx/_config.py",
+    "start_line": 1,
+    "end_line": 158
+   },
+   "is_error": false,
+   "result_bytes": 6619,
+   "result": {
+    "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+    "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73",
+    "path": "httpx/_config.py",
+    "canonical_id": "httpx/_config.py",
+    "document_id": "8b2922e5-724c-4872-b88f-8e1ed116ecef",
+    "doc_type": "python source",
+    "representation": "stored_source",
+    "start_line": 1,
+    "end_line": 158,
+    "complete_file": false,
+    "text": "from __future__ import annotations\n\nimport os\nimport typing\n\nfrom ._models import Headers\nfrom ._types import CertTypes, HeaderTypes, TimeoutTypes\nfrom ._urls import URL\n\nif typing.TYPE_CHECKING:\n    import ssl  # pragma: no cover\n\n__all__ = [\"Limits\", \"Proxy\", \"Timeout\", \"create_ssl_context\"]\n\n\nclass UnsetType:\n    pass  # pragma: no cover\n\n\nUNSET = UnsetType()\n\n\ndef create_ssl_context(\n    verify: ssl.SSLContext | str | bool = True,\n    cert: CertTypes | None = None,\n    trust_env: bool = True,\n) -> ssl.SSLContext:\n    import ssl\n    import warnings\n\n    import certifi\n\n    if verify is True:\n        if trust_env and os.environ.get(\"SSL_CERT_FILE\"):  # pragma: nocover\n            ctx = ssl.create_default_context(cafile=os.environ[\"SSL_CERT_FILE\"])\n        elif trust_env and os.environ.get(\"SSL_CERT_DIR\"):  # pragma: nocover\n            ctx = ssl.create_default_context(capath=os.environ[\"SSL_CERT_DIR\"])\n        else:\n            # Default case...\n            ctx = ssl.create_default_context(cafile=certifi.where())\n    elif verify is False:\n        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)\n        ctx.check_hostname = False\n        ctx.verify_mode = ssl.CERT_NONE\n    elif isinstance(verify, str):  # pragma: nocover\n        message = (\n            \"`verify=<str>` is deprecated. \"\n            \"Use `verify=ssl.create_default_context(cafile=...)` \"\n            \"or `verify=ssl.create_default_context(capath=...)` instead.\"\n        )\n        warnings.warn(message, DeprecationWarning)\n        if os.path.isdir(verify):\n            return ssl.create_default_context(capath=verify)\n        return ssl.create_default_context(cafile=verify)\n    else:\n        ctx = verify\n\n    if cert:  # pragma: nocover\n        message = (\n            \"`cert=...` is deprecated. Use `verify=<ssl_context>` instead,\"\n            \"with `.load_cert_chain()` to configure the certificate chain.\"\n        )\n        warnings.warn(message, DeprecationWarning)\n        if isinstance(cert, str):\n            ctx.load_cert_chain(cert)\n        else:\n            ctx.load_cert_chain(*cert)\n\n    return ctx\n\n\nclass Timeout:\n    \"\"\"\n    Timeout configuration.\n\n    **Usage**:\n\n    Timeout(None)               # No timeouts.\n    Timeout(5.0)                # 5s timeout on all operations.\n    Timeout(None, connect=5.0)  # 5s timeout on connect, no other timeouts.\n    Timeout(5.0, connect=10.0)  # 10s timeout on connect. 5s timeout elsewhere.\n    Timeout(5.0, pool=None)     # No timeout on acquiring connection from pool.\n                                # 5s timeout elsewhere.\n    \"\"\"\n\n    def __init__(\n        self,\n        timeout: TimeoutTypes | UnsetType = UNSET,\n        *,\n        connect: None | float | UnsetType = UNSET,\n        read: None | float | UnsetType = UNSET,\n        write: None | float | UnsetType = UNSET,\n        pool: None | float | UnsetType = UNSET,\n    ) -> None:\n        if isinstance(timeout, Timeout):\n            # Passed as a single explicit Timeout.\n            assert connect is UNSET\n            assert read is UNSET\n            assert write is UNSET\n            assert pool is UNSET\n            self.connect = timeout.connect  # type: typing.Optional[float]\n            self.read = timeout.read  # type: typing.Optional[float]\n            self.write = timeout.write  # type: typing.Optional[float]\n            self.pool = timeout.pool  # type: typing.Optional[float]\n        elif isinstance(timeout, tuple):\n            # Passed as a tuple.\n            self.connect = timeout[0]\n            self.read = timeout[1]\n            self.write = None if len(timeout) < 3 else timeout[2]\n            self.pool = None if len(timeout) < 4 else timeout[3]\n        elif not (\n            isinstance(connect, UnsetType)\n            or isinstance(read, UnsetType)\n            or isinstance(write, UnsetType)\n            or isinstance(pool, UnsetType)\n        ):\n            self.connect = connect\n            self.read = read\n            self.write = write\n            self.pool = pool\n        else:\n            if isinstance(timeout, UnsetType):\n                raise ValueError(\n                    \"httpx.Timeout must either include a default, or set all \"\n                    \"four parameters explicitly.\"\n                )\n            self.connect = timeout if isinstance(connect, UnsetType) else connect\n            self.read = timeout if isinstance(read, UnsetType) else read\n            self.write = timeout if isinstance(write, UnsetType) else write\n            self.pool = timeout if isinstance(pool, UnsetType) else pool\n\n    def as_dict(self) -> dict[str, float | None]:\n        return {\n            \"connect\": self.connect,\n            \"read\": self.read,\n            \"write\": self.write,\n            \"pool\": self.pool,\n        }\n\n    def __eq__(self, other: typing.Any) -> bool:\n        return (\n            isinstance(other, self.__class__)\n            and self.connect == other.connect\n            and self.read == other.read\n            and self.write == other.write\n            and self.pool == other.pool\n        )\n\n    def __repr__(self) -> str:\n        class_name = self.__class__.__name__\n        if len({self.connect, self.read, self.write, self.pool}) == 1:\n            return f\"{class_name}(timeout={self.connect})\"\n        return (\n            f\"{class_name}(connect={self.connect}, \"\n            f\"read={self.read}, write={self.write}, pool={self.pool})\"\n        )\n\n\n",
+    "returned_text_sha256": "104f235b9f79d20aea1c2e226ebfa05701894b07cce4e784dc0338274840545c",
+    "envelope": {
+     "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+     "commit_sha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+     "coverage": "partial",
+     "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73",
+     "limitations": [
+      "file continues at line 159"
+     ],
+     "schema_version": "1"
+    },
+    "commit_sha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+    "next_start_line": 159,
+    "source_kind": "code",
+    "text_sha256": null,
+    "total_lines": null,
+    "pin": {
+     "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+     "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73",
+     "commit_sha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20"
+    },
+    "ok": true
+   }
+  },
+  {
+   "tool": "read_source",
+   "input": {
+    "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+    "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73",
+    "path": "httpx/_types.py",
+    "start_line": 1,
+    "end_line": 114
+   },
+   "is_error": false,
+   "result_bytes": 4160,
+   "result": {
+    "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+    "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73",
+    "path": "httpx/_types.py",
+    "canonical_id": "httpx/_types.py",
+    "document_id": "7a7b07d1-79a7-4988-9a07-f2b6fcca1685",
+    "doc_type": "python source",
+    "representation": "stored_source",
+    "start_line": 1,
+    "end_line": 114,
+    "complete_file": true,
+    "text": "\"\"\"\nType definitions for type checking purposes.\n\"\"\"\n\nfrom http.cookiejar import CookieJar\nfrom typing import (\n    IO,\n    TYPE_CHECKING,\n    Any,\n    AsyncIterable,\n    AsyncIterator,\n    Callable,\n    Dict,\n    Iterable,\n    Iterator,\n    List,\n    Mapping,\n    Optional,\n    Sequence,\n    Tuple,\n    Union,\n)\n\nif TYPE_CHECKING:  # pragma: no cover\n    from ._auth import Auth  # noqa: F401\n    from ._config import Proxy, Timeout  # noqa: F401\n    from ._models import Cookies, Headers, Request  # noqa: F401\n    from ._urls import URL, QueryParams  # noqa: F401\n\n\nPrimitiveData = Optional[Union[str, int, float, bool]]\n\nURLTypes = Union[\"URL\", str]\n\nQueryParamTypes = Union[\n    \"QueryParams\",\n    Mapping[str, Union[PrimitiveData, Sequence[PrimitiveData]]],\n    List[Tuple[str, PrimitiveData]],\n    Tuple[Tuple[str, PrimitiveData], ...],\n    str,\n    bytes,\n]\n\nHeaderTypes = Union[\n    \"Headers\",\n    Mapping[str, str],\n    Mapping[bytes, bytes],\n    Sequence[Tuple[str, str]],\n    Sequence[Tuple[bytes, bytes]],\n]\n\nCookieTypes = Union[\"Cookies\", CookieJar, Dict[str, str], List[Tuple[str, str]]]\n\nTimeoutTypes = Union[\n    Optional[float],\n    Tuple[Optional[float], Optional[float], Optional[float], Optional[float]],\n    \"Timeout\",\n]\nProxyTypes = Union[\"URL\", str, \"Proxy\"]\nCertTypes = Union[str, Tuple[str, str], Tuple[str, str, str]]\n\nAuthTypes = Union[\n    Tuple[Union[str, bytes], Union[str, bytes]],\n    Callable[[\"Request\"], \"Request\"],\n    \"Auth\",\n]\n\nRequestContent = Union[str, bytes, Iterable[bytes], AsyncIterable[bytes]]\nResponseContent = Union[str, bytes, Iterable[bytes], AsyncIterable[bytes]]\nResponseExtensions = Mapping[str, Any]\n\nRequestData = Mapping[str, Any]\n\nFileContent = Union[IO[bytes], bytes, str]\nFileTypes = Union[\n    # file (or bytes)\n    FileContent,\n    # (filename, file (or bytes))\n    Tuple[Optional[str], FileContent],\n    # (filename, file (or bytes), content_type)\n    Tuple[Optional[str], FileContent, Optional[str]],\n    # (filename, file (or bytes), content_type, headers)\n    Tuple[Optional[str], FileContent, Optional[str], Mapping[str, str]],\n]\nRequestFiles = Union[Mapping[str, FileTypes], Sequence[Tuple[str, FileTypes]]]\n\nRequestExtensions = Mapping[str, Any]\n\n__all__ = [\"AsyncByteStream\", \"SyncByteStream\"]\n\n\nclass SyncByteStream:\n    def __iter__(self) -> Iterator[bytes]:\n        raise NotImplementedError(\n            \"The '__iter__' method must be implemented.\"\n        )  # pragma: no cover\n        yield b\"\"  # pragma: no cover\n\n    def close(self) -> None:\n        \"\"\"\n        Subclasses can override this method to release any network resources\n        after a request/response cycle is complete.\n        \"\"\"\n\n\nclass AsyncByteStream:\n    async def __aiter__(self) -> AsyncIterator[bytes]:\n        raise NotImplementedError(\n            \"The '__aiter__' method must be implemented.\"\n        )  # pragma: no cover\n        yield b\"\"  # pragma: no cover\n\n    async def aclose(self) -> None:\n        pass\n",
+    "returned_text_sha256": "272878d4642aec039ebfc20e58a0c083bcc26ef1c07ee7e65b983f3e24ed12b6",
+    "envelope": {
+     "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+     "commit_sha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+     "coverage": "complete",
+     "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73",
+     "limitations": [],
+     "schema_version": "1"
+    },
+    "commit_sha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+    "next_start_line": null,
+    "source_kind": "code",
+    "text_sha256": "272878d4642aec039ebfc20e58a0c083bcc26ef1c07ee7e65b983f3e24ed12b6",
+    "total_lines": 114,
+    "pin": {
+     "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+     "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73",
+     "commit_sha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20"
+    },
+    "ok": true
+   }
+  },
+  {
+   "tool": "read_source",
+   "input": {
+    "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+    "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73",
+    "path": "httpx/_config.py",
+    "start_line": 244,
+    "end_line": 248
+   },
+   "is_error": false,
+   "result_bytes": 1135,
+   "result": {
+    "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+    "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73",
+    "path": "httpx/_config.py",
+    "canonical_id": "httpx/_config.py",
+    "document_id": "8b2922e5-724c-4872-b88f-8e1ed116ecef",
+    "doc_type": "python source",
+    "representation": "stored_source",
+    "start_line": 244,
+    "end_line": 248,
+    "complete_file": false,
+    "text": "\n\nDEFAULT_TIMEOUT_CONFIG = Timeout(timeout=5.0)\nDEFAULT_LIMITS = Limits(max_connections=100, max_keepalive_connections=20)\nDEFAULT_MAX_REDIRECTS = 20\n",
+    "returned_text_sha256": "61b639e1dad4842b378b42c0208efb543a7a968173355cd505ee87086f0cc2e4",
+    "envelope": {
+     "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+     "commit_sha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+     "coverage": "complete",
+     "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73",
+     "limitations": [],
+     "schema_version": "1"
+    },
+    "commit_sha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+    "next_start_line": null,
+    "source_kind": "code",
+    "text_sha256": null,
+    "total_lines": 248,
+    "pin": {
+     "repo_id": "193d9d2e-fea4-5e09-a427-13800bd6d373",
+     "generation_id": "f4b5b99f-5e9b-47ba-a35f-efddaba65e73",
+     "commit_sha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20"
+    },
+    "ok": true
+   }
+  }
+ ]
+}

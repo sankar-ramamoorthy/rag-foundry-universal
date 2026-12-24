@@ -1,6 +1,6 @@
 ---
 title: "Mac setup with local Ollama"
-date: 2026-11-11
+date: 2026-12-23
 type: note
 status: complete
 tags: [deployment, macos, ollama, onboarding]
@@ -13,14 +13,14 @@ related:
 
 # Mac setup with local Ollama
 
-Everything runs on your Mac. You do not need a remote machine, Tailscale,
-cloud account, or API key. These instructions target Apple Silicon Macs
-(M2, M3, M5) with 32–96 GB of memory.
+Run Ask on an Apple Silicon Mac with Docker Desktop and local Ollama.
+No cloud account, private repository or API key is needed for the bundled
+example. The original target was a Mac with 32–96 GB of memory. The project
+has not established a minimum memory requirement.
 
-The starting generation model is `qwen3:8b` on every Mac, so the setup and
-model menu stay consistent. This is a starting choice, not a measured quality
-or speed guarantee for this application. The embedding model must stay
-`mxbai-embed-large:latest` because the database expects 1024-dimensional vectors.
+Use `qwen3:8b` for generation and `mxbai-embed-large:latest` for the
+1,024-dimensional embeddings expected by the database. These are starting
+settings. Performance depends on the Mac, model and repository size.
 
 ## 1. Install and open the two applications
 
@@ -30,8 +30,8 @@ or speed guarantee for this application. The embedding model must stay
   its command-line tool to be installed when prompted. Keep Ollama running.
 
 Ollama runs directly on macOS to use the Apple GPU. The database and application
-run in Docker. Ollama's [Mac requirements](https://docs.ollama.com/macos)
-currently specify macOS 14 or newer and GPU support for Apple M-series chips.
+run in Docker. Check [Ollama’s Mac requirements](https://docs.ollama.com/macos)
+for current OS and GPU support.
 
 Initial builds and model downloads need internet access and substantial disk
 space. Allow time for downloads; the first application build can be slow.
@@ -57,14 +57,14 @@ ollama pull qwen3:8b
 ollama list
 ```
 
-Both names should appear. You can check generation before starting the app:
+Both names should appear. Check that Docker is running Linux containers and
+that Ollama can generate a short response.
 
 ```bash
+docker info --format '{{.OSType}}'
+docker compose version
 ollama run qwen3:8b "Say hello in one sentence."
 ```
-
-The [Qwen3 8B download](https://ollama.com/library/qwen3:8b) is about 5.2 GB;
-running it also needs memory for context and other runtime state.
 
 ## 3. Use the Mac configuration
 
@@ -90,8 +90,17 @@ continuing. Database migrations run inside Docker, so you do not need to install
 Python or uv on your Mac.
 
 ```bash
+docker compose config --quiet
 docker compose build
 docker compose up -d --wait postgres
+docker compose run --rm --no-deps ingestion_service curl --fail --max-time 10 http://host.docker.internal:11434/api/version
+```
+
+Check that the container receives an Ollama version. If it does, apply the
+migrations and start the application. Keep the default loopback bindings.
+The product API has no caller authentication.
+
+```bash
 docker compose run --rm --no-deps ingestion_service uv run alembic upgrade head
 docker compose up -d --wait --wait-timeout 600
 docker compose ps
@@ -101,23 +110,28 @@ Open **http://localhost:7860** once services are healthy. The first startup may
 download additional Python dependencies. First use of document parsing can
 also download parser models; an entirely offline first run is not promised.
 
-## 5. First use
+## 5. Check the first answer
 
-1. In **Codebase Ingestion**, leave **Source Type** as `git` and paste a
-   repository's HTTPS Git URL. Start with a small public repository.
-2. Leave **Embedding Provider** blank; the configuration already selects Ollama.
-3. Submit the repository and wait for ingestion to complete.
-4. Refresh/select the repository in the query section.
-5. Leave **LLM Provider** blank and **Model** on `default`. Ask a question
-   about the selected repository.
+1. In **Codebase Ingestion**, choose **Source Type** `local` and enter
+   `/app/shared/smoke_repo` in **Local Path**. The [example](/shared/smoke_repo/)
+   is mounted inside the ingestion container. A Mac folder path requires a
+   separate mount.
+2. Leave **Embedding Provider** blank and click **Ingest Codebase**. Copy the
+   returned ID into **Codebase Ingestion ID** and click **Check Status**.
+3. After ingestion completes, click **Refresh Repos** and select the example.
+   Leave **LLM Provider** blank and **Model** on `default`.
+4. Ask **“What functions call train_dog?”** Check that the answer identifies
+   `run_demo`. Inspect the call in [kennel.py](/shared/smoke_repo/kennel.py#L4)
+   and the definition in [dogs.py](/shared/smoke_repo/dogs.py#L15).
 
-The UI still has general-purpose provider fields and allows custom model text;
-you can leave those alone. Its `local` source option refers to a path **inside
-the ingestion container**, so pasting a Mac folder path there will not work
-without additional volume configuration. Use a Git URL for this setup.
+For another repository, select `git` and paste a public HTTPS Git URL.
+Review the checkout first. Code and documents are unscreened for credentials.
+For uploads, use **Document Query** with the default model.
 
-For uploaded documents, use the document upload and **Document Query** sections.
-Keep the same default model and leave the provider blank.
+To try React, run `docker compose --profile frontend up -d --build --wait`
+and open [localhost:8080](http://127.0.0.1:8080). The [MCP adapter](/mcp_server/README.md)
+runs separately on the client. A local model menu in Foundry does not prevent
+a hosted MCP client from sending tool results to its own provider.
 
 ## Investigate (optional)
 
@@ -130,7 +144,7 @@ starts from a working install made with this page.
 Once it is installed, use the React UI at **http://127.0.0.1:8080**. Investigate
 is not in the Gradio UI on port 7860.
 
-On a Mac, note:
+Mac-specific settings and checks follow.
 
 - In `.env`, replace the template's registry with
   `MODELS_CONFIG_PATH=/app/llm_service/models.yaml`. The local-only registry
@@ -173,7 +187,7 @@ Run the integrated preflight again after resuming.
 Stop the application:
 
 ```bash
-docker compose down
+docker compose --profile frontend stop
 ```
 
 The database remains in `volumes/ingestion-db`; Ollama keeps its downloaded
@@ -185,7 +199,7 @@ To resume, open Docker Desktop and Ollama, return to the project folder, and run
 docker compose up -d --wait --wait-timeout 600
 ```
 
-Then reopen **http://localhost:7860**. You do not need to download the models or
+Repeat the optional React command if needed. Then reopen **http://localhost:7860**. You do not need to download the models or
 repeat migrations on ordinary restarts. After updating the repository, rebuild
 and run the migration/start commands in step 4 again.
 
@@ -202,14 +216,14 @@ and run the migration/start commands in step 4 again.
 - **Application unhealthy:** run `docker compose ps` and
   `docker compose logs --tail=100 ingestion_service llm_service rag_orchestrator`.
 - **Ollama connection failure:** confirm Ollama is open. Check the host with
-  `curl --fail http://localhost:11434/api/tags`. Check the container connection:
+  `curl --fail http://localhost:11434/api/version`. Check the container connection:
 
   ```bash
-  docker compose run --rm --no-deps ingestion_service curl --fail http://host.docker.internal:11434/api/tags
+  docker compose run --rm --no-deps ingestion_service curl --fail --max-time 10 http://host.docker.internal:11434/api/version
   ```
 
-- **Cloud or Windows/Linux model names appear** (expected if you set up
-  Investigate, above)**:** otherwise confirm `.env` contains
+- **Unexpected cloud models in Ask.** These can appear after enabling Investigate.
+  For the local-only setup, confirm `.env` contains
   `MODELS_CONFIG_PATH=/app/llm_service/models.local.yaml`, then run
   `docker compose up -d --build --force-recreate llm_service` and reload the page.
 - **Confirm the menu directly:** run `curl --fail http://localhost:8003/v1/models`.

@@ -3,7 +3,7 @@ title: "MCP-1 pilot (#571): completion report"
 date: 2026-12-23
 type: test_result
 status: current
-summary: "Offline and isolated-live verification of the read-only MCP adapter after the PR #574 review; real-client checks and evaluation not done"
+summary: "MCP-1 passed offline, isolated live and real-client checks. Both Claude Code and Codex used all five tools."
 tags: [mcp, ag1, verification]
 related:
   - "[Spec 027](/specs/027-mcp-pilot-tools/spec.md)"
@@ -86,12 +86,23 @@ the allow-list was built for (`orient`: `current_generation_id`; `files`, `decla
 - `ProductSource.source_kind` came back as `code` / `documentation`, and `representation`
   as `stored_source`, matching the artifact.
 
-## Not done, stated plainly
+## Real clients (T040 and T041, 2026-12-23)
 
-- **Real clients untested:** Claude Code 2.1.353 and codex-cli 0.178.0 were not connected
-  (T040/T041, operator; calls drive a possibly hosted model and need authorization).
-- **No evaluation, no hosted inference, no external transmission.** The live run used only a
-  local embedder and a synthetic repository.
+[Model-free discovery](/DOCS/test_results/2026-12-23-571-t040-discovery.md)
+passed for Claude Code 2.1.357 and Codex 0.179.0. The owner then authorized
+each hosted investigation separately. Both clients discovered and called
+all five tools on the same HTTPX generation with the same prompt (SC-001).
+Both cited the correct class and fields. Each report includes the setup,
+tool results and a separate check against the pinned checkout.
+
+| Client | Hosted destination | Successful calls |
+|---|---|---|
+| [Claude Code 2.1.357](/DOCS/test_results/2026-12-23-571-t041-claude-code-httpx-timeout.md) | Anthropic `claude-sonnet-5-6` | 7 of 7 |
+| [Codex CLI 0.180.0](/DOCS/test_results/2026-12-23-571-t041-codex-httpx-timeout.md) | OpenAI `gpt-6.3-astra` | 5 of 5 |
+
+## Limits
+
+- Only T041 used hosted inference. T043 used a local embedder and a synthetic repository.
 - **No claim of benefit to an agent.** MCP-1 is an interoperability and evidence pilot; the
   AG1 improvement gate is MCP-4.
 - Optional T042 (snapshot-equivalence tooling) is not built.

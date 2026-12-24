@@ -1,0 +1,1 @@
+Using only the Foundry tools, answer: where is the `Timeout` configuration class defined in httpx, and what fields does it have? Open the repository first, orient yourself, find the file, list its declarations, and read the exact lines. Cite file path and line range for every claim. Report anything that did not work as the tool descriptions promised.

@@ -1,0 +1,25 @@
+# From an empty directory with a temporary CODEX_HOME. Local paths redacted.
+exec env -i PATH="$PATH" HOME="$HOME" LANG=C.UTF-8 CODEX_HOME="$T/home" timeout 240 codex exec --ephemeral --skip-git-repo-check --sandbox read-only --model gpt-6.3-astra --json "$(cat "$T/prompt.txt")" >"$T/events" 2>"$T/run.log"
+
+# CODEX_HOME/config.toml
+model = "gpt-6.3-astra"
+model_reasoning_effort = "medium"
+model_provider = "openai"
+forced_login_method = "chatgpt"
+web_search = "disabled"
+approval_policy = "never"
+sandbox_mode = "read-only"
+developer_instructions = "Use only the five foundry MCP tools. No other tools or evidence sources. Stop if the generation is stale or unavailable."
+[features]
+apps=false
+shell_tool=false
+unified_exec=false
+skip_host_skill_discovery=true
+memories=false
+[agents]
+enabled=false
+[mcp_servers.foundry]
+command="<checkout>/mcp_server/.venv/bin/foundry-mcp"
+args=["--approval","<private-dir>/approval.json"]
+required=true
+enabled_tools=["open_repository","orient_repository","find_files","list_declarations","read_source"]

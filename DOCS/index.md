@@ -12,6 +12,16 @@ aliases: [Docs Index, DOCS MOC]
 This routes to where the knowledge lives — it doesn't restate it. If a fact
 here goes stale, fix the routing, not by copying content into this file.
 
+## Start here
+
+- [Follow a recorded HTTPX investigation](/README.md#see-it-in-action) from file
+  discovery to the source lines behind an answer.
+- [Make a first contribution](/CONTRIBUTING.md) or [arrange a private security report](/SECURITY.md).
+- [Review the engineering in 30 minutes](/DOCS/engineering-review.md) by following
+  one caller question through the code, tests and recorded evidence.
+- [Try the product API](/DOCS/product-api-walkthrough.md) with a Python client,
+  the bundled example and a single repository generation.
+
 ## Strategy
 
 The [four-horizon strategic index](/DOCS/strategic-index.md) connects the [December 19 review](/DOCS/audit/2026-12-19-strategic-preservation-review.md) to the governing decisions, evidence and [MCP discussion](/DOCS/notes/2026-12-12-mcp-strategic-discussion.md).
@@ -202,6 +212,12 @@ flow, repo query ASCII flow, extraction hierarchy model). Not yet
 frontmatter-linked — planned follow-up.
 
 ## Deployment
+
+[Windows local setup](/DOCS/deployment/windows-local-setup.md) covers PowerShell,
+Docker Desktop, local Ollama and the first repository query.
+
+[Native Linux setup](/DOCS/deployment/linux-local-setup.md) covers local Ollama,
+the client bridge, migrations, a first query and restart checks.
 
 [Mac local setup](/DOCS/deployment/mac-local-setup.md) provides the local Ollama
 handoff, environment template, startup commands and first-use guidance.

@@ -1,318 +1,228 @@
-﻿# rag-foundry-universal
+# RAG-Foundry Universal
 
 [![CI](https://github.com/sankar-ramamoorthy/rag-foundry-universal/actions/workflows/ci.yml/badge.svg)](https://github.com/sankar-ramamoorthy/rag-foundry-universal/actions/workflows/ci.yml)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/sankar-ramamoorthy/rag-foundry-universal)
 
-**Read-only exploration of code repositories and documents, with traceable source evidence.**
+**Explore unfamiliar codebases, trace dependencies and check answers against source.**
 
-Finding a relevant file is only the first step in understanding an unfamiliar
-project. You also need to see how components connect and which sources support
-an explanation.
+Before you change a function, you want to know who calls it, what it depends on
+and where to check those relationships. Foundry indexes a repository without
+modifying its source. It combines a graph extracted from code with semantic
+search over code and documents. Developers and coding agents can read the
+indexed source directly, and reviewers can inspect which passages reached the
+model when it generated an answer.
 
-RAG-FOUNDRY-UNIVERSAL combines similarity search with relationships extracted
-from code to help users locate implementations, find callers and dependencies,
-and investigate potential change impact. It provides natural-language answers
-and structured queries, and records which source passages were supplied to the
-language model. It supports Python, TypeScript/JavaScript, Rust, and Java,
-alongside Markdown and uploaded documents.
-
-Structural analysis has limits, and generated explanations can be incomplete
-or incorrect. The system analyzes indexed sources without modifying them.
-
-## What you can do
-
-- **Explore a repository:** Find services, startup points, configuration files,
-  and where functionality is implemented.
-- **Trace relationships:** Find callers, dependencies, and connected symbols
-  within the supported structural analysis.
-- **Investigate potential change impact:** Identify callers and dependents that
-  may be affected by a change.
-- **Ask questions and inspect evidence:** Retrieve code and documents with source
-  references, and inspect bounded structural checks for supported relationships
-  and unresolved gaps. These checks do not certify complete execution-flow evidence.
-- **Investigate a repository in React:** When the separate investigation
-  runtime is enabled, choose an approved local Ollama or hosted NEAR AI
-  model per run. Hosted calls can send evidence off the machine and incur
-  charges. The runtime can finish without findings. Run details show the
-  pinned model, effective settings and available accounting.
-
-**Hardware:** plan for GPU-backed embedding and generation, locally or through
-remote inference endpoints. The current system is not intended as a CPU-friendly
-local setup.
+[Try a three-file example](#quick-start) · [30-minute engineering review](DOCS/engineering-review.md) · [Connect an MCP client](mcp_server/README.md) · [Documentation](DOCS/index.md)
 
 ## See it in action
 
-![Graph-aware query showing callers of GraphAssembler.assemble and the edges it produces](DOCS/assets/screenshots/graph-aware-rag-query-example.png)
+**Does HTTPX store a single timeout or four separate values?** You can check
+the answer here without installing Foundry. Follow the [recorded Codex investigation](DOCS/test_results/2026-12-23-571-t041-codex-httpx-timeout.md)
+of `encode/httpx` at revision `e347fb5`.
 
-*Recorded against this repository through the Gradio UI, using remote Ollama
-with Qwen3:4b, September 14, 2026.*
+| Step | Foundry tool | What the agent learned |
+| --- | --- | --- |
+| 1 | `open_repository` | The approved generation was still current. |
+| 2 | `orient_repository` | The index listed 114 files, including 60 Python files. |
+| 3 | `find_files` | The pattern `httpx/**/*config*.py` matched one file, `httpx/_config.py`. |
+| 4 | `list_declarations` | The `Timeout` class spans lines 72–156. The inventory lists methods and leaves out instance fields. |
+| 5 | `read_source` | Lines 101–104 assign `connect`, `read`, `write` and `pool`. Lines 132–138 return those four keys from `as_dict()`. |
+
+**Four values.** A caller can pass one default, which fills omitted values.
+Reading the constructor resolves a distinction the declaration list alone
+couldn't answer.
+
+[Inspect the tool results](DOCS/test_results/2026-12-23-571-t041-codex-evidence/calls-and-results.json) ·
+[Check the answer](DOCS/test_results/2026-12-23-571-t041-codex-evidence/answer.md) ·
+[HTTPX license](DOCS/test_results/2026-12-23-571-t041-codex-evidence/NOTICE-httpx-BSD-3-Clause.md)
+
+[Claude Code](DOCS/test_results/2026-12-23-571-t041-claude-code-httpx-timeout.md)
+reached the same answer on the same revision. These runs verified tool use
+and citations. They did not measure improvements in agent performance.
+
+**What calls `GraphAssembler.assemble` in Foundry itself?**
+
+![Gradio query showing callers of GraphAssembler.assemble and the edges it produces](DOCS/assets/screenshots/graph-aware-rag-query-example.png)
+
+*Recorded against this repository in Gradio with remote Ollama and Qwen3:4b, September 2026.*
+
+## What you can do
+
+| Question | Where to start | What to check |
+| --- | --- | --- |
+| Where does this service start? | Repository overview and file discovery | Service inventory, manifests and source paths |
+| Who calls this function? | Reverse call trace | Recorded callers, unresolved names and traversal limits |
+| What might change if I edit it? | Impact analysis | Candidate dependents to inspect and test |
+| Does the README match the implementation? | Ask, then read the relevant code and Markdown | Cited passages and exact stored lines |
+| What evidence reached the model? | Final-context manifest | Source identities and hashes of selected passages |
+
+### Choose an interface
+
+- **Browser.** Ingest a repository or upload documents in Gradio at [localhost:7860](http://localhost:7860).
+  The optional React frontend at [localhost:8080](http://localhost:8080) uses the product API.
+- **Applications.** Start with the [supported product API](frontend/openapi/product.openapi.json)
+  under `/v1/product`. Use repository readiness to get a generation ID, then pass it
+  with navigation requests so a rebuild cannot silently change the source you are reading.
+- **Coding agents.** The [MCP pilot](mcp_server/README.md) runs locally over stdio.
+  It exposes `open_repository`, `orient_repository`, `find_files`, `list_declarations`
+  and `read_source` for one approved repository generation and destination.
+  The adapter calls no model. A hosted client can send tool results off the machine.
+- **Investigate in React.** This optional mode needs the investigation gate and
+  [PeriAgent](https://github.com/sankar-ramamoorthy/periagent/blob/main/docs/install.md),
+  a separate private runtime requiring access. Ask and the MCP pilot work without it.
+  A run can finish without findings. Hosted inference can transmit evidence and incur charges.
 
 ## Engineering decisions
 
-**Use structure to recover evidence semantic search misses.** Vector search
-provides seeds; traversal follows extracted call, import, inheritance,
-containment, and documentation relationships. Explicit repository overview,
-trace, and impact endpoints use structural evidence without an LLM router.
+The [engineering review guide](DOCS/engineering-review.md) follows a caller
+question from a database write to an agent's answer. Start with any of these
+three failure modes.
 
-**Make reranking optional.** A cross-encoder reranker is available through
-configuration and per-request overrides, and is disabled by default. Its
-availability does not establish better retrieval or answer quality.
+| What could go wrong? | How Foundry handles it | Inspect the evidence |
+| --- | --- | --- |
+| A rebuild fails halfway through writing the graph | [Graph persistence](ingestion_service/src/core/codebase/codebase_persistence.py) replaces nodes and relationships atomically. | [Rollback and concurrent rebuild tests](ingestion_service/tests/codebase/test_atomic_graph_persistence.py) |
+| A cached graph belongs to an older revision | [Graph access](rag_orchestrator/src/retrieval/codebase_utils.py) checks the ready generation before reuse. A rebuild can temporarily make the repository unavailable. | [Generation turnover tests](rag_orchestrator/tests/test_graph_cache_generation.py) |
+| Search finds a useful passage but the prompt budget drops it | [The context manifest](rag_orchestrator/src/retrieval/agent_adapter.py#L130) records what survives into the final context. | [Manifest and budget tests](rag_orchestrator/tests/test_wp_t1d_final_context_manifest.py) |
 
-**Track what actually reaches the model.** Context selection returns the exact
-selected passages. A final-context manifest records source identities and text
-hashes, distinguishing evidence found during retrieval from evidence retained
-in the prompt. Context budgets and whole-passage selection make losses visible.
-
-**Make repository lifecycle behavior explicit.** Graph persistence is atomic,
-and repository mutations are serialized. Generation-scoped retrieval checks
-for rebuilds so a query does not silently combine different indexed generations.
-A repository can be unavailable during rebuilding; preserving a continuously
-servable previous snapshot is not a current guarantee.
-
-**Avoid redundant embedding work.** Incremental ingestion reuses embeddings for
-unchanged files and records generation lineage. Files are still parsed to rebuild
-structure; this is not a claim that every ingestion stage scales only with the diff.
+[CI](.github/workflows/ci.yml) checks lint, API contracts, MCP, service behaviour,
+the investigation gate, PostgreSQL-backed integration and bounded ingestion memory.
+For answer quality, inspect the [evaluation protocols](DOCS/evaluations/) and
+[recorded results](DOCS/test_results/) alongside their datasets and settings.
 
 ## Architecture
 
-Services communicate over HTTP. The diagram shows the main ingestion and query
-paths; the orchestrator has no direct database access.
-
 ```mermaid
 flowchart LR
-    UI[Gradio UI] -->|ingest| I[Ingestion service]
-    UI -->|query| R[RAG orchestrator]
-    R -->|graph, inventory, generation| I
-    R -->|passage retrieval| V[Vector store service]
-    R -->|answer generation| L[LLM service]
-    I -->|store embeddings| V
-    I -->|graph and document metadata| DB[(PostgreSQL + pgvector)]
-    V -->|vector storage and search| DB
-    L --> P[Local or remote model provider]
+    G[Gradio] -->|ingest| I[Ingestion]
+    G -->|query| O[Orchestrator]
+    R[React] --> P[Product API]
+    M[Local MCP adapter] --> P
+    P -->|handled by| O
+    O -->|graph and source| I
+    O -->|passages| V[Vector store]
+    O -->|generation| L[LLM service]
+    I -->|embeddings| V
+    I --> D[(PostgreSQL + pgvector)]
+    V --> D
+    L --> A[Local or remote model]
 ```
 
-Code extraction uses tree-sitter and a shared graph representation across
-languages. Markdown preserves section structure and links to code where resolved.
-Uploaded documents use Docling and OCR where needed. Embedding uses Ollama;
-generation supports local and remote providers through LiteLLM.
+The diagram shows the core ingestion and query paths. Services communicate over
+HTTP. The orchestrator has no direct database access. Ingestion extracts code
+structure with tree-sitter, uses Ollama for embeddings and can reuse embeddings
+for unchanged files while rebuilding the graph. Document processing uses Docling
+and OCR where needed. Generation uses LiteLLM.
 
-| Service | Responsibility | Local port |
-| --- | --- | --- |
-| Ingestion | Parsing, artifact graph, ingestion lifecycle, structural inventory | 8001 |
-| Vector store | Embedding storage and passage search | 8002 |
-| LLM | Generation and provider routing | 8003 |
-| Orchestrator | Retrieval, traversal, evidence selection, answer coordination | 8004 |
-| Gradio | Ingestion and query interface | 7860 |
-
-**Stack:** Python, FastAPI, PostgreSQL, pgvector, tree-sitter, Docling, Ollama,
-LiteLLM, Gradio, Docker Compose, pytest, and GitHub Actions.
-
-## Current capabilities and limits
-
-- **Code intelligence:** Python, TypeScript/JavaScript, Rust, and Java extraction;
-  repository inventory; bounded call tracing; candidate impact analysis;
-  generation-checked evidence assessment with explicit sufficiency and gaps.
-- **Document retrieval:** Markdown, PDF, office documents, CSV, text, and OCR inputs.
-- **Repository maintenance:** incremental embedding reuse, source/generation
-  lineage, serialized ingestion/deletion, and interrupted-job recovery.
-- **Source navigation:** deterministic file discovery and exact stored-source
-  reads of code, repository Markdown and listed configuration files for the
-  current completed generation, with explicit response, scan and deadline
-  limits. See the
-  [source-navigation contract](DOCS/architecture/source-navigation-api.md).
-- **Evidence delivery:** query-relevant passages, bounded context, source manifests,
-  and visibility into the model and fallback that served an answer. Citations say
-  whether they cite code, documentation or configuration.
-
-Static analysis cannot resolve every runtime call or external dependency. Trace
-results expose unresolved boundaries and truncation; impact results describe
-candidates, not guaranteed breakage. Graph retrieval still loads a repository
-into an in-memory cache. Evidence assessment checks bounded structural
-obligations; it does not establish source authority or complete behavioral
-coverage. Generated explanations can omit transitions or misattribute actions
-even when relevant code is retained. Source manifests identify delivered evidence;
-they do not certify the correctness of an answer or its citations.
-
-Document retrieval searches the non-code corpus; the simple-query API does not
-provide repository isolation. Supported input formats do not establish reliable
-OCR, table interpretation, or multi-passage synthesis for every document.
-
-Evaluation results are specific to their recorded corpora, settings and source
-generations. Historical measurements, validation scope, milestones and known
-issues are maintained in [project status](DOCS/status.md), with links to the
-underlying reports; they are not general accuracy or performance guarantees.
-
-[Current status and known limitations](DOCS/status.md) ·
-[Roadmap](DOCS/audit/07-Roadmap.md) · [Documentation index](DOCS/index.md)
+[Ingestion flow](DOCS/architecture/codebase-ingestion.md) · [Architecture decisions](DOCS/adr/) · [Source navigation contract](DOCS/architecture/source-navigation-api.md)
 
 ## Quick start
 
-For an Apple Silicon Mac using Ollama on the same machine, follow the
-[Mac setup guide](DOCS/deployment/mac-local-setup.md), including its environment
-template and local-only model menu.
+Choose the guide for the machine running Docker. Each uses local Ollama,
+runs migrations in a container and starts with the same three-file example.
+Plan for GPU-backed inference and keep the default localhost bindings.
+The product API has no caller authentication.
 
-Requires Docker Compose, Python 3.12 with `uv`, and GPU-backed inference capacity
-for embedding and generation. Use a local GPU or configure remote inference
-endpoints; a CPU-only laptop is not the intended setup. Memory requirements
-depend on model choice and repository size; no universal minimum is claimed here.
+| Platform | Setup guide | Local chat model |
+| --- | --- | --- |
+| Windows | [PowerShell and Docker Desktop](DOCS/deployment/windows-local-setup.md) | `phi4-mini:latest` |
+| Apple Silicon Mac | [Terminal and Docker Desktop](DOCS/deployment/mac-local-setup.md) | `qwen3:8b` |
+| Native Linux | [Docker Engine and the Ollama bridge](DOCS/deployment/linux-local-setup.md) | `phi4-mini:latest` |
 
-On native Linux, review the [Ollama bridge and host firewall requirements](DOCS/deployment/production-docker-compose.md#native-linux-ollama-access)
-before using local Ollama. If using the optional Linux override, select it
-explicitly for each manual Compose command. Production refresh reads the
-operator file beside the checkout. Pass `--linux` to require it.
+All three guides use `mxbai-embed-large:latest` for embeddings. The native Linux
+bridge is specific to Docker Engine. Leave it out on Docker Desktop. Each guide
+records its verification limits. Clean installations still need confirmation.
 
-The steps below set up Ask. Investigate also needs a separate runtime,
-PeriAgent (a private repository, so access is required); its
-[install guide](https://github.com/sankar-ramamoorthy/periagent/blob/main/docs/install.md)
-continues from this quick start. It has not been verified on a clean machine.
+### Trace your first call
 
-The example below uses local Ollama accessible from the containers at
-`http://host.docker.internal:11434`. Commands use Bash. Review
-[the environment template](.env.example) for local or remote host configuration.
+The development stack mounts a [three-file Python example](shared/smoke_repo/)
+inside the ingestion container. In Gradio, follow these steps.
 
-```bash
-git clone https://github.com/sankar-ramamoorthy/rag-foundry-universal.git
-cd rag-foundry-universal
-cp .env.example .env
+1. Under **Codebase Ingestion**, select `local` and enter `/app/shared/smoke_repo`
+   in **Local Path**. Leave **Embedding Provider** blank and click **Ingest Codebase**.
+2. Copy the returned ID into **Codebase Ingestion ID** and click **Check Status**.
+3. Once ingestion completes, click **Refresh Repos** and select the example.
 
-ollama pull mxbai-embed-large:latest
-ollama pull phi4-mini:latest
+Ask **“What functions call train_dog?”** Check the answer against
+[kennel.py](shared/smoke_repo/kennel.py#L4) and [dogs.py](shared/smoke_repo/dogs.py#L15).
+You should find that `run_demo()` calls `train_dog()`. You can also query
+the recorded call directly without asking a model to generate an answer.
 
-# Start the database and apply migrations before starting the application.
-docker compose up -d postgres
-DATABASE_URL=postgresql://ingestion_user:ingestion_pass@localhost:5434/ingestion_db \
-    uv run alembic upgrade head
+For a second check, ask **“What functions are defined in kennel.py?”** in
+**Automatic** mode. For a supported Python file, Foundry can list definitions
+from stored source without a model. Select **Standard RAG** to try the same
+question with retrieval and generation.
 
-docker compose up --build -d
-```
+The [product API walkthrough](DOCS/product-api-walkthrough.md) includes a
+Python client that pages through the bundled files, reads the call and its
+definition, and stops if the indexed generation changes.
 
-Wait for PostgreSQL to become healthy before running migrations. Once application
-services are healthy, open **http://localhost:7860** to ingest and query through
-the UI. Local generation needs no cloud account. Optional providers and
-per-step model choices are configured in [the model registry](llm_service/models.yaml).
+<details>
+<summary>Inspect the same example over HTTP</summary>
 
-For an API walkthrough, submit a repository and retain the returned `ingestion_id`:
-
-```bash
-curl -X POST http://localhost:8001/v1/ingest-repo \
-    -F git_url=https://github.com/your/repo.git
-
-# Poll until completed; inspect failure details if ingestion fails.
-curl 'http://localhost:8001/v1/ingest-repo/<ingestion_id>'
-
-# Find the ingested repository's repo_id.
-curl http://localhost:8001/v1/repos
-
-curl -X POST http://localhost:8004/v1/rag \
-    -H "Content-Type: application/json" \
-    -d '{"query":"What calls this function?","repo_id":"<repo_id>","top_k":5}'
-```
-
-For ordinary `/v1/rag`, the optional `context_mode` selects the evidence
-allowance in UTF-8 bytes. Auto (the default) requests 4,096 bytes, Compact
-requests 2,048 by default, and Custom takes a positive `max_evidence_bytes`.
-For example, add `"context_mode": "custom", "max_evidence_bytes": 8192` to
-the JSON request. For ordinary repository questions, Custom is a maximum.
-Foundry checks the serving Ollama runner and can reduce the evidence to
-whole passages that fit with the question, instructions and output reserve.
-Gradio reports the requested and used bytes. See the
-[configuration and trace guide](/DOCS/deployment/rag-evidence-budgets.md).
-
-In Gradio's repository query panel, choose **Auto**, **Compact**, or **Custom**
-under the evidence budget control. Custom lets you enter the requested byte
-allowance, initially 4,096 bytes. In Automatic query mode, a question such as “What functions are
-defined in `codebase_utils.py`?” uses the indexed Python source and returns
-function names and line ranges without calling a model. “What functions
-does ingest.py have?” also requests an inventory. For larger files, Foundry
-reads successive pages from the same indexed generation. It lists definitions
-only after verifying coverage through the end of the file. If a read limit
-interrupts the inventory, the answer reports the reason. If the basename is
-ambiguous, repeat the question with a repository-relative path. Choose
-**Standard RAG** (API `"execution_mode": "rag"`) to apply retrieval and the
-selected evidence budget to the same question.
-
-Replace the placeholders with your repository, returned identifiers, and a
-question about its source. Structural queries are also available without generation:
+Use the product API to list repositories. Replace `<repo_id>` with the example's
+identifier and `<generation_id>` with the value returned by readiness.
 
 ```bash
-curl 'http://localhost:8004/v1/repos/<repo_id>/orient'
-curl --get 'http://localhost:8004/v1/repos/<repo_id>/trace' \
-    --data-urlencode 'start=<canonical_id_or_symbol>'
-curl --get 'http://localhost:8004/v1/repos/<repo_id>/impact' \
-    --data-urlencode 'start=<canonical_id_or_symbol>'
-
-# Assess bounded structural evidence and report unmet obligations.
-curl -X POST 'http://localhost:8004/v1/repos/<repo_id>/evidence' \
-    -H "Content-Type: application/json" \
-    -d '{"mode":"trace","start":"<canonical_id_or_symbol>"}'
+curl -fsS http://localhost:8004/v1/product/repos
+curl -fsS 'http://localhost:8004/v1/product/repos/<repo_id>/readiness'
+curl -fsSG 'http://localhost:8004/v1/product/repos/<repo_id>/declarations' \
+    --data-urlencode 'generation_id=<generation_id>' --data-urlencode 'path=dogs.py'
 ```
 
-The evidence endpoint supports `orient`, `trace`, and `impact` modes. It returns
-structured evidence and an obligation assessment; optional explanation generation
-does not turn a partial assessment into complete evidence.
-
-Read stored source directly from the ingestion service using the ready
-generation returned by `GET /v1/repos/<repo_id>/generation`:
+For the reverse trace, use the orchestrator's separate structural query route.
+Look for `kennel.py#run_demo` in the result. Trace and impact are service
+operations outside the five MCP tools.
 
 ```bash
-curl --get 'http://localhost:8001/v1/repos/<repo_id>/source/files' \
-    --data-urlencode 'generation_id=<ingestion_id>' \
-    --data-urlencode 'pattern=**/*.py'
-curl --get 'http://localhost:8001/v1/repos/<repo_id>/source/read' \
-    --data-urlencode 'generation_id=<ingestion_id>' \
-    --data-urlencode 'path=src/example.py' \
-    --data-urlencode 'start_line=1' --data-urlencode 'end_line=100'
+curl -fsSG 'http://localhost:8004/v1/repos/<repo_id>/trace' \
+    --data-urlencode 'start=train_dog' --data-urlencode 'direction=reverse'
 ```
 
-File listings and locate candidates include `total_lines` when known. A zero
-identifies empty source. A null means the count is unavailable. If a read
-exceeds a resource limit, inspect `details.limit_type` and the corresponding
-maximum to plan the next range.
+</details>
 
-Readable files are code in the supported languages, `.md` files, and
-`pyproject.toml`, `package.json`, `Cargo.toml`, `pom.xml`, `requirements*.txt`,
-Dockerfiles and YAML, all ingested with a repository. Configuration is stored for
-reading only and is not searched by Ask. A configuration file with a likely
-credential is not stored; screening is pattern-based and cannot find every
-credential, and code and documents are not screened. Other files and uploaded
-documents cannot be read this way.
+## Current capabilities and limits
 
-Source text reflects ingestion's decoded representation. Historical generations
-are unavailable, and late ranges in large files can exceed the scan budget even
-when their returned text would be small. These reads do not change which evidence
-the RAG answering path selects.
+- **Code.** Python, TypeScript/JavaScript, Rust and Java. Static analysis can miss
+  runtime dispatch and external dependencies. A trace shows a bounded traversal.
+  Impact results identify candidates for review. The graph must fit in memory.
+- **Source.** Reads return decoded text from the current completed generation.
+  File types, response size and scan work are [bounded](DOCS/architecture/source-navigation-api.md).
+  Some configuration files are readable but excluded from Ask search.
+- **Disclosure.** Review a checkout before indexing or sharing it. Credential
+  screening for configuration is pattern-based and can miss secrets. Code and
+  documents are unscreened. Review the destination before enabling hosted models.
+- **Documents.** Markdown, PDF, office documents, CSV, text and OCR inputs are
+  supported. The simple document query searches the non-code corpus across
+  repositories. OCR and table interpretation can be incomplete.
+- **Answers.** A model can omit a step or misattribute a citation even when the
+  right passage reached it. Inspect the [evidence budget](DOCS/deployment/rag-evidence-budgets.md)
+  and cited source before relying on an explanation.
 
 ## Testing and deployment
 
-[CI](.github/workflows/ci.yml) runs lint, service tests, and PostgreSQL-backed
-integration checks for graph persistence, ingestion ownership, repository
-lifecycle, passage retrieval, and vector indexing. A separate job checks bounded
-ingestion memory. Retrieval changes also require measured quality evaluation;
-unit-test success alone does not establish answer quality.
+To run ingestion unit tests with Python 3.12 and `uv`, run `uv run pytest -m unit`
+from `ingestion_service/`. Database tests use the [isolated test stack](docker-compose.test.yml).
+See [development guidance](CLAUDE.md) for the test and lint commands.
 
-Run a service's tests from its directory, for example:
+For long-lived installations, use the [production deployment guide](DOCS/deployment/production-docker-compose.md).
+It covers immutable images, migrations, smoke tests and rollback.
 
-```bash
-cd ingestion_service
-uv run pytest -m unit
-```
+[Project status and known issues](DOCS/status.md) · [Roadmap](DOCS/audit/07-Roadmap.md) · [Release records](DOCS/releases/)
 
-Database tests use the isolated [test Compose stack](docker-compose.test.yml).
-See [development guidance](CLAUDE.md) for migration, lint, and test commands.
+## Contributing and security
 
-Development Compose bind-mounts source. Long-lived deployments use immutable
-application images and recorded source revisions, with health checks and a RAG
-smoke test. See the [deployment guide](DOCS/deployment/production-docker-compose.md)
-and [release records](DOCS/releases/) for the process and deployed versions.
-Shipped code and a verified deployment are tracked separately.
+A reproducible bug report, a test or a correction to a setup guide is welcome.
+[Start with a small offline test](CONTRIBUTING.md#run-a-first-test) or
+[see how Han Ming fixed a test race](CONTRIBUTING.md#a-small-fix-worth-reading).
+For a suspected vulnerability, [arrange a private report](SECURITY.md)
+before sharing any details.
 
 ## Project ownership and AI assistance
 
-This is a human-directed, AI-assisted engineering project. Human maintainers
-retain project ownership and release responsibility. ChatGPT, Claude, and OpenAI
-Codex have contributed to design exploration, architecture reviews, implementation,
-tests, and documentation. The repository records decisions and evaluation evidence
-so that changes can be reviewed against observable behavior.
+Human maintainers own architectural decisions, acceptance and releases. ChatGPT,
+Claude and OpenAI Codex assist with design, review, implementation, tests and
+documentation. The repository records decisions and evaluation evidence so
+reviewers can check the reasoning against observable behaviour.
 
 ## License
 
