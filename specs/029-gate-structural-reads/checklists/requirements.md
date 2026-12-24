@@ -31,7 +31,7 @@
 
 ## Notes
 
-- **Open, not resolved by this spec**: whether a finite worst-case response size can be derived from the routes' caps (FR-051, Assumptions). If it cannot for a route, that route is ineligible.
+- **D3 finding** (research.md): an enforced byte bound exists only for `declarations`; for `symbols`, `relationships` and `trace` it does not, and that is a decision for the owner, not a defect this spec may fix by adding a limit.
 - **Open consumer-side facts** (FR-026, SC-005): whether the runtime reports its structural-read capability and which response limit it enforces. The owner relays them; the spec does not read the runtime.
 - **Amendment**: this spec changes spec 023's list of allowed evidence reads only if the owner accepts it (D6); spec 023's text is not edited by this document.
 - **D3 is pending**, and the owner has asked that no limit be introduced or changed. `research.md` establishes which bounds the existing operations enforce.
