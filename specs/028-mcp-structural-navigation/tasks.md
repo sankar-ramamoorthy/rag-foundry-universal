@@ -48,12 +48,12 @@ Format: `- [ ] ID [P] [Story] description with path`. `[P]` = can run in paralle
 
 **S1 review (Codex, on dce02cc): architecture accepted; four findings fixed.** Accepted as a documented single-user pilot limitation: the JSON parse stall. Kept: 18 s route budget, effective 11 s cold wait, 12 s retry hint, default-off `structural_metadata_approved`, the revised estimator (provisional). Fixed: deadline enforcement across every step with the final recheck never skipped, `occurrence_count_kind` (exact versus lower bound), kind relayed without a span (regression test uses bodies the real route served), and contradictory-evidence checks on both sides (FR-084). See [the S1 report](/DOCS/test_results/2026-12-23-578-s1-symbols.md), section 8. S2 stays deferred until this focused review.
 
-## Phase 3: S2 `relationships` and `get_relationships` (NOT STARTED)
+## Phase 3: S2 `relationships` and `get_relationships` (DONE locally on synthetic fixtures, awaiting independent review)
 
-- [ ] T030 Land the #572 characterization note first (separate issue; this task only waits for it).
-- [ ] T031 Contract tests; pure edge enumeration (orientation, ordering, self-loop, two types, per-type evidence whitelist, no synthesised zeros, site cap and the three FR-025 fields, mismatch limitation, resolution classifier, duplicate reporting, whole-edge removal for withheld endpoints with only the boolean flag). B1 to B8, E3. `rag_orchestrator/src/retrieval/product_graph.py`.
-- [ ] T032 Route (0.13.0), cursor, measured page-size ceiling against the 24 KiB budget before the maximum is final; adapter tool, models, cursor binding. `mcp_server/`.
-- [ ] T033 Review gate.
+- [X] T030 The #572 characterization note landed first (tests and a note only, no behaviour change). `rag_orchestrator/tests/test_trace_edge_characterization.py` (17 tests), `DOCS/test_results/2026-12-23-572-trace-edge-characterization.md`.
+- [X] T031 Contract tests; pure edge enumeration (orientation, ordering, self-loop, two types, per-type evidence whitelist, no synthesised zeros, site cap and the three FR-025 fields, mismatch limitation, resolution classifier, duplicate reporting, whole-edge removal for withheld endpoints with only the boolean flag). B1 to B8, E3. `rag_orchestrator/src/retrieval/product_graph.py`, `rag_orchestrator/tests/test_product_graph_relationships.py` (46 tests).
+- [X] T032 Route (0.13.0), cursor, measured page-size ceiling against the 24 KiB budget before the maximum is final; adapter tool, models, cursor binding. `rag_orchestrator/src/api/v1/product_graph_routes.py`, `rag_orchestrator/tests/test_product_graph_relationship_routes.py` (50 tests), `mcp_server/src/foundry_mcp/tools/get_relationships.py`, `mcp_server/tests/integration/test_get_relationships.py` (67 tests). Report: [S2 report](/DOCS/test_results/2026-12-23-578-s2-relationships.md).
+- [ ] T033 Review gate: independent review before merge.
 
 ## Phase 4: S3 `trace` and `trace_symbol` (NOT STARTED)
 

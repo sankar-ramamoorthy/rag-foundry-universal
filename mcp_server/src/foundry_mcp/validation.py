@@ -58,15 +58,48 @@ def require_path(value: object) -> str:
     return path
 
 
-def require_query(value: object) -> str:
+def require_query(value: object, name: str = "query") -> str:
     """An exact name or canonical identity: opaque text, no control characters."""
     if not isinstance(value, str) or not value:
-        raise invalid_request("query must be a non-empty string.")
+        raise invalid_request(f"{name} must be a non-empty string.")
     if len(value) > MAX_QUERY_CHARS:
-        raise invalid_request(f"query is longer than {MAX_QUERY_CHARS} characters.")
+        raise invalid_request(f"{name} is longer than {MAX_QUERY_CHARS} characters.")
     if any(ord(c) < 32 or ord(c) == 127 for c in value):
-        raise invalid_request("query must not contain control characters.")
+        raise invalid_request(f"{name} must not contain control characters.")
     return value
+
+
+DIRECTIONS = ("outgoing", "incoming")
+RELATION_TYPES = ("CALL", "DEFINES", "IMPORTS", "INHERITS", "OVERRIDES")
+DEFAULT_RELATION_TYPES = ("CALL",)
+RELATIONSHIPS_DEFAULT, RELATIONSHIPS_MAX = 10, 50
+
+
+def require_direction(value: object) -> str:
+    if value is None:
+        return "outgoing"
+    if value not in DIRECTIONS:
+        raise invalid_request("direction must be outgoing or incoming.")
+    return str(value)
+
+
+def require_relation_types(value: object) -> list[str]:
+    """The selected types, sorted and without duplicates. Nothing is added to the
+    selection and an unsupported type (DOCUMENTS included) is refused."""
+    if value is None:
+        return list(DEFAULT_RELATION_TYPES)
+    if (
+        not isinstance(value, list)
+        or not value
+        or len(value) > 10
+        or any(not isinstance(v, str) or v not in RELATION_TYPES for v in value)
+    ):
+        raise invalid_request(
+            "relation_types must be a non-empty list drawn from "
+            + ", ".join(RELATION_TYPES)
+            + "."
+        )
+    return sorted(set(value))
 
 
 def require_glob(value: object) -> str:

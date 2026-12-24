@@ -16,6 +16,7 @@ reads no database, calls no model, and adds no Foundry endpoint.
 | `list_declarations` | `/declarations` | one file's declarations; partial coverage is not "empty" |
 | `read_source` | `/source` | exact text for a line range (at most 200 lines) |
 | `find_symbols` | `/symbols` | exact-name lookup of indexed code symbols (spec 028); needs `structural_metadata_approved` |
+| `get_relationships` | `/relationships` | the recorded direct typed edges around one exact entity (spec 028); needs `structural_metadata_approved` |
 
 `find_symbols` is the first structural tool ([spec 028](../specs/028-mcp-structural-navigation/spec.md),
 issue #578). `resolution` (none, unique, ambiguous) and `candidate_count` describe the
@@ -25,7 +26,15 @@ and `kind` is null unless it was established. A graph that is not yet loaded can
 the first call return `unavailable` with a bounded `retry_after_seconds`: call again
 after that long (the adapter never retries).
 
-Not in this increment: relationships, trace, impact, retrieval, Ask, Investigate,
+`get_relationships` lists what the index RECORDED around one exact `canonical_id`
+(from `find_symbols` or `find_files`): `direction` outgoing or incoming, `relation_types`
+(default CALL only, never expanded), stored orientation, exact `total_edges`, a
+`target_resolution` per edge (`unresolved_name` is a name the index could not bind, not
+proof of an external dependency) and evidence only where recorded (call sites are the
+caller's lines, at most 64 with the exact count). A missing edge is not proof there is no
+call. An over-budget page is refused with the largest limit that fits.
+
+Not in this increment: trace, impact, retrieval, Ask, Investigate,
 repository listing, anything that writes.
 
 ## Before you use it: what you are approving
@@ -101,7 +110,7 @@ approved above.
 ## Limits and failures
 
 - `find_files` default 20, maximum 50. `list_declarations` default 20, maximum 64.
-  `find_symbols` default 10, maximum 50.
+  `find_symbols` and `get_relationships` default 10, maximum 50.
   `read_source` defaults to 80 lines from `start_line` (1) and allows at most 200.
 - A result over 24 KiB of evidence or 64 KiB in total is refused with the measured size
   and how to ask for less. It is never clipped. The total is the complete JSON-RPC

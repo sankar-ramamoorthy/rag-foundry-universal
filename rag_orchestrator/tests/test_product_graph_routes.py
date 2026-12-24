@@ -503,7 +503,7 @@ def test_a_real_response_validates_against_the_published_schema(world):
     schema = op["responses"]["200"]["content"]["application/json"]["schema"]
     resolver_schema = {**schema, "components": artifact["components"]}
     Draft202012Validator(resolver_schema).validate(body)
-    assert artifact["info"]["version"] == "0.12.0"
+    assert artifact["info"]["version"] == "0.13.0"
 
 
 # --- S1 review, finding 1: the whole budget is enforced ---

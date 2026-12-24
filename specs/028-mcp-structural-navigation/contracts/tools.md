@@ -12,6 +12,7 @@ Answers: which indexed graph entities match this exact name, whether the match i
 ## `get_relationships`
 
 Inputs: `repo_id`, `generation_id`, `canonical_id` (exact; from `find_symbols` or the `canonical_id` of a file from `find_files`), optional `direction` (`outgoing` or `incoming`, default outgoing), optional `relation_types` (default `["CALL"]`), optional `limit` (default 10, max 50), optional `cursor`.
+Over-budget results are refused with the measured size and, when the page holds more than one edge, the largest limit that fits (`Use limit N or smaller`); a single edge over the budget is reported with no advice to shrink the page.
 Answers: which direct typed connections are recorded here, in their stored orientation, with the evidence the index holds. Description states: this lists recorded edges, not every call that exists; an unresolved target is a name the index could not bind, not proof of an external dependency; read the caller's source at the listed lines for the actual statement; no runtime claim.
 
 ## `trace_symbol`

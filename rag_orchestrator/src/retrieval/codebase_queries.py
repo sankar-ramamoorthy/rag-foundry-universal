@@ -78,6 +78,9 @@ class CodebaseGraph:
         # merged silently; the product operations report it. Empty for every
         # graph the current assembler writes (one record per pair).
         self.duplicate_triples: set[tuple[str, str, str]] = set()
+        # How many records the export held for each triple in `duplicate_triples`
+        # (2 or more), so a product operation reports the exact stored count.
+        self.duplicate_counts: dict[tuple[str, str, str], int] = {}
         # Spec 028: the cost estimate the product accessor admitted this graph
         # under (bytes); None for a graph loaded by a legacy path.
         self.admitted_cost: Optional[int] = None
@@ -491,6 +494,9 @@ def load_graph_for_repo(
             triple = (from_cid, edge["to_canonical_id"], edge["relation_type"])
             if triple in seen:
                 graph.duplicate_triples.add(triple)
+                graph.duplicate_counts[triple] = (
+                    graph.duplicate_counts.get(triple, 1) + 1
+                )
             seen.add(triple)
             graph.add_edge(
                 from_cid,

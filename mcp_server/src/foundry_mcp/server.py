@@ -22,6 +22,7 @@ from .errors import ToolFailure, build_failure, to_result
 from .tools import (
     find_files,
     find_symbols,
+    get_relationships,
     list_declarations,
     open_repository,
     orient_repository,
@@ -174,6 +175,35 @@ def build_server(
         return await _respond(
             lambda: find_symbols.run(
                 deps, repo_id, generation_id, query, path, limit, cursor
+            ),
+            _request_id(ctx),
+        )
+
+    @mcp.tool(
+        name="get_relationships",
+        description=get_relationships.DESCRIPTION,
+        annotations=_READ_ONLY,
+    )
+    async def get_relationships_tool(
+        ctx: Context,
+        repo_id: str,
+        generation_id: str,
+        canonical_id: str,
+        direction: str | None = None,
+        relation_types: list[str] | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+    ) -> CallToolResult:
+        return await _respond(
+            lambda: get_relationships.run(
+                deps,
+                repo_id,
+                generation_id,
+                canonical_id,
+                direction,
+                relation_types,
+                limit,
+                cursor,
             ),
             _request_id(ctx),
         )

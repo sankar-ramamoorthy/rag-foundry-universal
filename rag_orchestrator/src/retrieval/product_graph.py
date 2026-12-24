@@ -264,3 +264,296 @@ def search_symbols(
     if len(found) > MAX_MATCHES:
         raise TooManyMatches(len(found))
     return SymbolMatches(found)
+
+
+# --- S2: direct relationships ---------------------------------------------------
+#
+# Direct adjacency: every stored edge around one anchor for the selected types,
+# in the stored orientation. Unlike the legacy trace walk (a first-discovery
+# tree, characterized by #572) nothing is attributed to a first parent, so a
+# diamond keeps both inbound edges, a self-loop is kept, and several types
+# between one pair are separate records.
+
+RELATIONSHIP_TYPES = ("CALL", "DEFINES", "IMPORTS", "INHERITS", "OVERRIDES")
+DEFAULT_RELATIONSHIP_TYPES = ("CALL",)
+
+# Evidence lists (call sites, imported names, bases) are bounded by declaration:
+# at most this many are returned, with the exact recorded count and a flag
+# (spec FR-025). The cap is the one deliberate exception to "refuse, never clip".
+EVIDENCE_LIST_CAP = 64
+
+# The most stored edges one request will enumerate for one anchor and selection.
+# A hub with more is a limit, never a truncated list presented as complete.
+MAX_EDGE_SCAN = 20_000
+
+# Resolution of an edge target (FR-050). No state means "external dependency".
+INDEXED_TARGET = "indexed_target"
+UNRESOLVED_NAME = "unresolved_name"
+UNRESOLVED_IMPORT_ROOT = "unresolved_import_root"
+
+# Machine-readable limitation codes the route turns into envelope limitations.
+NOTE_COUNT_MISMATCH = "call_site_count_disagrees_with_list"
+NOTE_EVIDENCE_MALFORMED = "edge_evidence_malformed"
+NOTE_DUPLICATE_RECORDS = "duplicate_stored_records"
+
+
+class TooManyEdges(Exception):
+    def __init__(self, measured: int):
+        super().__init__("too many edges")
+        self.measured = measured
+
+
+@dataclass(frozen=True)
+class AnchorInfo:
+    canonical_id: str
+    path: str
+    symbol_path: Optional[str]  # None for a file node
+
+
+@dataclass(frozen=True, order=True)
+class EdgeKey:
+    """The sort key of a stored edge and its stored orientation. Field order is
+    the contract's ordering: (relation type, from identity, to identity)."""
+
+    relation_type: str
+    from_id: str
+    to_id: str
+
+
+@dataclass(frozen=True)
+class EdgeRecord:
+    from_id: str
+    relation_type: str
+    to_id: str
+    from_path: Optional[str]
+    to_path: Optional[str]
+    target_resolution: str
+    symbolic_label: Optional[str]
+    stored_record_count: int
+    evidence: dict
+
+
+@dataclass(frozen=True)
+class RelationshipSet:
+    """The whole filtered, visible edge set around an anchor. `keys` is exact
+    and sorted; evidence is built only for the page returned."""
+
+    anchor: AnchorInfo
+    direction: str
+    relation_types: tuple[str, ...]
+    keys: list[EdgeKey]
+    # True when at least one edge was removed because an endpoint is withheld.
+    # Carries no count and no identity (FR-081).
+    limited_visibility: bool
+
+    @property
+    def count(self) -> int:
+        return len(self.keys)
+
+    def page(self, after: Optional[EdgeKey], limit: int) -> list[EdgeKey]:
+        start = 0 if after is None else bisect_right(self.keys, after)
+        return self.keys[start : start + limit]
+
+
+def resolve_anchor(graph: CodebaseGraph, canonical_id: str) -> Optional[AnchorInfo]:
+    """The anchor for an exact identity, or None. Absent, placeholder, import
+    record, Markdown, configuration and withheld nodes all give None, so the
+    caller cannot tell them apart (FR-081, E3a)."""
+    node = graph.nodes.get(canonical_id)
+    if node is None:
+        return None
+    classified = classify(node)
+    if classified.kind not in (NodeClass.CODE_SYMBOL, NodeClass.FILE):
+        return None
+    if not visible(classified, Role.ANCHOR):
+        return None
+    return AnchorInfo(canonical_id, node.file_path, classified.symbol_path)
+
+
+def enumerate_relationships(
+    graph: CodebaseGraph,
+    anchor: AnchorInfo,
+    direction: str,
+    relation_types: tuple[str, ...],
+) -> RelationshipSet:
+    """Every stored edge of the selected types around `anchor`, in the stored
+    orientation, ordered by (relation type, from identity, to identity).
+
+    An edge whose other endpoint is withheld is removed whole, before counting
+    and paging, so nothing of a withheld node (its identity, path or evidence)
+    can appear, including through an incoming query. Raises `TooManyEdges` when
+    the VISIBLE selection holds more than `MAX_EDGE_SCAN` (the measured figure
+    never includes an edge that is withheld). The work is bounded by the graph
+    admission limit on relationships, so classifying every stored edge first is
+    cheap; nothing is ever sorted or described past the bound.
+    """
+    node = graph.nodes[anchor.canonical_id]
+    table = node.out_edges if direction == "outgoing" else node.in_edges
+    selected = sorted(set(relation_types))
+    keys: list[EdgeKey] = []
+    limited = False
+    for rel in selected:
+        for other in table.get(rel, ()):
+            if not visible(classify(other), Role.ENDPOINT):
+                limited = True
+                continue
+            if direction == "outgoing":
+                keys.append(EdgeKey(rel, anchor.canonical_id, other.canonical_id))
+            else:
+                keys.append(EdgeKey(rel, other.canonical_id, anchor.canonical_id))
+    if len(keys) > MAX_EDGE_SCAN:
+        raise TooManyEdges(len(keys))
+    keys.sort()
+    return RelationshipSet(anchor, direction, tuple(selected), keys, limited)
+
+
+def _placeholder_label(canonical_id: str) -> str:
+    for prefix in (SYMBOL_PLACEHOLDER_PREFIX, MODULE_PLACEHOLDER_PREFIX):
+        if canonical_id.startswith(prefix):
+            return canonical_id[len(prefix) :]
+    return canonical_id
+
+
+def _resolution(node: Node) -> tuple[str, Optional[str]]:
+    """(resolution state, symbolic label) of an edge target, from the stored
+    node facts; never from a confidence value (FR-050)."""
+    kind = classify(node).kind
+    if kind is NodeClass.PLACEHOLDER_SYMBOL:
+        return UNRESOLVED_NAME, _placeholder_label(node.canonical_id)
+    if kind is NodeClass.PLACEHOLDER_MODULE:
+        return UNRESOLVED_IMPORT_ROOT, _placeholder_label(node.canonical_id)
+    return INDEXED_TARGET, None
+
+
+def _path_of(node: Node) -> Optional[str]:
+    if classify(node).kind in (
+        NodeClass.PLACEHOLDER_SYMBOL,
+        NodeClass.PLACEHOLDER_MODULE,
+    ):
+        return None
+    return node.file_path
+
+
+def _is_line(value: object) -> bool:
+    return type(value) is int and value >= 1
+
+
+def _confidence(meta: dict, notes: set[str]) -> Optional[float]:
+    if "confidence" not in meta:
+        return None
+    value = meta["confidence"]
+    if type(value) in (int, float) and 0 <= value <= 1 and value == value:
+        return float(value)
+    notes.add(NOTE_EVIDENCE_MALFORMED)
+    return None
+
+
+def _call_evidence(meta: dict, notes: set[str]) -> dict:
+    evidence: dict = {}
+    sites = meta.get("call_sites")
+    if sites is not None:
+        if isinstance(sites, list) and all(_is_line(s) for s in sites):
+            # The exact count is the length of the recorded list; a stored
+            # `count` that disagrees is reported and not trusted.
+            if "count" in meta and meta["count"] != len(sites):
+                notes.add(NOTE_COUNT_MISMATCH)
+            evidence["call_sites"] = sites[:EVIDENCE_LIST_CAP]
+            evidence["call_site_count"] = len(sites)
+            evidence["call_sites_truncated"] = len(sites) > EVIDENCE_LIST_CAP
+        else:
+            notes.add(NOTE_EVIDENCE_MALFORMED)
+    confidence = _confidence(meta, notes)
+    if confidence is not None:
+        evidence["confidence"] = confidence
+    return evidence
+
+
+def _import_evidence(meta: dict, notes: set[str]) -> dict:
+    pairs = meta.get("imports")
+    if pairs is None:
+        return {}
+    ok = isinstance(pairs, list) and all(
+        isinstance(p, (list, tuple))
+        and len(p) == 2
+        and isinstance(p[0], str)
+        and (p[1] is None or isinstance(p[1], str))
+        for p in pairs
+    )
+    if not ok:
+        notes.add(NOTE_EVIDENCE_MALFORMED)
+        return {}
+    shown = [{"name": p[0], "alias": p[1]} for p in pairs[:EVIDENCE_LIST_CAP]]
+    return {
+        "imports": shown,
+        "import_count": len(pairs),
+        "imports_truncated": len(pairs) > EVIDENCE_LIST_CAP,
+    }
+
+
+def _inherit_evidence(meta: dict, notes: set[str]) -> dict:
+    evidence: dict = {}
+    bases = meta.get("bases")
+    if bases is not None:
+        if isinstance(bases, list) and all(isinstance(b, str) for b in bases):
+            evidence["bases"] = bases[:EVIDENCE_LIST_CAP]
+            evidence["base_count"] = len(bases)
+            evidence["bases_truncated"] = len(bases) > EVIDENCE_LIST_CAP
+        else:
+            notes.add(NOTE_EVIDENCE_MALFORMED)
+    confidence = _confidence(meta, notes)
+    if confidence is not None:
+        evidence["confidence"] = confidence
+    return evidence
+
+
+def _override_evidence(meta: dict, notes: set[str]) -> dict:
+    name = meta.get("method_name")
+    if name is None:
+        return {}
+    if isinstance(name, str):
+        return {"method_name": name}
+    notes.add(NOTE_EVIDENCE_MALFORMED)
+    return {}
+
+
+# The fixed per-type allow-list (FR-022). A type absent here (DEFINES) has no
+# evidence; nothing outside these builders is ever returned from the stored
+# metadata, so a planted key never reaches a result.
+_EVIDENCE = {
+    "CALL": _call_evidence,
+    "IMPORTS": _import_evidence,
+    "INHERITS": _inherit_evidence,
+    "OVERRIDES": _override_evidence,
+}
+
+
+def describe_edges(
+    graph: CodebaseGraph, keys: list[EdgeKey]
+) -> tuple[list[EdgeRecord], set[str]]:
+    """Records for the given keys (one page) and the limitation codes they raise."""
+    records: list[EdgeRecord] = []
+    notes: set[str] = set()
+    for key in keys:
+        source, target = graph.nodes[key.from_id], graph.nodes[key.to_id]
+        triple = (key.from_id, key.to_id, key.relation_type)
+        resolution, label = _resolution(target)
+        stored = graph.duplicate_counts.get(triple, 1)
+        if stored > 1:
+            notes.add(NOTE_DUPLICATE_RECORDS)
+        build = _EVIDENCE.get(key.relation_type)
+        meta = graph.get_edge_metadata(*triple)
+        evidence = build(meta, notes) if build and isinstance(meta, dict) else {}
+        records.append(
+            EdgeRecord(
+                key.from_id,
+                key.relation_type,
+                key.to_id,
+                _path_of(source),
+                _path_of(target),
+                resolution,
+                label,
+                stored,
+                evidence,
+            )
+        )
+    return records, notes

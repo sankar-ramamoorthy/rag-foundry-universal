@@ -1,7 +1,7 @@
 """What the adapter accepts from the product API (spec 027 FR-023).
 
 One strict model per route, written against ``frontend/openapi/product.openapi.json``
-(product API 0.12.0). A successful upstream body is parsed through its model and only
+(product API 0.13.0). A successful upstream body is parsed through its model and only
 the fields the model declares are passed on:
 
 - a field the contract requires but the body lacks, or one of the wrong type, enum
@@ -189,6 +189,61 @@ class Symbols(_Model):
     envelope: Envelope
     commit_sha: StrictStr | None = None
     path: StrictStr | None = None
+    next_cursor: StrictStr | None = None
+
+
+class ImportedName(_Model):
+    name: StrictStr
+    alias: StrictStr | None = None
+
+
+class EdgeEvidence(_Model):
+    """Recorded evidence only; a field the index did not record is absent."""
+
+    call_sites: list[StrictInt] | None = None
+    call_site_count: StrictInt | None = None
+    call_sites_truncated: StrictBool | None = None
+    confidence: float | None = None
+    imports: list[ImportedName] | None = None
+    import_count: StrictInt | None = None
+    imports_truncated: StrictBool | None = None
+    bases: list[StrictStr] | None = None
+    base_count: StrictInt | None = None
+    bases_truncated: StrictBool | None = None
+    method_name: StrictStr | None = None
+
+
+class RelationshipEdge(_Model):
+    from_id: StrictStr
+    relation_type: Literal["CALL", "DEFINES", "IMPORTS", "INHERITS", "OVERRIDES"]
+    to_id: StrictStr
+    target_resolution: Literal[
+        "indexed_target", "unresolved_name", "unresolved_import_root"
+    ]
+    stored_record_count: StrictInt
+    evidence: EdgeEvidence
+    from_path: StrictStr | None = None
+    to_path: StrictStr | None = None
+    symbolic_label: StrictStr | None = None
+
+
+class RelationshipAnchor(_Model):
+    canonical_id: StrictStr
+    path: StrictStr
+    symbol_path: StrictStr | None = None
+
+
+class Relationships(_Model):
+    repo_id: StrictStr
+    generation_id: StrictStr
+    anchor: RelationshipAnchor
+    direction: Literal["outgoing", "incoming"]
+    relation_types: list[StrictStr]
+    total_edges: StrictInt
+    edges: list[RelationshipEdge]
+    limited_visibility: StrictBool
+    envelope: Envelope
+    commit_sha: StrictStr | None = None
     next_cursor: StrictStr | None = None
 
 

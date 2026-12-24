@@ -4,7 +4,8 @@ Structural navigation over the stored graph, read side (spec 028, MCP-2, #578).
 
 S1 publishes `GET /v1/product/repos/{repo_id}/symbols`: which indexed code
 entities match an exact name, whether that is none, one or several, and where
-each is, with an honest basis. Relationships and trace follow in later slices.
+each is, with an honest basis. S2 publishes `.../relationships`: the recorded
+direct edges around one exact anchor. Trace follows in a later slice.
 
 Order of work for every request (spec 028 D2): validate; check readiness and the
 requested generation; admit and load the graph of exactly that generation on a
@@ -27,8 +28,8 @@ import logging
 from time import monotonic
 from typing import Literal, Optional
 
-from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Query
+from pydantic import BaseModel, Field, model_serializer
 
 from shared.declaration_navigation import DeclarationPage
 
@@ -178,9 +179,9 @@ def _filter_digest(query: str, path: Optional[str]) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()[:32]
 
 
-def _encode_cursor(repo: str, gen: str, digest: str, last_id: str) -> str:
+def _pack_cursor(tag: str, repo: str, gen: str, digest: str, last: object) -> str:
     raw = json.dumps(
-        [CURSOR_TAG, repo, gen, digest, last_id],
+        [tag, repo, gen, digest, last],
         ensure_ascii=True,
         separators=(",", ":"),
     )
@@ -196,7 +197,13 @@ def _encode_cursor(repo: str, gen: str, digest: str, last_id: str) -> str:
     return token
 
 
-def _decode_cursor(token: str, repo: str, gen: str, digest: str) -> str:
+def _encode_cursor(repo: str, gen: str, digest: str, last_id: str) -> str:
+    return _pack_cursor(CURSOR_TAG, repo, gen, digest, last_id)
+
+
+def _unpack_cursor(token: str, tag: str, repo: str, gen: str, digest: str) -> object:
+    """The resume key of a cursor issued for exactly this operation, repository,
+    generation and scope digest; anything else is `invalid_request`."""
     bad = ProductFailure("invalid_request", 400, "cursor is not valid for this request")
     if len(token) > MAX_CURSOR_CHARS:
         raise bad
@@ -210,11 +217,19 @@ def _decode_cursor(token: str, repo: str, gen: str, digest: str) -> str:
     if (
         isinstance(values, list)
         and len(values) == 5
-        and values[:4] == [CURSOR_TAG, repo, gen, digest]
-        and isinstance(values[4], str)
+        and values[:4] == [tag, repo, gen, digest]
     ):
         return values[4]
     raise bad
+
+
+def _decode_cursor(token: str, repo: str, gen: str, digest: str) -> str:
+    last = _unpack_cursor(token, CURSOR_TAG, repo, gen, digest)
+    if not isinstance(last, str):
+        raise ProductFailure(
+            "invalid_request", 400, "cursor is not valid for this request"
+        )
+    return last
 
 
 # --- helpers
@@ -443,6 +458,333 @@ async def symbols(
             resolution=matches.resolution,  # type: ignore[arg-type]
             candidate_count=matches.count,
             candidates=[_candidate(e, report.locations[e.canonical_id]) for e in page],
+            next_cursor=next_cursor,
+            envelope=env,
+        )
+    except ProductFailure as exc:
+        return failure_response(exc)
+    except Exception:
+        return unexpected_failure_response()
+
+
+# --- S2: relationships ----------------------------------------------------------
+
+RELATIONSHIPS_CURSOR_TAG = "relationships-v1"
+MAX_RELATION_TYPE_VALUES = 10  # repeated values accepted before duplicates collapse
+DIRECTIONS = ("outgoing", "incoming")
+
+RELATIONSHIPS_LIMITATION = (
+    "these are the relationships the index recorded around this entity, not every "
+    "call or reference that exists; a target marked unresolved is a name the index "
+    "could not bind, not proof of an external dependency; nothing here says what "
+    "runs or in what order; read the source at the listed lines for the statement"
+)
+LIMITED_VISIBILITY_LIMITATION = (
+    "some recorded edges are not shown because an endpoint is not available to "
+    "this operation"
+)
+_NOTE_TEXT = {
+    product_graph.NOTE_COUNT_MISMATCH: (
+        "a stored call-site count disagrees with the recorded list; the list "
+        "length is returned"
+    ),
+    product_graph.NOTE_EVIDENCE_MALFORMED: (
+        "evidence recorded for some edges was not in the expected form and is omitted"
+    ),
+    product_graph.NOTE_DUPLICATE_RECORDS: (
+        "some edges were stored more than once; stored_record_count says how often"
+    ),
+}
+
+
+class RelationshipAnchor(BaseModel):
+    canonical_id: str
+    path: str
+    symbol_path: Optional[str] = Field(
+        default=None, description="Null for a file node."
+    )
+
+
+class ImportedName(BaseModel):
+    name: str
+    alias: Optional[str] = None
+
+
+class EdgeEvidence(BaseModel):
+    """Only fields the index recorded for this edge, from a fixed per-type
+    allow-list. A field that was not recorded is ABSENT (never null, never a
+    zero): there is no way to tell from the response what was not recorded
+    except by its absence."""
+
+    call_sites: Optional[list[int]] = Field(
+        default=None,
+        description=(
+            "CALL: one-based lines of the recorded call sites in the CALLER's "
+            "file, in recorded order, repeats kept, at most 64."
+        ),
+    )
+    call_site_count: Optional[int] = Field(
+        default=None, description="CALL: the exact number of recorded call sites."
+    )
+    call_sites_truncated: Optional[bool] = Field(
+        default=None,
+        description="CALL: true when call_site_count exceeds the list returned.",
+    )
+    confidence: Optional[float] = Field(
+        default=None,
+        description=(
+            "CALL, INHERITS: the confidence of the aggregate edge as the index "
+            "stored it. Neither a per-site probability nor a runtime frequency."
+        ),
+    )
+    imports: Optional[list[ImportedName]] = Field(
+        default=None, description="IMPORTS: imported names with aliases, at most 64."
+    )
+    import_count: Optional[int] = None
+    imports_truncated: Optional[bool] = None
+    bases: Optional[list[str]] = Field(
+        default=None,
+        description="INHERITS: base expressions as written, at most 64.",
+    )
+    base_count: Optional[int] = None
+    bases_truncated: Optional[bool] = None
+    method_name: Optional[str] = Field(default=None, description="OVERRIDES.")
+
+    @model_serializer(mode="wrap")
+    def _drop_absent(self, handler):
+        return {k: v for k, v in handler(self).items() if v is not None}
+
+
+class RelationshipEdge(BaseModel):
+    from_id: str
+    relation_type: Literal["CALL", "DEFINES", "IMPORTS", "INHERITS", "OVERRIDES"]
+    to_id: str
+    from_path: Optional[str] = Field(
+        default=None, description="Null for a placeholder."
+    )
+    to_path: Optional[str] = Field(default=None, description="Null for a placeholder.")
+    target_resolution: Literal[
+        "indexed_target", "unresolved_name", "unresolved_import_root"
+    ] = Field(
+        description=(
+            "Of to_id. indexed_target: a node of this generation. "
+            "unresolved_name: a name the index could not bind (a builtin, a "
+            "third-party name, an ambiguous in-repo name or an unresolved "
+            "receiver; the index does not say which). unresolved_import_root: an "
+            "import names this root package and it did not resolve to an indexed "
+            "module. None of these asserts an external dependency."
+        )
+    )
+    symbolic_label: Optional[str] = Field(
+        default=None,
+        description="The stored label of an unresolved target; null otherwise.",
+    )
+    stored_record_count: int = Field(
+        description="1, or more when the export stored this triple more than once."
+    )
+    evidence: EdgeEvidence
+
+
+class ProductRelationships(BaseModel):
+    repo_id: str
+    generation_id: str
+    commit_sha: Optional[str] = None
+    anchor: RelationshipAnchor
+    direction: Literal["outgoing", "incoming"]
+    relation_types: list[str]
+    total_edges: int = Field(
+        description="Exact size of the whole filtered, visible edge set."
+    )
+    edges: list[RelationshipEdge]
+    limited_visibility: bool = Field(
+        description=(
+            "True when at least one edge was left out because an endpoint is not "
+            "available to this operation. Carries no count and no identity."
+        )
+    )
+    next_cursor: Optional[str] = None
+    envelope: EvidenceEnvelope
+
+
+def _scope_digest(anchor: str, direction: str, types: tuple[str, ...]) -> str:
+    raw = json.dumps([anchor, direction, list(types)], ensure_ascii=True)
+    return hashlib.sha256(raw.encode()).hexdigest()[:32]
+
+
+def _decode_edge_cursor(
+    token: str, repo: str, gen: str, digest: str
+) -> product_graph.EdgeKey:
+    last = _unpack_cursor(token, RELATIONSHIPS_CURSOR_TAG, repo, gen, digest)
+    if (
+        isinstance(last, list)
+        and len(last) == 3
+        and all(isinstance(part, str) for part in last)
+    ):
+        return product_graph.EdgeKey(last[0], last[1], last[2])
+    raise ProductFailure("invalid_request", 400, "cursor is not valid for this request")
+
+
+def _relation_types(values: Optional[list[str]]) -> tuple[str, ...]:
+    """The selected types: the default is CALL; anything outside the five stored
+    structural types (DOCUMENTS included) or an empty selection is invalid."""
+    if values is None:
+        return product_graph.DEFAULT_RELATIONSHIP_TYPES
+    if (
+        not values
+        or len(values) > MAX_RELATION_TYPE_VALUES
+        or any(v not in product_graph.RELATIONSHIP_TYPES for v in values)
+    ):
+        raise ProductFailure(
+            "invalid_request",
+            400,
+            "relation_types must name one or more of "
+            + ", ".join(product_graph.RELATIONSHIP_TYPES),
+        )
+    return tuple(sorted(set(values)))
+
+
+def _not_found() -> ProductFailure:
+    # One response for an absent anchor, a placeholder, an import record, a
+    # Markdown or configuration node and a withheld node, byte for byte: nothing
+    # of the request is echoed and nothing varies (FR-081, E3a).
+    return ProductFailure("not_found", 404, "no such entity in this generation")
+
+
+def _enumerate(graph: CodebaseGraph, canonical_id: str, direction: str, types):
+    anchor = product_graph.resolve_anchor(graph, canonical_id)
+    if anchor is None:
+        raise _not_found()
+    try:
+        return product_graph.enumerate_relationships(graph, anchor, direction, types)
+    except product_graph.TooManyEdges as exc:
+        raise ProductFailure(
+            "resource_limit",
+            413,
+            "too many recorded edges for this selection; select fewer types",
+            {
+                "limit": "edges",
+                "measured": exc.measured,
+                "allowed": product_graph.MAX_EDGE_SCAN,
+            },
+        ) from exc
+
+
+def _edge(record: product_graph.EdgeRecord) -> RelationshipEdge:
+    return RelationshipEdge(
+        from_id=record.from_id,
+        relation_type=record.relation_type,  # type: ignore[arg-type]
+        to_id=record.to_id,
+        from_path=record.from_path,
+        to_path=record.to_path,
+        target_resolution=record.target_resolution,  # type: ignore[arg-type]
+        symbolic_label=record.symbolic_label,
+        stored_record_count=record.stored_record_count,
+        evidence=EdgeEvidence(**record.evidence),
+    )
+
+
+@router.get(
+    "/repos/{repo_id}/relationships",
+    response_model=ProductRelationships,
+    responses=ERRORS,
+)
+async def relationships(
+    repo_id: str,
+    generation_id: str,
+    canonical_id: str,
+    direction: str = "outgoing",
+    relation_types: Optional[list[str]] = Query(default=None),
+    limit: int = DEFAULT_LIMIT,
+    cursor: Optional[str] = None,
+):
+    """The recorded direct edges around one exact anchor, in stored orientation."""
+    try:
+        started = monotonic()
+        deadline = started + REQUEST_DEADLINE_SECONDS
+        repo = _canonical_uuid("repo_id", repo_id)
+        gen = _canonical_uuid("generation_id", generation_id)
+        anchor_id = _text("canonical_id", canonical_id, MAX_QUERY_CHARS)
+        if direction not in DIRECTIONS:
+            raise ProductFailure(
+                "invalid_request", 400, "direction must be outgoing or incoming"
+            )
+        types = _relation_types(relation_types)
+        if type(limit) is not int or not 1 <= limit <= MAX_LIMIT:
+            raise ProductFailure(
+                "invalid_request", 400, f"limit must be between 1 and {MAX_LIMIT}"
+            )
+        digest = _scope_digest(anchor_id, direction, types)
+        after = _decode_edge_cursor(cursor, repo, gen, digest) if cursor else None
+
+        access = get_access()
+        graph_wait = max(0.0, deadline - monotonic() - GRAPH_WAIT_HOLDBACK_SECONDS)
+        graph = await _graph_call(
+            access.acquire, repo, gen, graph_wait, until=monotonic() + graph_wait + 1.0
+        )
+        try:
+            found = await _within(
+                deadline - FINAL_CHECK_RESERVE_SECONDS,
+                lambda: asyncio.to_thread(
+                    _enumerate, graph, anchor_id, direction, types
+                ),
+            )
+        except ProductFailure as exc:
+            if exc.code == "not_found":
+                # A generation that has moved on is `stale`, whatever was asked.
+                await _graph_call(access.ensure_current, repo, gen, until=deadline)
+            raise
+        page_keys = found.page(after, limit)
+        records, notes = product_graph.describe_edges(graph, page_keys)
+        more = bool(page_keys) and page_keys[-1] != found.keys[-1]
+        next_cursor = (
+            _pack_cursor(
+                RELATIONSHIPS_CURSOR_TAG,
+                repo,
+                gen,
+                digest,
+                [
+                    page_keys[-1].relation_type,
+                    page_keys[-1].from_id,
+                    page_keys[-1].to_id,
+                ],
+            )
+            if more
+            else None
+        )
+
+        limitations = [RELATIONSHIPS_LIMITATION]
+        limitations += [_NOTE_TEXT[n] for n in sorted(notes)]
+        if found.limited_visibility:
+            limitations.append(LIMITED_VISIBILITY_LIMITATION)
+        if next_cursor:
+            limitations.append(MORE_PAGES)
+        commit, commit_notes = await _commit(
+            repo, gen, deadline - FINAL_CHECK_RESERVE_SECONDS
+        )
+        env = envelope.EvidenceEnvelope(
+            repo_id=repo,
+            generation_id=gen,
+            commit_sha=commit,
+            coverage="partial"
+            if (next_cursor or notes or found.limited_visibility)
+            else "complete",
+            limitations=[*limitations, *commit_notes],
+        )
+        await _graph_call(access.ensure_current, repo, gen, until=deadline)
+        return ProductRelationships(
+            repo_id=repo,
+            generation_id=gen,
+            commit_sha=env.commit_sha,
+            anchor=RelationshipAnchor(
+                canonical_id=found.anchor.canonical_id,
+                path=found.anchor.path,
+                symbol_path=found.anchor.symbol_path,
+            ),
+            direction=direction,  # type: ignore[arg-type]
+            relation_types=list(found.relation_types),
+            total_edges=found.count,
+            edges=[_edge(r) for r in records],
+            limited_visibility=found.limited_visibility,
             next_cursor=next_cursor,
             envelope=env,
         )

@@ -1,6 +1,6 @@
 # Proposed Product API contracts (spec 028)
 
-**Status**: PROPOSED. Not published. Each route is published in its own slice, bumping the additive product contract version (0.12.0, 0.13.0, 0.14.0) and regenerating `frontend/openapi/product.openapi.json`. Names are design starting points; semantics are the commitment.
+**Status**: `symbols` (0.12.0) and `relationships` (0.13.0) are implemented on synthetic fixtures and awaiting review; `trace` is PROPOSED. Each route is published in its own slice, bumping the additive product contract version (0.12.0, 0.13.0, 0.14.0) and regenerating `frontend/openapi/product.openapi.json`. Names are design starting points; semantics are the commitment.
 
 All routes are `GET /v1/product/repos/{repo_id}/...`. `repo_id` and `generation_id` are required UUIDs, canonicalised once at the route boundary. Every success body carries `repo_id`, `generation_id`, nullable `commit_sha`, and `envelope` (existing `EvidenceEnvelope`, spec 011). Identifiers, names and paths are opaque data and are URL-encoded (including a literal `#`).
 
@@ -78,6 +78,8 @@ Query: `generation_id`, `canonical_id`, `direction`, `relation_types`, `limit` (
   "envelope": { "…": "…" }
 }
 ```
+
+S2 as built (additions and clarifications to the sketch above). Evidence is returned only from a fixed per-type allow-list and an unrecorded field is ABSENT, never null: CALL `call_sites`, `call_site_count`, `call_sites_truncated`, `confidence`; IMPORTS `imports` (`{name, alias}`), `import_count`, `imports_truncated`; INHERITS `bases`, `base_count`, `bases_truncated`, `confidence`; OVERRIDES `method_name`; DEFINES none. Every list is capped at 64 with its exact count and a truncation flag (the CALL cap is FR-025; IMPORTS and INHERITS follow it so no edge's size is unbounded). Evidence that is not in the expected form is dropped and reported in a limitation; a stored `count` that disagrees with the site list is reported and not trusted. `stored_record_count` is exact (the loader records how many records a duplicated triple had). `anchor.symbol_path` is null for a file. `relation_types` is echoed sorted and de-duplicated. A hub whose VISIBLE selection exceeds 20,000 edges is `resource_limit` with `limit: "edges"`, `measured` and `allowed` (the measured figure never counts a withheld edge). The `not_found` body is a constant (`"no such entity in this generation"`, empty details) so absent, placeholder, import, Markdown, configuration and withheld anchors are byte-identical; a generation that moved on is still `stale` first. A missing or mistyped query parameter is answered by the framework with 422 on every product route (the adapter validates its inputs and never sends one).
 
 Edges are ordered by (relation type, from identity, to identity). `total_edges` is exact for the filtered, visible set. An edge with a withheld endpoint is removed whole before counting and paging; `limited_visibility` is true when any was removed and carries no count or identity. `confidence` and `count` are present only when stored. An unresolved target example: `"to_id": "EXTERNAL_SYMBOL:client.request"`, `"to_path": null`, `"target_resolution": "unresolved_name"`, `"symbolic_label": "client.request"`.
 

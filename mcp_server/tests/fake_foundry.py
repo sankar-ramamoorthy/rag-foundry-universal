@@ -43,6 +43,7 @@ _RESPONSE_SCHEMAS = {
     "declarations": "ProductDeclarations",
     "source": "ProductSource",
     "symbols": "ProductSymbols",
+    "relationships": "ProductRelationships",
 }
 
 
@@ -210,6 +211,93 @@ def decode_symbol_cursor(cursor: str | None) -> str | None:
     return raw[len(SYMBOL_CURSOR_TAG) :]
 
 
+CLIENT = "httpx/_client.py#Client"
+GET = "httpx/_client.py#Client.get"
+SEND = "httpx/_client.py#Client._send"
+
+
+def _calls(sites: list[int], count: int | None = None, conf: float = 1.0):
+    count = len(sites) if count is None else count
+    return {
+        "call_sites": sites,
+        "call_site_count": count,
+        "call_sites_truncated": count > len(sites),
+        "confidence": conf,
+    }
+
+
+# (from, to, type, evidence): the edges the fake graph records (spec 028 S2).
+EDGES: list[tuple[str, str, str, dict[str, Any]]] = [
+    (GET, SEND, "CALL", _calls([979])),
+    (GET, "EXTERNAL_SYMBOL:client.request", "CALL", _calls([12, 12, 14], conf=0.0)),
+    ("other/mod.py#get", GET, "CALL", _calls([3])),
+    ("httpx/_transports/asgi.py#A.get", GET, "CALL", _calls(list(range(1, 65)), 70)),
+    (CLIENT, GET, "DEFINES", {}),
+    (
+        CLIENT,
+        "EXTERNAL_SYMBOL:Base",
+        "INHERITS",
+        {
+            "bases": ["Base"],
+            "base_count": 1,
+            "bases_truncated": False,
+            "confidence": 0.0,
+        },
+    ),
+    (
+        "httpx/_client.py",
+        "EXTERNAL_MODULE:ssl",
+        "IMPORTS",
+        {
+            "imports": [{"name": "ssl", "alias": None}],
+            "import_count": 1,
+            "imports_truncated": False,
+        },
+    ),
+]
+EDGE_ANCHORS = {c for e in EDGES for c in e[:2] if not c.startswith("EXTERNAL_")}
+EDGE_ORDER = ("CALL", "DEFINES", "IMPORTS", "INHERITS", "OVERRIDES")
+
+
+def encode_edge_cursor(key: tuple[str, str, str]) -> str:
+    return base64.urlsafe_b64encode(json.dumps(list(key)).encode()).decode().rstrip("=")
+
+
+def decode_edge_cursor(cursor: str | None) -> tuple[str, str, str] | None:
+    if not cursor:
+        return None
+    raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
+    rel, frm, to = json.loads(raw)
+    return rel, frm, to
+
+
+def _path_of(identity: str) -> str | None:
+    return None if identity.startswith("EXTERNAL_") else identity.split("#", 1)[0]
+
+
+def _edge_record(frm: str, to: str, rel: str, evidence: dict[str, Any]) -> dict:
+    placeholder = to.startswith("EXTERNAL_")
+    label = to.split(":", 1)[1] if placeholder else None
+    resolution = (
+        "indexed_target"
+        if not placeholder
+        else "unresolved_import_root"
+        if to.startswith("EXTERNAL_MODULE:")
+        else "unresolved_name"
+    )
+    return {
+        "from_id": frm,
+        "relation_type": rel,
+        "to_id": to,
+        "from_path": _path_of(frm),
+        "to_path": _path_of(to),
+        "target_resolution": resolution,
+        "symbolic_label": label,
+        "stored_record_count": 1,
+        "evidence": evidence,
+    }
+
+
 SOURCE_KINDS = {"code": "code", "doc": "documentation", "config": "configuration"}
 VERIFIED_EMPTY = {"Case.py"}
 
@@ -287,7 +375,11 @@ class FakeFoundry:
     def serve(self, request: httpx.Request) -> httpx.Response:
         """Record one request and answer it (overrides first, then the real routes)."""
         parts = urlsplit(str(request.url))
-        query = {k: v[0] for k, v in parse_qs(parts.query).items()}
+        # A repeated parameter (relation_types) is recorded comma-joined.
+        query = {
+            k: v[0] if len(v) == 1 else ",".join(v)
+            for k, v in parse_qs(parts.query).items()
+        }
         self.requests.append(Recorded(request.method, parts.path, query))
         route = parts.path.rsplit("/", 1)[-1]
         if route in self.overrides:
@@ -347,7 +439,47 @@ class FakeFoundry:
             return self.source_response(q, gen)
         if route == "symbols":
             return self.symbols_response(q, gen)
+        if route == "relationships":
+            return self.relationships_response(q, gen)
         return self.error(404, "not_found")
+
+    def relationships_response(self, q: dict[str, str], gen: str) -> httpx.Response:
+        anchor = q["canonical_id"]
+        if anchor not in EDGE_ANCHORS and anchor not in {
+            f"{p}#{s}" for p, s, *_ in SYMBOLS
+        }:
+            return self.error(404, "not_found", "no such entity in this generation")
+        way = q.get("direction", "outgoing")
+        types = sorted(set(q.get("relation_types", "CALL").split(",")))
+        limit = int(q.get("limit", "10"))
+        after = decode_edge_cursor(q.get("cursor"))
+        picked = sorted(
+            (rel, frm, to, ev)
+            for frm, to, rel, ev in EDGES
+            if rel in types and (frm if way == "outgoing" else to) == anchor
+        )
+        keys = [(rel, frm, to) for rel, frm, to, _ in picked]
+        rest = [e for e in picked if after is None or (e[0], e[1], e[2]) > after]
+        page = rest[:limit]
+        more = len(rest) > limit
+        path = anchor.split("#", 1)[0]
+        symbol = anchor.split("#", 1)[1] if "#" in anchor else None
+        return httpx.Response(
+            200,
+            json={
+                "repo_id": REPO_ID,
+                "generation_id": gen,
+                "commit_sha": COMMIT,
+                "anchor": {"canonical_id": anchor, "path": path, "symbol_path": symbol},
+                "direction": way,
+                "relation_types": types,
+                "total_edges": len(keys),
+                "edges": [_edge_record(f, t, r, ev) for r, f, t, ev in page],
+                "limited_visibility": False,
+                "next_cursor": encode_edge_cursor(page[-1][:3]) if more else None,
+                "envelope": self.envelope(gen),
+            },
+        )
 
     def symbols_response(self, q: dict[str, str], gen: str) -> httpx.Response:
         query, path = q["query"], q.get("path")
