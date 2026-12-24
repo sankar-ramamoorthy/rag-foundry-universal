@@ -1,0 +1,15 @@
+{
+  "description": "An absent anchor, a placeholder and a withheld node all give this response.",
+  "request": {
+    "method": "GET",
+    "path": "/v1/product/repos/{repo_id}/relationships"
+  },
+  "status": 404,
+  "body": {
+    "error": {
+      "code": "not_found",
+      "message": "no such entity in this generation",
+      "details": {}
+    }
+  }
+}

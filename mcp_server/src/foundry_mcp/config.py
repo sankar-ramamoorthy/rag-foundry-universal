@@ -49,6 +49,11 @@ class ApprovalRecord:
     disclosure_destination: str
     approved_at: str
     foundry_origin: str
+    # Spec 028 FR-080. Names, paths and relationships of a repository are
+    # disclosure of their own; the three structural tools refuse unless the
+    # operator recorded this approval. A record without the field keeps working
+    # for the five original tools.
+    structural_metadata_approved: bool = False
 
 
 def _origin(value: object) -> str:
@@ -94,6 +99,9 @@ def parse_approval(data: object) -> ApprovalRecord:
     commit = data.get("commit_sha")
     if commit is not None and not (isinstance(commit, str) and commit.strip()):
         raise ConfigError("commit_sha, when present, must be a non-empty string")
+    structural = data.get("structural_metadata_approved", False)
+    if not isinstance(structural, bool):
+        raise ConfigError("structural_metadata_approved must be true or false")
     return ApprovalRecord(
         alias=data["alias"].strip(),
         repo_id=repo_id,
@@ -102,6 +110,7 @@ def parse_approval(data: object) -> ApprovalRecord:
         disclosure_destination=data["disclosure_destination"].strip(),
         approved_at=data["approved_at"].strip(),
         foundry_origin=_origin(data["foundry_origin"]),
+        structural_metadata_approved=structural,
     )
 
 

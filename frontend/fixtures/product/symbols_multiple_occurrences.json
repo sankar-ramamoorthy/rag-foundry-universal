@@ -1,0 +1,48 @@
+{
+  "description": "A symbol with several same-named declarations: no single range is given.",
+  "request": {
+    "method": "GET",
+    "path": "/v1/product/repos/{repo_id}/symbols"
+  },
+  "status": 200,
+  "body": {
+    "repo_id": "00000000-0000-4000-8000-000000000001",
+    "generation_id": "00000000-0000-4000-8000-000000000002",
+    "commit_sha": null,
+    "query": "Over.m",
+    "path": null,
+    "resolution": "unique",
+    "candidate_count": 1,
+    "candidates": [
+      {
+        "canonical_id": "o.py#Over.m",
+        "path": "o.py",
+        "symbol_path": "Over.m",
+        "kind": null,
+        "kind_basis": null,
+        "location": {
+          "status": "multiple_occurrences",
+          "start_line": null,
+          "end_line": null,
+          "basis": null,
+          "declaration_check": "multiple_occurrences",
+          "occurrence_count": 2,
+          "occurrence_count_kind": "exact",
+          "inventory_coverage": "partial"
+        }
+      }
+    ],
+    "next_cursor": null,
+    "envelope": {
+      "schema_version": "1",
+      "repo_id": "00000000-0000-4000-8000-000000000001",
+      "generation_id": "00000000-0000-4000-8000-000000000002",
+      "commit_sha": null,
+      "coverage": "complete",
+      "limitations": [
+        "matches are indexed code symbols with an exact, case-sensitive name; a name the index did not extract is not found, and a location is a stored range unless it is marked verified",
+        "commit_sha not recorded for this generation"
+      ]
+    }
+  }
+}

@@ -52,7 +52,7 @@ async def test_stdio_session_lists_and_calls_and_logs_nothing_sensitive(
             async with ClientSession(read, write) as session:
                 await session.initialize()
                 tools = (await session.list_tools()).tools
-                assert len(tools) == 5
+                assert len(tools) == 7
                 result = await session.call_tool(
                     "read_source",
                     {"repo_id": REPO_ID, "generation_id": GEN_ID, "path": PLANTED_PATH},

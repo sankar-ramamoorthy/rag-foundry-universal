@@ -42,7 +42,7 @@ def test_artifact_is_the_pinned_product_api(spec):
     digest = hashlib.sha256(
         ARTIFACT.read_bytes().replace(b"\r\n", b"\n")  # LF-normalised
     ).hexdigest()
-    assert spec["info"]["version"] == "0.11.0"
+    assert spec["info"]["version"] == "0.13.0"
     assert digest == PINNED.read_text().split()[0], (
         "the published product API changed: review the adapter against it, "
         "then update PRODUCT_API.sha256"
@@ -55,6 +55,16 @@ ROUTES = {
     "files": ["repo_id", "generation_id", "pattern", "limit", "cursor"],
     "declarations": ["repo_id", "generation_id", "path", "limit", "cursor"],
     "source": ["repo_id", "generation_id", "path", "start_line", "end_line"],
+    "symbols": ["repo_id", "generation_id", "query", "path", "limit", "cursor"],
+    "relationships": [
+        "repo_id",
+        "generation_id",
+        "canonical_id",
+        "direction",
+        "relation_types",
+        "limit",
+        "cursor",
+    ],
 }
 
 
@@ -79,6 +89,39 @@ VARIANTS = [
     ("source", {**Q, "path": "README.md", "start_line": "1", "end_line": "80"}),
     ("source", {**Q, "path": "httpx/_client.py", "start_line": "1", "end_line": "1"}),
     ("source", {**Q, "path": "big/long.py", "start_line": "1", "end_line": "80"}),
+    ("symbols", {**Q, "query": "Client"}),  # unique, verified range, a kind
+    ("symbols", {**Q, "query": "get"}),  # ambiguous, every location state
+    ("symbols", {**Q, "query": "get", "limit": "1"}),  # a page with a next cursor
+    ("symbols", {**Q, "query": "get", "path": "other/mod.py"}),
+    ("symbols", {**Q, "query": "nothing_here"}),  # none
+    # relationships: every evidence shape and resolution state the fake can serve
+    ("relationships", {**Q, "canonical_id": "httpx/_client.py#Client.get"}),
+    (
+        "relationships",
+        {**Q, "canonical_id": "httpx/_client.py#Client.get", "direction": "incoming"},
+    ),
+    (
+        "relationships",
+        {
+            **Q,
+            "canonical_id": "httpx/_client.py#Client.get",
+            "direction": "incoming",
+            "limit": "1",
+        },
+    ),  # a page with a next cursor, a capped site list
+    (
+        "relationships",
+        {
+            **Q,
+            "canonical_id": "httpx/_client.py#Client",
+            "relation_types": "DEFINES,INHERITS",
+        },
+    ),
+    (
+        "relationships",
+        {**Q, "canonical_id": "httpx/_client.py", "relation_types": "IMPORTS"},
+    ),
+    ("relationships", {**Q, "canonical_id": "httpx/_client.py#Client._send"}),  # none
 ]
 
 
@@ -164,6 +207,51 @@ def served(fake, route, query):
             {**Q, "pattern": "**", "limit": "2"},
             lambda b: b["files"][0].update(total_lines="12"),
         ),
+        (
+            "symbols",
+            {**Q, "query": "get"},
+            lambda b: b.update(resolution="several"),
+        ),  # not in the enum
+        (
+            "symbols",
+            {**Q, "query": "get"},
+            lambda b: b["candidates"][0]["location"].update(status="exact"),
+        ),
+        (
+            "symbols",
+            {**Q, "query": "get"},
+            lambda b: b["candidates"][0]["location"].pop("declaration_check"),
+        ),  # required
+        (
+            "symbols",
+            {**Q, "query": "get"},
+            lambda b: b.update(candidate_count="2"),
+        ),  # wrong type
+        (
+            "relationships",
+            {**Q, "canonical_id": "httpx/_client.py#Client.get"},
+            lambda b: b["edges"][0].update(target_resolution="external"),
+        ),  # not in the enum
+        (
+            "relationships",
+            {**Q, "canonical_id": "httpx/_client.py#Client.get"},
+            lambda b: b["edges"][0].update(relation_type="DOCUMENTS"),
+        ),
+        (
+            "relationships",
+            {**Q, "canonical_id": "httpx/_client.py#Client.get"},
+            lambda b: b.pop("limited_visibility"),
+        ),  # required
+        (
+            "relationships",
+            {**Q, "canonical_id": "httpx/_client.py#Client.get"},
+            lambda b: b["edges"][0]["evidence"].update(call_sites=["12"]),
+        ),  # wrong item type
+        (
+            "relationships",
+            {**Q, "canonical_id": "httpx/_client.py#Client.get"},
+            lambda b: b.update(total_edges="2"),
+        ),
         ("readiness", {}, lambda b: b.update(status="pending")),
         ("orient", Q, lambda b: b["languages"].update(python="many")),
     ],
@@ -215,6 +303,14 @@ PAIRS = {
     "DeclarationItem": "DeclarationItem",
     "Source": "ProductSource",
     "Envelope": "EvidenceEnvelope",
+    "Symbols": "ProductSymbols",
+    "SymbolCandidate": "SymbolCandidate",
+    "SymbolLocation": "SymbolLocation",
+    "Relationships": "ProductRelationships",
+    "RelationshipEdge": "RelationshipEdge",
+    "RelationshipAnchor": "RelationshipAnchor",
+    "EdgeEvidence": "EdgeEvidence",
+    "ImportedName": "ImportedName",
 }
 BY_ARTIFACT = {v: k for k, v in PAIRS.items()}
 

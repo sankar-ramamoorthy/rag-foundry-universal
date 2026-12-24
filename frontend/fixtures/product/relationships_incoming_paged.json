@@ -1,0 +1,60 @@
+{
+  "description": "Incoming CALL edges, first page of one: stored orientation, repeated call sites kept, a continuation.",
+  "request": {
+    "method": "GET",
+    "path": "/v1/product/repos/{repo_id}/relationships"
+  },
+  "status": 200,
+  "body": {
+    "repo_id": "00000000-0000-4000-8000-000000000001",
+    "generation_id": "00000000-0000-4000-8000-000000000002",
+    "commit_sha": null,
+    "anchor": {
+      "canonical_id": "a.py#Client.send",
+      "path": "a.py",
+      "symbol_path": "Client.send"
+    },
+    "direction": "incoming",
+    "relation_types": [
+      "CALL"
+    ],
+    "total_edges": 2,
+    "edges": [
+      {
+        "from_id": "b.py#caller1",
+        "relation_type": "CALL",
+        "to_id": "a.py#Client.send",
+        "from_path": "b.py",
+        "to_path": "a.py",
+        "target_resolution": "indexed_target",
+        "symbolic_label": null,
+        "stored_record_count": 1,
+        "evidence": {
+          "call_sites": [
+            10,
+            10,
+            12
+          ],
+          "call_site_count": 3,
+          "call_sites_truncated": false,
+          "confidence": 1.0
+        }
+      }
+    ],
+    "limited_visibility": true,
+    "next_cursor": "WyJyZWxhdGlvbnNoaXBzLXYxIiwiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAxIiwiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAyIiwiOTI2NWFkNjBhYjc1MGUwYTgzZjMzM2RiZGUxODQ3NjUiLFsiQ0FMTCIsImIucHkjY2FsbGVyMSIsImEucHkjQ2xpZW50LnNlbmQiXV0",
+    "envelope": {
+      "schema_version": "1",
+      "repo_id": "00000000-0000-4000-8000-000000000001",
+      "generation_id": "00000000-0000-4000-8000-000000000002",
+      "commit_sha": null,
+      "coverage": "partial",
+      "limitations": [
+        "these are the relationships the index recorded around this entity, not every call or reference that exists; a target marked unresolved is a name the index could not bind, not proof of an external dependency; nothing here says what runs or in what order; read the source at the listed lines for the statement",
+        "some recorded edges are not shown because an endpoint is not available to this operation",
+        "more pages available; pass next_cursor",
+        "commit_sha not recorded for this generation"
+      ]
+    }
+  }
+}

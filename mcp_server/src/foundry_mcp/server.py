@@ -1,4 +1,4 @@
-"""Server assembly: five read-only tools, results always built here (spec 027).
+"""Server assembly: read-only tools, results always built here (spec 027, 028).
 
 Every tool returns an explicit CallToolResult. A failure is a result with
 ``is_error`` set and the structured failure built by ``errors``; an exception is
@@ -21,6 +21,8 @@ from .config import ApprovalRecord
 from .errors import ToolFailure, build_failure, to_result
 from .tools import (
     find_files,
+    find_symbols,
+    get_relationships,
     list_declarations,
     open_repository,
     orient_repository,
@@ -51,8 +53,16 @@ async def _respond(
     try:
         outcome = await call()
         structured = {**outcome.body, "ok": True}
+        fewer = outcome.fewer
         return budget.enforce(
-            structured, outcome.evidence, outcome.ask_less, request_id
+            structured,
+            outcome.evidence,
+            outcome.ask_less,
+            request_id,
+            None
+            if fewer is None
+            else lambda n: (lambda s, e: ({**s, "ok": True}, e))(*fewer(n)),
+            outcome.records,
         )
     except ToolFailure as failure:
         # Only the code is logged: never a path, text, secret or cursor (FR-028).
@@ -152,6 +162,56 @@ def build_server(
         return await _respond(
             lambda: read_source.run(
                 deps, repo_id, generation_id, path, start_line, end_line
+            ),
+            _request_id(ctx),
+        )
+
+    @mcp.tool(
+        name="find_symbols",
+        description=find_symbols.DESCRIPTION,
+        annotations=_READ_ONLY,
+    )
+    async def find_symbols_tool(
+        ctx: Context,
+        repo_id: str,
+        generation_id: str,
+        query: str,
+        path: str | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+    ) -> CallToolResult:
+        return await _respond(
+            lambda: find_symbols.run(
+                deps, repo_id, generation_id, query, path, limit, cursor
+            ),
+            _request_id(ctx),
+        )
+
+    @mcp.tool(
+        name="get_relationships",
+        description=get_relationships.DESCRIPTION,
+        annotations=_READ_ONLY,
+    )
+    async def get_relationships_tool(
+        ctx: Context,
+        repo_id: str,
+        generation_id: str,
+        canonical_id: str,
+        direction: str | None = None,
+        relation_types: list[str] | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+    ) -> CallToolResult:
+        return await _respond(
+            lambda: get_relationships.run(
+                deps,
+                repo_id,
+                generation_id,
+                canonical_id,
+                direction,
+                relation_types,
+                limit,
+                cursor,
             ),
             _request_id(ctx),
         )

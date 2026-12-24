@@ -126,10 +126,14 @@ def test_export_preserves_graph_fields_and_adds_snapshot_identity(monkeypatch):
     assert body["total_nodes"] == 2
     assert body["generation_status"] == "ready"
     assert {n["canonical_id"] for n in body["nodes"]} == {"a.py#f", "a.py#g"}
+    # start_line and end_line are the additive S0 fields (spec 028): always
+    # present, null when the node has no stored span.
     assert set(body["nodes"][0]) == {
         "document_id", "canonical_id", "relative_path", "title", "doc_type",
-        "provenance",
+        "provenance", "start_line", "end_line",
     }
+    assert body["nodes"][0]["start_line"] is None
+    assert body["nodes"][0]["end_line"] is None
     assert body["relationships"] == {
         "a.py#f": [
             {

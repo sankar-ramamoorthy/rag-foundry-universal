@@ -1,0 +1,99 @@
+{
+  "description": "The repository graph exceeds the supported size.",
+  "request": {
+    "method": "GET",
+    "path": "/v1/product/repos/{repo_id}/symbols"
+  },
+  "status": 200,
+  "body": {
+    "repo_id": "00000000-0000-4000-8000-000000000001",
+    "generation_id": "00000000-0000-4000-8000-000000000002",
+    "commit_sha": null,
+    "query": "get",
+    "path": null,
+    "resolution": "ambiguous",
+    "candidate_count": 4,
+    "candidates": [
+      {
+        "canonical_id": "a.py#Client.get",
+        "path": "a.py",
+        "symbol_path": "Client.get",
+        "kind": "method",
+        "kind_basis": "declaration_inventory",
+        "location": {
+          "status": "verified_range",
+          "start_line": 10,
+          "end_line": 20,
+          "basis": "stored_span",
+          "declaration_check": "one_occurrence",
+          "occurrence_count": 1,
+          "occurrence_count_kind": "exact",
+          "inventory_coverage": "partial"
+        }
+      },
+      {
+        "canonical_id": "a.py#get",
+        "path": "a.py",
+        "symbol_path": "get",
+        "kind": "function",
+        "kind_basis": "declaration_inventory",
+        "location": {
+          "status": "verified_range",
+          "start_line": 3,
+          "end_line": 5,
+          "basis": "stored_span",
+          "declaration_check": "one_occurrence",
+          "occurrence_count": 1,
+          "occurrence_count_kind": "exact",
+          "inventory_coverage": "partial"
+        }
+      },
+      {
+        "canonical_id": "b.py#Client.get",
+        "path": "b.py",
+        "symbol_path": "Client.get",
+        "kind": "method",
+        "kind_basis": "declaration_inventory",
+        "location": {
+          "status": "verified_range",
+          "start_line": 4,
+          "end_line": 9,
+          "basis": "stored_span",
+          "declaration_check": "one_occurrence",
+          "occurrence_count": 1,
+          "occurrence_count_kind": "exact",
+          "inventory_coverage": "partial"
+        }
+      },
+      {
+        "canonical_id": "b.py#Session.get",
+        "path": "b.py",
+        "symbol_path": "Session.get",
+        "kind": "method",
+        "kind_basis": "declaration_inventory",
+        "location": {
+          "status": "verified_range",
+          "start_line": 12,
+          "end_line": 15,
+          "basis": "stored_span",
+          "declaration_check": "one_occurrence",
+          "occurrence_count": 1,
+          "occurrence_count_kind": "exact",
+          "inventory_coverage": "partial"
+        }
+      }
+    ],
+    "next_cursor": null,
+    "envelope": {
+      "schema_version": "1",
+      "repo_id": "00000000-0000-4000-8000-000000000001",
+      "generation_id": "00000000-0000-4000-8000-000000000002",
+      "commit_sha": null,
+      "coverage": "complete",
+      "limitations": [
+        "matches are indexed code symbols with an exact, case-sensitive name; a name the index did not extract is not found, and a location is a stored range unless it is marked verified",
+        "commit_sha not recorded for this generation"
+      ]
+    }
+  }
+}

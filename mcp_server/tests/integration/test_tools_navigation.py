@@ -11,11 +11,13 @@ from helpers import PIN, call, failed, ok
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
 
-async def test_exactly_five_read_only_tools(server):
+async def test_exactly_seven_read_only_tools(server):
     async with Client(server) as c:
         tools = (await c.list_tools()).tools
     assert sorted(t.name for t in tools) == [
         "find_files",
+        "find_symbols",
+        "get_relationships",
         "list_declarations",
         "open_repository",
         "orient_repository",
