@@ -2,7 +2,7 @@
 
 **Spec**: 029 (026 is held by the unmerged secret-screening spec, PR #562; 027 and 028 are the MCP specs)
 
-**Status**: DRAFT for owner review, 2026-12-24. **Specification only.** No implementation, deployment, evaluation or change to spec 023's rules is authorised by this document. Section "Decisions requested" lists what the owner must settle first.
+**Status**: DRAFT, 2026-12-24. Owner's preliminary decisions recorded the same day: D1, D2, D4 and D5 accepted, D6 accepted conditionally, **D3 pending** (see "Decisions"). **Specification only.** No implementation, deployment, evaluation or change to spec 023's rules is authorised by this document, and no limit is introduced or changed at this stage.
 
 **Created**: 2026-12-24
 
@@ -22,7 +22,7 @@
 - `DOCS/proposals/2026-12-24-mcp-3-evidence-retrieval-capability-assessment.md`, section 5, for why retrieval that needs an embedding is outside this spec.
 - Tracking issue: #592.
 
-**Known conflicts**: spec 023 says "four evidence reads" in FR-046 and AC-41, and fixes route counts in AC-40. Admitting more reads contradicts those statements as written. This is not resolved silently: the amendment table below states each change, and the owner accepts or rejects it (D6).
+**Known conflicts**: spec 023 says "four evidence reads" in FR-046 and AC-41, and fixes route counts in AC-40. Admitting more reads contradicts those statements as written. This is not resolved silently: the amendment table below states each change, and the owner accepted the mechanics conditionally (D6).
 
 ## Problem
 
@@ -183,8 +183,8 @@ An operator can see the effective state before and after a release and return to
 **Bounded resources and budgets**
 
 - **FR-050**: Responses MUST continue to be passed as they arrive, never stored (`proxy-common.conf`); the gate does not cap a response.
-- **FR-051**: For each admitted route the spec MUST record a worst-case response size **derived from the route's declared caps** (page limits, node and gap caps, call-site caps, field-length caps) and demonstrated by a test using maximum-length fields. A route for which no finite bound can be derived is ineligible. The recorded values MUST be given to the owner so the runtime's own response limit (spec 023 FR-053 requires evidence of it) can be checked against the largest one before enablement.
-- **FR-052**: Per D3, the gate does not enforce a response ceiling by default. The reason (spec 023 FR-047 keeps gate behaviour unchanged; the gate cannot bound a response size without scripting that adds a new failure mode; the bound belongs to the route contract) MUST stay recorded here.
+- **FR-051**: For each admitted route this spec's `research.md` MUST state, separately, the **computational** bounds (work done, scans, deadlines, admission), the **result cardinality** bounds (rows, nodes, edges, sites, gaps) and the **serialized response byte** bound, and for each say whether it is **enforced by the route** or only observed. A byte bound MUST be derived from enforced caps, not from observed sizes, and demonstrated by a test using maximum-length fields. A route that has no enforced byte bound is not made safe by adding one here: it is reported to the owner as ineligible or as a D3 finding. The recorded values MUST be given to the owner so the runtime's own response limit (spec 023 FR-053 requires evidence of it) can be checked against the largest one before enablement.
+- **FR-052**: D3 is pending. Until it is decided the gate enforces no response ceiling, and this spec introduces and changes no limit anywhere (gate, orchestrator or ingestion). The reasons recorded so far (spec 023 FR-047 keeps gate behaviour unchanged; the gate cannot bound a response size without scripting that adds a new failure mode; the bound belongs to the route contract) are inputs to the decision, not its conclusion.
 - **FR-053**: Per D5, gate timeouts are unchanged by default. The orchestrator's own 18 s route budget (spec 028 FR-064) is the operative bound for these reads; the gate's idle read timeout is a backstop and its size MUST be recorded against that budget.
 - **FR-054**: No retry, ever (spec 023 FR-047): an upstream failure or timeout produces exactly one upstream request.
 
@@ -218,18 +218,20 @@ An operator can see the effective state before and after a release and return to
 - **Gate refusal**: the gate's plain not-found answer. **Product answer**: any answer from the orchestrator, including its structured errors.
 - **Baseline**: the gate behaviour, and the Investigate measurements taken against it, before this change.
 
-## Decisions requested
+## Decisions
 
-Each has a default so work can proceed on acceptance; none is taken silently.
+Owner's preliminary decisions of 2026-12-24. Each decision had a default; the table records what was decided.
 
-| # | Decision | Default and reason |
-|---|---|---|
-| D1 | Route set: are `declarations` in? | **In.** The owner's earlier note listed four reads; the newest instruction names the MCP-2 operations (symbols, relationships, trace). Declarations are what verified symbol ranges rest on and are bounded and model-free. Strike FR-001's fourth pair to exclude it. |
-| D2 | One policy list for both read families, or two? | **One.** Two lists double the places a mistake can authorize a repository, and FR-052 already speaks of "gate evidence access". |
-| D3 | Should the gate enforce a response ceiling? | **No.** See FR-052. Revisit only if FR-051 cannot derive a bound. |
-| D4 | Default off? | **Yes.** It is what preserves the Investigate baseline until the owner chooses. |
-| D5 | Review the idle read timeout for GET reads? | **Record, do not change.** The listener's timeout is sized for model calls and is shared by every route on it; changing it is outside FR-047's "as without the gate". The 18 s route budget bounds these reads. |
-| D6 | Amendment mechanics | **This spec states the amendment; spec 023 receives a dated pointer ("amended by spec 029 for the reads listed there") and its text is not otherwise edited.** |
+| # | Decision | Status | Notes |
+|---|---|---|---|
+| D1 | Route set: are `declarations` in? | **Accepted** (in) | Declarations are what verified symbol ranges rest on and are bounded and model-free. The route set is the four pairs of FR-001. |
+| D2 | One policy list for both read families, or two? | **Accepted** (one) | Two lists double the places a mistake can authorize a repository, and spec 023 FR-052 already speaks of "gate evidence access". |
+| D3 | Should the gate enforce a response ceiling? | **Pending further review** | The owner asks that three kinds of bound be kept apart (computational, result cardinality, serialized response bytes) and that the spec establish whether the existing product operations **enforce** each, not whether observed responses happened to be small. **No limit is to be introduced or changed at this stage.** The analysis is `research.md`; FR-051 and FR-052 are written to that constraint. The default (no gate ceiling) stands only until D3 is decided. |
+| D4 | Default off? | **Accepted** (off) | It is what preserves the Investigate baseline until the owner chooses. |
+| D5 | Review the idle read timeout for GET reads? | **Accepted** (record, do not change) | The listener's timeout is sized for model calls and is shared by every route on it; changing it is outside spec 023 FR-047's "as without the gate". The orchestrator's 18 s route budget bounds these reads. |
+| D6 | Amendment mechanics | **Accepted conditionally**: spec 023 must remain an unambiguous and authoritative security contract | See the condition below. |
+
+**D6 condition, and how this spec meets it.** A pointer alone would let a reader of spec 023 conclude that four evidence reads are the whole set in a deployment that has enabled more. So the amendment is made **in spec 023 itself**, in the implementation change and not before: at each affected requirement (FR-046, AC-33, AC-34, AC-40, AC-41) a dated note states the text that applies when the capability is enabled and the precedence rule (capability off: the original text holds unchanged; capability on: the noted text holds), with the original wording preserved beside it. This spec states the amendment now so the owner can accept it; spec 023 is not edited by the specification change, because an amendment to a security contract should not take effect before the capability exists. Before enabling anywhere, the owner re-reads spec 023 for ambiguity (AC-24).
 
 ## Amendment to spec 023
 
@@ -285,7 +287,7 @@ Applies only if the owner accepts this spec and only for deployments that turn t
 | AC-21 | The rendered configuration in both states has no response-size directive and the same timeouts; the relation between the gate's idle read timeout and the 18 s route budget is recorded in the plan | file inspection, plan | FR-052, FR-053 |
 | AC-22 | A client disconnect during an admitted read ends the upstream exchange | upstream record | FR-063 |
 | AC-23 | The extended tests run in the existing gate CI job with zero skips; the release guide and `DOCS/status.md` record the setting, the default and the rollback; the README makes no claim for the capability | CI result, review | FR-080 to FR-083 |
-| AC-24 | Before the capability is enabled anywhere, the owner's record of the consumer-side facts (FR-026, SC-005) is attached to the enabling decision | owner record | FR-026 |
+| AC-24 | Before the capability is enabled anywhere, the owner's record of the consumer-side facts (FR-026, SC-005) and the owner's re-read of the amended spec 023 for ambiguity (D6) are attached to the enabling decision | owner record | FR-026 |
 
 ## Evaluation Evidence
 

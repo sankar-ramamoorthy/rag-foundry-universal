@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [x] No [NEEDS CLARIFICATION] markers remain. Six owner decisions are listed with defaults instead (D1 to D6), because each has a reasonable default and the spec states what changes if the owner chooses otherwise.
+- [x] No [NEEDS CLARIFICATION] markers remain. Six owner decisions are listed instead (D1 to D6). On 2026-12-24 the owner accepted D1, D2, D4 and D5, accepted D6 conditionally and left D3 pending.
 - [x] Requirements are testable and unambiguous (each FR maps to at least one AC).
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic. Partly: they are stated in HTTP responses, upstream delivery counts, log contents and preflight output, which is how a gate is observed.
@@ -34,4 +34,5 @@
 - **Open, not resolved by this spec**: whether a finite worst-case response size can be derived from the routes' caps (FR-051, Assumptions). If it cannot for a route, that route is ineligible.
 - **Open consumer-side facts** (FR-026, SC-005): whether the runtime reports its structural-read capability and which response limit it enforces. The owner relays them; the spec does not read the runtime.
 - **Amendment**: this spec changes spec 023's list of allowed evidence reads only if the owner accepts it (D6); spec 023's text is not edited by this document.
-- Ready for owner review of D1 to D6, then `/speckit-plan`. Nothing is authorised to be implemented or deployed.
+- **D3 is pending**, and the owner has asked that no limit be introduced or changed. `research.md` establishes which bounds the existing operations enforce.
+- After D3 is decided, the next step is `/speckit-plan`. Nothing is authorised to be implemented or deployed.
