@@ -1,0 +1,3 @@
+WARNING foundry_mcp: tool failure: upstream
+WARNING foundry_mcp: tool failure: invalid_request
+WARNING foundry_mcp: tool failure: upstream

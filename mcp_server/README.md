@@ -167,6 +167,8 @@ you care about): set `FOUNDRY_MCP_LIVE_APPROVAL` (an approval record whose origi
 orchestrator) and `FOUNDRY_MCP_LIVE_CHECKOUT` (the checkout, for exact comparison) and
 run `tests/integration/test_live_foundry.py`; add `FOUNDRY_MCP_LIVE_STALE=1` with an
 approval for an older generation for the stale case. Without them these tests skip.
+The eight-tool closeout run of spec 028 (T050) is a driver script over real stdio, kept with
+its results in `DOCS/test_results/2026-12-24-578-s4-evidence/`.
 
 Real-client discovery and calls, and any evaluation, are separate and need the
 operator's authorization (see the spec's tasks T040 and T041).
