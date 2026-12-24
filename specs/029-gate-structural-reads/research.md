@@ -99,9 +99,11 @@ Observed sizes (product response bodies) and the enforced `declarations` ceiling
 What this shows:
 
 - Against the **transport** limit there is a wide margin: about 34 times for the largest observed trace, about 7.6 times for `declarations` at its enforced ceiling.
-- The transport limit is **not what binds**. The cumulative budget does: one maximum-size trace or relationships observation uses a third to a half of it, and the byte ceiling `declarations` enforces today is about twice the whole budget. Because earlier results are included again in later prompts, a large result may cost its size several times, depending on how the runtime counts that repetition (not known here).
+- On the runtime's behaviour as relayed (whole results placed in prompts, and again in later ones), the transport limit is **not what binds**; the cumulative budget does. One maximum-size trace or relationships observation would use a third to a half of it, and the byte ceiling `declarations` enforces would be about twice the whole budget, if the whole response were included. Because earlier results are included again in later prompts, a large result may cost its size several times, depending on how the runtime counts that repetition (not known here). This is a property of how the runtime uses a result, not of the result: see the design consideration below.
 - So a bound that merely fits the transport limit is the wrong target. The product-side bound the owner has made a prerequisite (#594) has to be chosen with the budget in view. This note selects none.
 - The gate cannot help with either limit, and under D3 it adds nothing.
+
+**Design consideration (owner, 2026-12-24; for future PeriAgent work, not a Foundry requirement).** Transport response size, retained evidence ledger size, model-visible evidence size and cumulative prompt consumption are four separate resource boundaries. The whole serialized product response need not be included repeatedly in model prompts. The sizes in this note are transport sizes.
 
 **Measurement correction.** The "47 KiB measured on HTTPX" figure used in the first revision is the T052 `wire_bytes` of the depth-6 trace call. It is the size of the complete MCP JSON-RPC message, in which the result appears twice (structured content and its text copy; `mcp_server/src/foundry_mcp/budget.py`, `wire_size`). It is **not** a product API body and must not be cited as one. For the same call the adapter's structured result was 22,347 B (`structured_bytes`); the product HTTP body for that call was not measured separately. The S2 and S3 sizes above are route responses measured through the real route and stand.
 
@@ -128,6 +130,8 @@ D3 is decided:
 4. **No new limit is introduced or selected at this stage.**
 5. Default-off activation is retained.
 6. Timeout compatibility and error-envelope compatibility are recorded as cross-project activation prerequisites (CP-2, CP-3).
+7. Confirmed by the owner the same day: the stricter staged reading of D1 (blocked operations are technically ineligible; `declarations` may be eligible; no structural capability is authorized for activation until the applicable prerequisites are closed), and the revised D3 and CP-1 to CP-5 as accepted.
+8. The PeriAgent-side assessment is sufficient for architectural planning and is not verification evidence; closing spec 023 FR-053 or any prerequisite requires executed tests and controlled integration verification.
 
 ## Options considered for D3 (record of what was weighed)
 
@@ -152,7 +156,7 @@ D3 is decided:
 
 - That every extractor's emitted strings are substrings of the artifact they came from (the inference in (a)).
 - The size of the product envelope on `declarations` and whether the orchestrator adds to the ingestion body.
-- Anything about the runtime. Its limits, timeout, prompt budget, error handling and capability handling are owner-relayed from an assessment that was not read here. Whether that assessment satisfies spec 023 FR-053's requirement of implementation and verification evidence for the runtime's limits ("a statement is not enough") is the owner's judgement.
+- Anything about the runtime. Its limits, timeout, prompt budget, error handling and capability handling are owner-relayed from an assessment that was not read here. The owner has ruled that the assessment is not verification evidence for spec 023 FR-053 ("a statement is not enough") or for any activation prerequisite.
 - How the runtime counts earlier tool results that are included again in later prompts against its 128,000-byte budget.
 - Whether 2,000,000 bytes is measured on decoded bytes.
 - What error shape the runtime's handling expects.
