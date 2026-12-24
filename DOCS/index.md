@@ -14,6 +14,9 @@ here goes stale, fix the routing, not by copying content into this file.
 
 ## Start here
 
+- [Follow a recorded HTTPX investigation](/README.md#see-it-in-action) from file
+  discovery to the source lines behind an answer.
+- [Make a first contribution](/CONTRIBUTING.md) or [arrange a private security report](/SECURITY.md).
 - [Review the engineering in 30 minutes](/DOCS/engineering-review.md) by following
   one caller question through the code, tests and recorded evidence.
 - [Try the product API](/DOCS/product-api-walkthrough.md) with a Python client,
