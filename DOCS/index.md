@@ -203,6 +203,9 @@ frontmatter-linked — planned follow-up.
 
 ## Deployment
 
+[Windows local setup](/DOCS/deployment/windows-local-setup.md) covers PowerShell,
+Docker Desktop, local Ollama and the first repository query.
+
 [Native Linux setup](/DOCS/deployment/linux-local-setup.md) covers local Ollama,
 the client bridge, migrations, a first query and restart checks.
 

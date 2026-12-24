@@ -100,42 +100,20 @@ and OCR where needed. Generation uses LiteLLM.
 
 ## Quick start
 
-Choose your setup **before** starting containers. Plan for GPU-backed inference
-locally or remotely. The examples use local Ollama, Docker Compose and Bash.
-Keep the default localhost bindings. The product API has no caller authentication.
+Choose the guide for the machine running Docker. Each uses local Ollama,
+runs migrations in a container and starts with the same three-file example.
+Plan for GPU-backed inference and keep the default localhost bindings.
+The product API has no caller authentication.
 
-- **Apple Silicon Mac** — follow the [Mac guide](DOCS/deployment/mac-local-setup.md)
-  instead of the commands below. It has a local-only model menu and a separate
-  environment template. A full clean-machine Mac run remains unverified.
-- **Native Linux with host Ollama** — use the [Linux setup guide](DOCS/deployment/linux-local-setup.md)
-  for bridge configuration, model downloads and the first query. A clean Linux
-  install using this guide still needs verification.
-- **Docker Desktop with host Ollama** — use the base configuration below.
-  Docker Desktop users should omit the native Linux override.
+| Platform | Setup guide | Local chat model |
+| --- | --- | --- |
+| Windows | [PowerShell and Docker Desktop](DOCS/deployment/windows-local-setup.md) | `phi4-mini:latest` |
+| Apple Silicon Mac | [Terminal and Docker Desktop](DOCS/deployment/mac-local-setup.md) | `qwen3:8b` |
+| Native Linux | [Docker Engine and the Ollama bridge](DOCS/deployment/linux-local-setup.md) | `phi4-mini:latest` |
 
-```bash
-git clone https://github.com/sankar-ramamoorthy/rag-foundry-universal.git
-cd rag-foundry-universal
-cp -n .env.example .env
-```
-
-Review [the template](.env.example) if you already have an `.env`. Start Ollama.
-
-Build the application and run migrations inside Docker. Stop if a command fails.
-
-```bash
-ollama pull mxbai-embed-large:latest
-ollama pull phi4-mini:latest
-docker compose build
-docker compose up -d --wait postgres
-docker compose run --rm --no-deps ingestion_service uv run alembic upgrade head
-docker compose up -d --wait --wait-timeout 600
-docker compose ps
-```
-
-Open [Gradio](http://localhost:7860). To also start React, run
-`docker compose --profile frontend up -d --build --wait`.
-The MCP adapter runs separately on the client machine.
+All three guides use `mxbai-embed-large:latest` for embeddings. The native Linux
+bridge is specific to Docker Engine. Leave it out on Docker Desktop. Each guide
+records its verification limits. Clean installations still need confirmation.
 
 ### Trace your first call
 
