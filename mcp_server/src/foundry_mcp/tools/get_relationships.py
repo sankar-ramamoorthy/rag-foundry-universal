@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..budget import EVIDENCE_BUDGET, serialized_size
 from ..models import Relationships, dump, parse
 from ..validation import (
     RELATIONSHIPS_DEFAULT,
@@ -20,6 +19,7 @@ from ..validation import (
     returned_path_ok,
     unwrap_cursor,
     wrap_cursor,
+    UPSTREAM_CURSOR_MAX,
 )
 from .common import Deps, Outcome, authorize, pin
 from .find_symbols import require_structural_approval
@@ -56,8 +56,29 @@ DESCRIPTION = (
 )
 
 
+def _text(value: object) -> bool:
+    return isinstance(value, str) and bool(value)
+
+
+def _group_ok(ev: dict[str, Any], items: str, count: str, truncated: str) -> bool:
+    """A list, its exact count and its truncation flag come together, the list is
+    within the declared cap, and the three agree (FR-025)."""
+    present = [key for key in (items, count, truncated) if key in ev]
+    if not present:
+        return True
+    if len(present) != 3:
+        return False  # a list without its exact count and flag, or the reverse
+    shown, total, cut = len(ev[items]), ev[count], ev[truncated]
+    if shown > EVIDENCE_LIST_CAP:
+        return False  # more than the declared cap is never legitimate
+    if cut:
+        return shown == EVIDENCE_LIST_CAP and total > shown
+    return total == shown
+
+
 def _evidence_ok(edge: dict[str, Any]) -> bool:
-    """Evidence has only the fields of its relation type, each complete, and the
+    """Evidence has only the fields of its relation type, none of them null (an
+    unrecorded field is absent), each group complete and within its cap, and the
     numbers agree with the lists they describe."""
     rel, ev = edge["relation_type"], edge["evidence"]
     allowed = {
@@ -67,77 +88,81 @@ def _evidence_ok(edge: dict[str, Any]) -> bool:
         "OVERRIDES": {"method_name"},
         "DEFINES": set(),
     }[rel]
-    if not set(ev) <= allowed:
+    if not set(ev) <= allowed or any(value is None for value in ev.values()):
         return False
     confidence = ev.get("confidence")
     if confidence is not None and not 0 <= confidence <= 1:
         return False
-    for items, count, truncated in (
-        ("call_sites", "call_site_count", "call_sites_truncated"),
-        ("imports", "import_count", "imports_truncated"),
-        ("bases", "base_count", "bases_truncated"),
+    if not (
+        _group_ok(ev, "call_sites", "call_site_count", "call_sites_truncated")
+        and _group_ok(ev, "imports", "import_count", "imports_truncated")
+        and _group_ok(ev, "bases", "base_count", "bases_truncated")
     ):
-        group = [k for k in (items, count, truncated) if k in ev]
-        if not group:
-            continue
-        if len(group) != 3:
-            return False  # a list without its exact count and flag, or the reverse
-        shown, total, cut = len(ev[items]), ev[count], ev[truncated]
-        if cut:
-            if not (shown == EVIDENCE_LIST_CAP and total > shown):
-                return False
-        elif total != shown:
+        return False
+    if not all(type(site) is int and site >= 1 for site in ev.get("call_sites", [])):
+        return False
+    if not all(_text(name) for name in ev.get("bases", [])):
+        return False
+    for item in ev.get("imports", []):
+        alias = item.get("alias")
+        if not _text(item.get("name")) or (alias is not None and not _text(alias)):
             return False
-    sites = ev.get("call_sites", [])
-    return all(type(s) is int and s >= 1 for s in sites)
+    return "method_name" not in ev or _text(ev["method_name"])
 
 
-def _placeholder_ok(edge: dict[str, Any]) -> bool:
-    """Resolution follows from the target the response names; a placeholder has
-    no path and its label is what follows the prefix."""
+PLACEHOLDER_PREFIXES = ("EXTERNAL_SYMBOL:", "EXTERNAL_MODULE:")
+
+
+def _target_ok(edge: dict[str, Any]) -> bool:
+    """What the target is follows from the PATH Foundry reports, not from how its
+    identity is spelled: a placeholder has no path and the stored prefix, while a
+    code or file node (a file may well be called `EXTERNAL_tools.py`) has a path
+    that holds its identity."""
     to_id, resolution = edge["to_id"], edge["target_resolution"]
     label, to_path = edge.get("symbolic_label"), edge.get("to_path")
-    if to_id.startswith("EXTERNAL_SYMBOL:"):
+    if to_path is not None:
         return (
-            resolution == "unresolved_name"
-            and label == to_id[len("EXTERNAL_SYMBOL:") :]
-            and to_path is None
+            resolution == "indexed_target"
+            and label is None
+            and _endpoint_ok(to_id, to_path)
         )
-    if to_id.startswith("EXTERNAL_MODULE:"):
-        return (
-            resolution == "unresolved_import_root"
-            and label == to_id[len("EXTERNAL_MODULE:") :]
-            and to_path is None
-        )
-    return resolution == "indexed_target" and label is None and to_path is not None
+    for prefix, state in (
+        ("EXTERNAL_SYMBOL:", "unresolved_name"),
+        ("EXTERNAL_MODULE:", "unresolved_import_root"),
+    ):
+        if to_id.startswith(prefix):
+            return resolution == state and label == to_id[len(prefix) :]
+    return False
 
 
-def _endpoint_ok(identity: str, path: str | None) -> bool:
-    if path is None:
-        return identity.startswith(("EXTERNAL_SYMBOL:", "EXTERNAL_MODULE:"))
+def _endpoint_ok(identity: str, path: str) -> bool:
     return returned_path_ok(path) and (
         identity == path or identity.startswith(path + "#")
     )
 
 
 def _check_edge(
-    edge: dict[str, Any], anchor: str, direction: str, types: list[str]
+    edge: dict[str, Any], anchor: dict[str, Any], direction: str, types: list[str]
 ) -> None:
-    if edge["relation_type"] not in types:
+    out = direction == "outgoing"
+    near, far = ("from", "to") if out else ("to", "from")
+    if edge["relation_type"] not in types or edge["stored_record_count"] < 1:
         raise invalid_upstream()
-    if (edge["from_id"] if direction == "outgoing" else edge["to_id"]) != anchor:
-        raise invalid_upstream()  # the stored orientation, around the anchor
-    if edge["stored_record_count"] < 1:
+    # The stored orientation, around the anchor; the anchor's own side names the
+    # anchor's path (a path that is merely a prefix of the identity is not enough).
+    if edge[f"{near}_id"] != anchor["canonical_id"]:
         raise invalid_upstream()
-    if not (
-        _endpoint_ok(edge["from_id"], edge.get("from_path"))
-        and _endpoint_ok(edge["to_id"], edge.get("to_path"))
-        and _placeholder_ok(edge)
-        and _evidence_ok(edge)
-    ):
+    if edge.get(f"{near}_path") != anchor["path"]:
         raise invalid_upstream()
-    if edge["from_id"].startswith("EXTERNAL_"):
-        raise invalid_upstream()  # a placeholder is only ever a target
+    far_path = edge.get(f"{far}_path")
+    if out:
+        ok = _target_ok(edge)
+    else:  # the far end is the source: never a placeholder, so it has a path
+        ok = far_path is not None and _endpoint_ok(edge["from_id"], far_path)
+        ok = ok and edge["target_resolution"] == "indexed_target"
+        ok = ok and edge.get("symbolic_label") is None
+    if not (ok and _evidence_ok(edge)):
+        raise invalid_upstream()
 
 
 def _check_anchor(body: dict[str, Any], anchor: str) -> None:
@@ -177,29 +202,19 @@ def check_relationships(
     _check_paging(body, limit, first_page)
     previous: tuple[str, str, str] | None = None
     for edge in body["edges"]:
-        _check_edge(edge, anchor, direction, types)
+        _check_edge(edge, body["anchor"], direction, types)
         key = (edge["relation_type"], edge["from_id"], edge["to_id"])
         if previous is not None and key <= previous:
             raise invalid_upstream()  # ordered by (type, from, to), no repeats
         previous = key
 
 
-def _ask_less(edges: list[dict[str, Any]]) -> str:
-    """How to ask for less: the largest page that fits the evidence budget when
-    the page holds more than one edge; no advice to shrink a page of one."""
-    fit = 0
-    for count in range(1, len(edges) + 1):
-        if serialized_size(edges[:count]) > EVIDENCE_BUDGET:
-            break
-        fit = count
-    if fit == 0:
-        return (
-            "A single recorded edge is larger than the evidence budget; no "
-            "smaller limit helps."
-        )
-    if fit < len(edges):
-        return f"Use limit {fit} or smaller."
-    return "Use a smaller limit."
+def _worst_case_cursor(repo: str, gen: str, filters: dict[str, Any]) -> str:
+    """The longest continuation this adapter would ever issue, for measuring a
+    smaller page that would carry one (advice must never be optimistic)."""
+    token = wrap_cursor(TOOL, repo, gen, filters, "A" * UPSTREAM_CURSOR_MAX)
+    assert token is not None
+    return token
 
 
 async def run(
@@ -241,4 +256,12 @@ async def run(
         "next_cursor": wrap_cursor(TOOL, repo, gen, filters, body.get("next_cursor")),
         "pin": pin(deps),
     }
-    return Outcome(out, body["edges"], _ask_less(body["edges"]))
+    edges = body["edges"]
+    worst = _worst_case_cursor(repo, gen, filters)
+
+    def fewer(count: int) -> tuple[dict[str, Any], Any]:
+        """The answer as it would be for the first `count` edges: a smaller limit
+        always leaves more edges, so it always carries a continuation."""
+        return {**out, "edges": edges[:count], "next_cursor": worst}, edges[:count]
+
+    return Outcome(out, edges, "Use a smaller limit.", fewer, len(edges))

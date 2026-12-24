@@ -53,8 +53,16 @@ async def _respond(
     try:
         outcome = await call()
         structured = {**outcome.body, "ok": True}
+        fewer = outcome.fewer
         return budget.enforce(
-            structured, outcome.evidence, outcome.ask_less, request_id
+            structured,
+            outcome.evidence,
+            outcome.ask_less,
+            request_id,
+            None
+            if fewer is None
+            else lambda n: (lambda s, e: ({**s, "ok": True}, e))(*fewer(n)),
+            outcome.records,
         )
     except ToolFailure as failure:
         # Only the code is logged: never a path, text, secret or cursor (FR-028).

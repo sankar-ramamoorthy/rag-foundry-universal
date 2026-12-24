@@ -57,7 +57,20 @@ The maximum stays 50 and the default 10 fits every measured case (9.0 KiB at the
 - Unrecorded evidence is absent in the response, not null.
 - A missing or mistyped query parameter is answered 422 by the framework on every product route; the adapter never sends one.
 
-## 5. Open for review
+## 5. Review findings on 8f6a08e and their fixes
+
+Codex accepted the architecture, the #572 inclusion, API 0.13.0 and the contract decisions, and raised four findings. Each has regression tests that fail on the previous code (12 adapter and 8 orchestrator tests) and pass now.
+
+| Finding | Fix |
+|---|---|
+| A file such as `EXTERNAL_tools.py` was refused as a placeholder (the adapter tested the `EXTERNAL_` spelling) | A placeholder is a target with no path and the stored `EXTERNAL_SYMBOL:` or `EXTERNAL_MODULE:` prefix; a node with a path is ordinary. The fake and the route tests use such a file as an anchor, a source and a target. |
+| Upstream evidence validation was too weak | Refused: lists over the 64 cap (flagged or not), null evidence fields (an unrecorded field must be absent), an anchor-side path that is not the anchor's own path (a mere prefix of the identity, as in `docs/a#b.py#Foo.bar`), incomplete or inconsistent list, count and flag groups, empty names, and a far-end placeholder as a source. |
+| Recovery advice ignored the complete-response budget and single edges | `budget.fitting_advice` measures the first N edges against the evidence budget AND the complete response as written (real request id, worst-case continuation). A quote-heavy page that fits 24 KiB of evidence but not 64 KiB now gets a limit that delivers (tested by calling with it); a page of one, or whose first edge alone is too large, gets no advice to shrink. |
+| Validation of a large stored list ran on the serving event loop | `describe_edges` runs in a worker thread inside the request deadline, and only the part of a stored list that can be returned (at most 64 items) is inspected; the exact count is the list's length. A 150,000-site edge is described in well under 2 s and reports the exact count. An item past the cap is neither returned nor examined, which is stated rather than hidden. |
+
+Checks after the fixes: orchestrator unit selection 1235 passed; `mcp_server` 518 passed, 12 skipped; ruff clean; private-address check rc 0.
+
+## 6. Open for review
 
 - Whether IMPORT records (never edge targets today) should map to `indexed_target`; they do, as stored nodes of the generation.
 - The 20,000-edge hub bound is a development default, not measured against a real repository.

@@ -734,7 +734,12 @@ async def relationships(
                 await _graph_call(access.ensure_current, repo, gen, until=deadline)
             raise
         page_keys = found.page(after, limit)
-        records, notes = product_graph.describe_edges(graph, page_keys)
+        # Off the event loop and inside the budget: stored evidence lists can be
+        # long, and describing a page must never stall other requests.
+        records, notes = await _within(
+            deadline - FINAL_CHECK_RESERVE_SECONDS,
+            lambda: asyncio.to_thread(product_graph.describe_edges, graph, page_keys),
+        )
         more = bool(page_keys) and page_keys[-1] != found.keys[-1]
         next_cursor = (
             _pack_cursor(

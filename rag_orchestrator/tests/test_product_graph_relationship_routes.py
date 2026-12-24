@@ -628,3 +628,71 @@ def test_the_published_fixtures_are_what_the_route_serves(world, monkeypatch):
         stored = json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
         assert stored["status"] == status and stored["body"] == body, name
         assert stored["request"] == {"method": "GET", "path": ROUTE}
+
+
+# --- review findings on 8f6a08e -------------------------------------------------
+
+
+def test_describing_a_page_runs_off_the_event_loop(world, monkeypatch):
+    """Stored evidence lists can be long: describing a page must not run on the
+    serving loop, where it would stall every other request."""
+    import asyncio
+
+    seen = []
+    real = product_graph.describe_edges
+
+    def watching(graph, keys):
+        try:
+            asyncio.get_running_loop()
+            seen.append("on the loop")
+        except RuntimeError:
+            seen.append("off the loop")
+        return real(graph, keys)
+
+    monkeypatch.setattr(product_graph, "describe_edges", watching)
+    assert get().status_code == 200
+    assert seen == ["off the loop"]
+
+
+def test_a_hub_with_huge_stored_lists_costs_bounded_work_and_is_reported_exactly(world):
+    huge = 150_000
+    sites = list(range(1, huge + 1))
+    sites[-1] = "never examined"  # past the cap: not returned, not inspected
+
+    def edit(g):
+        g.edge_metadata[(SEND, SINGLE, "CALL")] = {
+            "call_sites": sites,
+            "count": huge,
+            "confidence": 1.0,
+        }
+
+    world.graph_edit = edit
+    started = time.monotonic()
+    body = get().json()
+    assert time.monotonic() - started < 2.0
+    ev = [e for e in body["edges"] if e["to_id"] == SINGLE][0]["evidence"]
+    assert ev["call_site_count"] == huge and len(ev["call_sites"]) == 64
+    assert ev["call_sites_truncated"] is True
+
+
+def test_code_files_named_external_are_anchors_and_neighbours(world):
+    caller, file_node = "EXTERNAL_tools.py#run", "EXTERNAL_tools.py"
+
+    def edit(g):
+        g.add_node(Node(caller, file_node, doc_type="python source"))
+        g.add_node(Node(file_node, file_node, doc_type="python source"))
+        g.add_edge(caller, SEND, "CALL", {"call_sites": [3], "count": 1})
+        g.add_edge(file_node, caller, "DEFINES", {})
+
+    world.graph_edit = edit
+    incoming = get(direction="incoming").json()
+    edge = [e for e in incoming["edges"] if e["from_id"] == caller][0]
+    assert (edge["from_path"], edge["target_resolution"]) == (
+        file_node,
+        "indexed_target",
+    )
+    out = get(caller)
+    assert out.status_code == 200 and out.json()["anchor"]["path"] == file_node
+    defines = get(file_node, relation_types="DEFINES").json()
+    assert [e["to_id"] for e in defines["edges"]] == [caller]
+    assert defines["edges"][0]["target_resolution"] == "indexed_target"

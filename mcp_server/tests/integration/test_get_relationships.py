@@ -421,40 +421,401 @@ async def test_unknown_upstream_fields_are_dropped_never_relayed(
     assert body["pin"]["repo_id"] == REPO_ID and body["ok"] is True
 
 
-# --- the budget (FR-090) ---
+# --- review findings on 8f6a08e -------------------------------------------------
+
+from fake_foundry import _edge_record  # noqa: E402
 
 
-async def test_an_oversized_page_names_the_limit_that_fits(
-    structural_server, fake, monkeypatch
+def full_body(
+    fake, anchor, edges, *, direction="outgoing", types=("CALL",), total=None
 ):
-    def heavy(request):
-        body = good(fake, limit="50")
-        edge = body["edges"][0]
-        edge["from_id"] = GET
-        # lengthen the identities so a page of several edges outgrows 24 KiB
-        padding = "p" * 400
-        edges = []
-        for i in range(2):
-            copy_ = copy.deepcopy(edge)
-            copy_["to_id"] = f"httpx/_client.py#Client.{padding}{i}"
-            copy_["to_path"] = "httpx/_client.py"
-            copy_["target_resolution"] = "indexed_target"
-            copy_["symbolic_label"] = None
-            copy_["evidence"]["call_sites"] = list(range(1, 65))
-            copy_["evidence"]["call_site_count"] = 64
-            copy_["evidence"]["call_sites_truncated"] = False
-            edges.append(copy_)
-        body["edges"] = edges
-        body["total_edges"] = 2
-        return httpx.Response(200, json=body)
+    """A complete, valid answer for `anchor` with exactly `edges` (records)."""
+    path = anchor.split("#", 1)[0]
+    symbol = anchor.split("#", 1)[1] if "#" in anchor else None
+    return {
+        "repo_id": REPO_ID,
+        "generation_id": GEN_ID,
+        "commit_sha": None,
+        "anchor": {"canonical_id": anchor, "path": path, "symbol_path": symbol},
+        "direction": direction,
+        "relation_types": sorted(types),
+        "total_edges": len(edges) if total is None else total,
+        "edges": edges,
+        "limited_visibility": False,
+        "next_cursor": None,
+        "envelope": fake.envelope(GEN_ID),
+    }
 
-    fake.overrides["relationships"] = heavy
-    # shrink the budget so two of these edges do not fit and one does
-    import foundry_mcp.budget as budget
-    import foundry_mcp.tools.get_relationships as tool
 
-    monkeypatch.setattr(budget, "EVIDENCE_BUDGET", 1000)
-    monkeypatch.setattr(tool, "EVIDENCE_BUDGET", 1000)
-    body = failed(await rel(structural_server, canonical_id=GET, limit=50))
-    assert body["code"] == "budget_exceeded"
-    assert "Use limit 1 or smaller" in body["recovery"]
+async def serve(structural_server, fake, make_body, **args):
+    """Call the tool against an upstream that answers `make_body(limit)`."""
+
+    def respond(request):
+        limit = int(request.url.params.get("limit", "10"))
+        return httpx.Response(200, json=make_body(limit))
+
+    fake.overrides["relationships"] = respond
+    return await rel(structural_server, **args)
+
+
+def one_edge(frm, to, rel_type="CALL", evidence=None, **over):
+    record = _edge_record(frm, to, rel_type, evidence or {})
+    record.update(over)
+    return record
+
+
+# 1. a placeholder is what Foundry says it is, not what its name looks like
+
+
+async def test_files_whose_names_start_with_external_are_ordinary_nodes(
+    structural_server, fake
+):
+    callee = "EXTERNAL_tools.py#run"
+    incoming = full_body(
+        fake,
+        GET,
+        [
+            one_edge(
+                callee,
+                GET,
+                evidence={
+                    "call_sites": [4],
+                    "call_site_count": 1,
+                    "call_sites_truncated": False,
+                },
+            )
+        ],
+        direction="incoming",
+    )
+    body = ok(
+        await serve(
+            structural_server,
+            fake,
+            lambda n: incoming,
+            canonical_id=GET,
+            direction="incoming",
+        )
+    )
+    assert body["edges"][0]["from_id"] == callee
+    outgoing = full_body(fake, callee, [one_edge(callee, GET)])
+    body = ok(
+        await serve(structural_server, fake, lambda n: outgoing, canonical_id=callee)
+    )
+    assert body["anchor"]["path"] == "EXTERNAL_tools.py"
+    file_anchor = full_body(
+        fake,
+        "EXTERNAL_tools.py",
+        [one_edge("EXTERNAL_tools.py", callee, "DEFINES")],
+        types=("DEFINES",),
+    )
+    ok(
+        await serve(
+            structural_server,
+            fake,
+            lambda n: file_anchor,
+            canonical_id="EXTERNAL_tools.py",
+            relation_types=["DEFINES"],
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda e: e.update(
+            to_id="EXTERNAL_tools.py#x", to_path=None
+        ),  # no path, no prefix
+        lambda e: e.update(
+            to_path="EXTERNAL_SYMBOL:client.request"
+        ),  # a path on a placeholder
+        lambda e: e.update(target_resolution="indexed_target"),
+    ],
+)
+async def test_a_placeholder_must_carry_the_stored_prefix_and_no_path(
+    structural_server, fake, mutate
+):
+    edge = one_edge(GET, "EXTERNAL_SYMBOL:client.request")
+    mutate(edge)
+    body = full_body(fake, GET, [edge])
+    result = await serve(structural_server, fake, lambda n: body, canonical_id=GET)
+    assert failed(result)["code"] == "invalid_upstream"
+
+
+# 2. upstream evidence is validated strictly
+
+
+def calls(sites, count=None, truncated=False, **more):
+    return {
+        "call_sites": sites,
+        "call_site_count": len(sites) if count is None else count,
+        "call_sites_truncated": truncated,
+        **more,
+    }
+
+
+OVER_CAP = {
+    "65 sites flagged truncated": ("CALL", calls(list(range(1, 66)), 70, True)),
+    "65 sites, none flagged": ("CALL", calls(list(range(1, 66)))),
+    "65 imports flagged truncated": (
+        "IMPORTS",
+        {
+            "imports": [{"name": f"n{i}", "alias": None} for i in range(65)],
+            "import_count": 70,
+            "imports_truncated": True,
+        },
+    ),
+    "65 imports, none flagged": (
+        "IMPORTS",
+        {
+            "imports": [{"name": f"n{i}", "alias": None} for i in range(65)],
+            "import_count": 65,
+            "imports_truncated": False,
+        },
+    ),
+    "65 bases flagged truncated": (
+        "INHERITS",
+        {
+            "bases": [f"B{i}" for i in range(65)],
+            "base_count": 70,
+            "bases_truncated": True,
+        },
+    ),
+    "a truncated list under the cap": (
+        "CALL",
+        calls([1, 2, 3], 9, True),
+    ),
+}
+
+NULLS = {
+    "null confidence": ("CALL", calls([1], confidence=None)),
+    "null call_sites": ("CALL", {"call_sites": None}),
+    "null count": ("CALL", {**calls([1]), "call_site_count": None}),
+    "null truncated": ("CALL", {**calls([1]), "call_sites_truncated": None}),
+    "null imports": ("IMPORTS", {"imports": None}),
+    "null bases": ("INHERITS", {"bases": None, "confidence": 1.0}),
+    "null method_name": ("OVERRIDES", {"method_name": None}),
+}
+
+GROUPS = {
+    "a flag without its list": ("CALL", {"call_sites_truncated": False}),
+    "a count without its list": ("CALL", {"call_site_count": 1}),
+    "imports without a count": (
+        "IMPORTS",
+        {"imports": [{"name": "a", "alias": None}], "imports_truncated": False},
+    ),
+    "a base count alone": ("INHERITS", {"base_count": 1}),
+    "an empty import name": (
+        "IMPORTS",
+        {
+            "imports": [{"name": "", "alias": None}],
+            "import_count": 1,
+            "imports_truncated": False,
+        },
+    ),
+    "an empty import alias": (
+        "IMPORTS",
+        {
+            "imports": [{"name": "a", "alias": ""}],
+            "import_count": 1,
+            "imports_truncated": False,
+        },
+    ),
+    "an empty base": (
+        "INHERITS",
+        {"bases": [""], "base_count": 1, "bases_truncated": False},
+    ),
+    "an empty method name": ("OVERRIDES", {"method_name": ""}),
+    "imports evidence on a call": (
+        "CALL",
+        {"imports": [], "import_count": 0, "imports_truncated": False},
+    ),
+    "evidence on DEFINES": ("DEFINES", {"confidence": 1.0}),
+}
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(item, id=item[0])
+        for item in [*OVER_CAP.items(), *NULLS.items(), *GROUPS.items()]
+    ],
+)
+async def test_evidence_that_cannot_be_true_is_refused(structural_server, fake, case):
+    name, (rel_type, evidence) = case
+    target = "EXTERNAL_MODULE:os" if rel_type == "IMPORTS" else SEND
+    edge = one_edge(GET, target, rel_type, evidence)
+    body = full_body(fake, GET, [edge], types=(rel_type,))
+    result = await serve(
+        structural_server,
+        fake,
+        lambda n: body,
+        canonical_id=GET,
+        relation_types=[rel_type],
+    )
+    assert failed(result)["code"] == "invalid_upstream", name
+
+
+async def test_the_same_evidence_without_the_defect_is_accepted(
+    structural_server, fake
+):
+    for rel_type, evidence, target in (
+        ("CALL", calls(list(range(1, 65)), 70, True), SEND),
+        (
+            "IMPORTS",
+            {
+                "imports": [{"name": "a", "alias": "b"}],
+                "import_count": 1,
+                "imports_truncated": False,
+            },
+            "EXTERNAL_MODULE:os",
+        ),
+        (
+            "INHERITS",
+            {
+                "bases": ["B"],
+                "base_count": 1,
+                "bases_truncated": False,
+                "confidence": 0.0,
+            },
+            "EXTERNAL_SYMBOL:B",
+        ),
+        ("OVERRIDES", {"method_name": "run"}, SEND),
+    ):
+        body = full_body(
+            fake, GET, [one_edge(GET, target, rel_type, evidence)], types=(rel_type,)
+        )
+        ok(
+            await serve(
+                structural_server,
+                fake,
+                lambda n: body,
+                canonical_id=GET,
+                relation_types=[rel_type],
+            )
+        )
+
+
+# 2b. endpoint paths cannot contradict the anchor
+
+
+async def test_the_anchor_side_path_must_be_the_anchors_own_path(
+    structural_server, fake
+):
+    # `docs/a#b.py#Foo.bar` lives in `docs/a#b.py`; a path of `docs/a` is a prefix
+    # of the identity and still wrong.
+    anchor = "docs/a#b.py#Foo.bar"
+    good_edge = one_edge(anchor, SEND, from_path="docs/a#b.py")
+    bad_edge = one_edge(anchor, SEND, from_path="docs/a")
+    for edge, expected in ((good_edge, True), (bad_edge, False)):
+        body = full_body(fake, anchor, [edge])
+        body["anchor"].update(path="docs/a#b.py", symbol_path="Foo.bar")
+        result = await serve(
+            structural_server, fake, lambda n: body, canonical_id=anchor
+        )
+        assert (result.is_error is False) is expected
+
+
+@pytest.mark.parametrize("field", ["from_path", "to_path"])
+async def test_a_path_that_contradicts_its_own_identity_is_refused(
+    structural_server, fake, field
+):
+    edge = one_edge(GET, SEND)
+    edge[field] = "elsewhere/other.py"
+    body = full_body(fake, GET, [edge])
+    assert (
+        failed(await serve(structural_server, fake, lambda n: body, canonical_id=GET))[
+            "code"
+        ]
+        == "invalid_upstream"
+    )
+
+
+async def test_incoming_the_anchors_own_side_is_the_target(structural_server, fake):
+    edge = one_edge(MOD, GET, to_path="other/mod.py")  # the anchor is in _client.py
+    body = full_body(fake, GET, [edge], direction="incoming")
+    result = await serve(
+        structural_server, fake, lambda n: body, canonical_id=GET, direction="incoming"
+    )
+    assert failed(result)["code"] == "invalid_upstream"
+
+
+# 3. recovery advice accounts for both budgets, and for one edge
+
+
+def big_edges(count, size, *, quotes=False):
+    """`count` outgoing CALL edges to placeholders with `size`-character names."""
+    char = '"' if quotes else "x"
+    edges = []
+    for i in range(count):
+        label = f"{i:02d}" + char * size
+        edges.append(one_edge(GET, f"EXTERNAL_SYMBOL:{label}", evidence={}))
+    return sorted(edges, key=lambda e: e["to_id"])
+
+
+def pager(fake, edges):
+    def make(limit):
+        page = edges[:limit]
+        body = full_body(fake, GET, page, total=len(edges))
+        body["next_cursor"] = "abc" if limit < len(edges) else None
+        return body
+
+    return make
+
+
+async def assert_advice_fits(structural_server, fake, edges, budget_name):
+    make = pager(fake, edges)
+    refused = failed(
+        await serve(structural_server, fake, make, canonical_id=GET, limit=len(edges))
+    )
+    assert refused["code"] == "budget_exceeded"
+    assert refused["details"]["budget"] == budget_name
+    advice = refused["recovery"]
+    assert advice.startswith("Use limit ") and advice.endswith(" or smaller.")
+    fit = int(advice.split()[2])
+    assert 1 <= fit < len(edges)
+    page = ok(await serve(structural_server, fake, make, canonical_id=GET, limit=fit))
+    assert len(page["edges"]) == fit  # the advised limit really is delivered
+    return fit
+
+
+async def test_evidence_budget_advice_names_a_limit_that_delivers(
+    structural_server, fake
+):
+    fit = await assert_advice_fits(
+        structural_server, fake, big_edges(6, 4000), "evidence"
+    )
+    assert fit == 2
+
+
+async def test_complete_response_budget_advice_names_a_limit_that_delivers(
+    structural_server, fake
+):
+    # Quotes are escaped again in the text copy of the answer: the evidence fits
+    # 24 KiB while the complete response does not fit 64 KiB.
+    await assert_advice_fits(
+        structural_server, fake, big_edges(4, 1400, quotes=True), "total"
+    )
+
+
+async def test_one_oversized_edge_gets_no_advice_to_shrink(structural_server, fake):
+    edges = big_edges(1, 30_000)
+    refused = failed(
+        await serve(
+            structural_server, fake, pager(fake, edges), canonical_id=GET, limit=10
+        )
+    )
+    assert refused["code"] == "budget_exceeded"
+    assert "no smaller limit helps" in refused["recovery"]
+    assert "Use limit" not in refused["recovery"]
+
+
+async def test_a_page_whose_first_edge_alone_is_too_large_gets_no_limit_advice(
+    structural_server, fake
+):
+    edges = big_edges(3, 30_000)
+    refused = failed(
+        await serve(
+            structural_server, fake, pager(fake, edges), canonical_id=GET, limit=3
+        )
+    )
+    assert "no smaller limit helps" in refused["recovery"]

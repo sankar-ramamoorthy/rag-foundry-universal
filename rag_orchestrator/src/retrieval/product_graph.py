@@ -448,11 +448,23 @@ def _confidence(meta: dict, notes: set[str]) -> Optional[float]:
     return None
 
 
+def _text(value: object) -> bool:
+    return isinstance(value, str) and bool(value)
+
+
+# Work per edge is bounded by the cap, not by what was stored: a stored list may
+# hold any number of items (call sites of a hub), so only the part that can be
+# returned is inspected. The exact count is the stored list's length (O(1)); an
+# item past the cap is neither returned nor examined.
+
+
 def _call_evidence(meta: dict, notes: set[str]) -> dict:
     evidence: dict = {}
     sites = meta.get("call_sites")
     if sites is not None:
-        if isinstance(sites, list) and all(_is_line(s) for s in sites):
+        if isinstance(sites, list) and all(
+            _is_line(s) for s in sites[:EVIDENCE_LIST_CAP]
+        ):
             # The exact count is the length of the recorded list; a stored
             # `count` that disagrees is reported and not trusted.
             if "count" in meta and meta["count"] != len(sites):
@@ -475,9 +487,9 @@ def _import_evidence(meta: dict, notes: set[str]) -> dict:
     ok = isinstance(pairs, list) and all(
         isinstance(p, (list, tuple))
         and len(p) == 2
-        and isinstance(p[0], str)
-        and (p[1] is None or isinstance(p[1], str))
-        for p in pairs
+        and _text(p[0])
+        and (p[1] is None or _text(p[1]))
+        for p in pairs[:EVIDENCE_LIST_CAP]
     )
     if not ok:
         notes.add(NOTE_EVIDENCE_MALFORMED)
@@ -494,7 +506,9 @@ def _inherit_evidence(meta: dict, notes: set[str]) -> dict:
     evidence: dict = {}
     bases = meta.get("bases")
     if bases is not None:
-        if isinstance(bases, list) and all(isinstance(b, str) for b in bases):
+        if isinstance(bases, list) and all(
+            _text(b) for b in bases[:EVIDENCE_LIST_CAP]
+        ):
             evidence["bases"] = bases[:EVIDENCE_LIST_CAP]
             evidence["base_count"] = len(bases)
             evidence["bases_truncated"] = len(bases) > EVIDENCE_LIST_CAP
@@ -510,7 +524,7 @@ def _override_evidence(meta: dict, notes: set[str]) -> dict:
     name = meta.get("method_name")
     if name is None:
         return {}
-    if isinstance(name, str):
+    if _text(name):
         return {"method_name": name}
     notes.add(NOTE_EVIDENCE_MALFORMED)
     return {}

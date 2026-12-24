@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
+from ..budget import Fewer
+
 from ..client import ProductClient
 from ..config import ApprovalRecord
 from ..errors import ToolFailure, build_failure
@@ -18,6 +20,10 @@ class Outcome(NamedTuple):
     body: dict[str, Any]
     evidence: Any
     ask_less: str
+    # A paged tool also says how its answer would look with fewer records, so a
+    # refusal can name a limit that fits both budgets (FR-090).
+    fewer: Fewer | None = None
+    records: int = 0
 
 
 @dataclass(frozen=True)

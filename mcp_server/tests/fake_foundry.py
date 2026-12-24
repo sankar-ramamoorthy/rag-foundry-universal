@@ -226,6 +226,10 @@ def _calls(sites: list[int], count: int | None = None, conf: float = 1.0):
     }
 
 
+def _is_placeholder(identity: str) -> bool:
+    return identity.startswith(("EXTERNAL_SYMBOL:", "EXTERNAL_MODULE:"))
+
+
 # (from, to, type, evidence): the edges the fake graph records (spec 028 S2).
 EDGES: list[tuple[str, str, str, dict[str, Any]]] = [
     (GET, SEND, "CALL", _calls([979])),
@@ -255,7 +259,7 @@ EDGES: list[tuple[str, str, str, dict[str, Any]]] = [
         },
     ),
 ]
-EDGE_ANCHORS = {c for e in EDGES for c in e[:2] if not c.startswith("EXTERNAL_")}
+EDGE_ANCHORS = {c for e in EDGES for c in e[:2] if not _is_placeholder(c)}
 EDGE_ORDER = ("CALL", "DEFINES", "IMPORTS", "INHERITS", "OVERRIDES")
 
 
@@ -272,11 +276,11 @@ def decode_edge_cursor(cursor: str | None) -> tuple[str, str, str] | None:
 
 
 def _path_of(identity: str) -> str | None:
-    return None if identity.startswith("EXTERNAL_") else identity.split("#", 1)[0]
+    return None if _is_placeholder(identity) else identity.split("#", 1)[0]
 
 
 def _edge_record(frm: str, to: str, rel: str, evidence: dict[str, Any]) -> dict:
-    placeholder = to.startswith("EXTERNAL_")
+    placeholder = _is_placeholder(to)
     label = to.split(":", 1)[1] if placeholder else None
     resolution = (
         "indexed_target"

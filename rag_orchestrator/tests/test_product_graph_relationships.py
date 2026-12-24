@@ -18,7 +18,7 @@ def build(edges, meta=None, extra=(), duplicates=None):
     g = CodebaseGraph()
     ids = {c for e in edges for c in e[:2]} | set(extra)
     for cid in sorted(ids):
-        if cid.startswith("EXTERNAL_"):
+        if cid.startswith(("EXTERNAL_SYMBOL:", "EXTERNAL_MODULE:")):
             g.add_node(Node(cid, "", doc_type="external"))
         else:
             path = cid.split("#", 1)[0]
@@ -446,3 +446,90 @@ def test_the_measured_figure_never_counts_a_withheld_edge(monkeypatch):
     )
     g2.nodes["README.md#s"].doc_type = "markdown_section"
     assert enum(g2, A, "incoming").count == 0  # the only incoming edge is withheld
+
+
+# --- review finding 4: stored evidence is bounded work, not a scan --------------
+
+
+class CountingList(list):
+    """Records every item touched by iteration or single-item access."""
+
+    touched = 0
+
+    def __iter__(self):
+        for item in super().__iter__():
+            CountingList.touched += 1
+            yield item
+
+    def __getitem__(self, index):
+        if not isinstance(index, slice):
+            CountingList.touched += 1
+        return super().__getitem__(index)
+
+
+def test_validation_work_is_bounded_by_the_cap_not_by_the_stored_list():
+    huge = 200_000
+    sites = CountingList(range(1, huge + 1))
+    sites[-1] = "garbage"  # past the cap: never returned, never examined
+    CountingList.touched = 0
+    g = build([(A, B, "CALL")], {(A, B, "CALL"): {"call_sites": sites, "count": huge}})
+    recs, notes = pg.describe_edges(g, enum(g, A).keys)
+    assert CountingList.touched == 0  # only a slice of the cap is read
+    ev = recs[0].evidence
+    assert ev["call_site_count"] == huge and len(ev["call_sites"]) == 64
+    assert ev["call_sites_truncated"] is True and notes == set()
+
+
+def test_imports_and_bases_are_bounded_the_same_way():
+    pairs = CountingList([f"n{i}", None] for i in range(100_000))
+    bases = CountingList(f"B{i}" for i in range(100_000))
+    g = build(
+        [(A, B, "IMPORTS"), (A, C, "INHERITS")],
+        {(A, B, "IMPORTS"): {"imports": pairs}, (A, C, "INHERITS"): {"bases": bases}},
+    )
+    CountingList.touched = 0
+    recs, _ = pg.describe_edges(g, enum(g, A, types=("IMPORTS", "INHERITS")).keys)
+    assert CountingList.touched == 0
+    assert {r.relation_type: len(next(iter(r.evidence.values()))) for r in recs} == {
+        "IMPORTS": 64,
+        "INHERITS": 64,
+    }
+
+
+def test_the_returned_prefix_is_still_validated():
+    g = build(
+        [(A, B, "CALL")], {(A, B, "CALL"): {"call_sites": [1, "x", 3], "count": 3}}
+    )
+    recs, notes = pg.describe_edges(g, enum(g, A).keys)
+    assert recs[0].evidence == {} and notes == {pg.NOTE_EVIDENCE_MALFORMED}
+
+
+@pytest.mark.parametrize(
+    "meta,rel",
+    [
+        ({"imports": [["", None]]}, "IMPORTS"),
+        ({"imports": [["a", ""]]}, "IMPORTS"),
+        ({"bases": [""]}, "INHERITS"),
+        ({"method_name": ""}, "OVERRIDES"),
+    ],
+)
+def test_empty_names_are_malformed_not_relayed(meta, rel):
+    g = build([(A, B, rel)], {(A, B, rel): meta})
+    recs, notes = pg.describe_edges(g, enum(g, A, types=(rel,)).keys)
+    assert recs[0].evidence == {} and pg.NOTE_EVIDENCE_MALFORMED in notes
+
+
+# --- review finding 1: a file called EXTERNAL_* is not a placeholder ------------
+
+
+def test_a_code_file_named_external_is_an_ordinary_node():
+    caller, callee = "EXTERNAL_tools.py#run", "EXTERNAL_SYMBOL.py#go"
+    g = build([(caller, A, "CALL"), (A, callee, "CALL")])
+    assert pg.resolve_anchor(g, caller) is not None
+    recs, _ = pg.describe_edges(g, enum(g, A, "outgoing").keys)
+    assert (recs[0].target_resolution, recs[0].to_path) == (
+        pg.INDEXED_TARGET,
+        "EXTERNAL_SYMBOL.py",
+    )
+    recs, _ = pg.describe_edges(g, enum(g, A, "incoming").keys)
+    assert (recs[0].from_path, recs[0].from_id) == ("EXTERNAL_tools.py", caller)
