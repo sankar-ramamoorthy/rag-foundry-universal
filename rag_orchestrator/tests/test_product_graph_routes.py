@@ -86,6 +86,7 @@ class World:
         self.generation_delay = 0.0
         self.freshness_checks = 0
         self.page_size = None  # serve the inventory in pages of this size
+        self.later_page_status = None  # fail every page after the first
 
     def generation(self, repo):
         if self.generation_delay:
@@ -120,6 +121,8 @@ class World:
             return httpx.Response(
                 200, json=self.page(path, [], coverage="unavailable", cursor=None)
             )
+        if self.later_page_status and params.get("cursor"):
+            return httpx.Response(self.later_page_status, json={"detail": "down"})
         items = INVENTORY[path]
         if self.page_size:
             start = int(params.get("cursor") or 0)
@@ -721,3 +724,46 @@ def test_the_published_fixtures_are_what_the_route_serves(world, monkeypatch):
         stored = json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
         assert stored["status"] == status and stored["body"] == body, name
         assert stored["request"] == {"method": "GET", "path": ROUTE}
+
+
+def test_a_later_inventory_page_error_keeps_an_established_ambiguity(
+    world, monkeypatch
+):
+    """Follow-up to the review of 71b63f1: two occurrences on a valid first page,
+    then an HTTP 503 on the next page. The ambiguity stays, as a lower bound."""
+    before = INVENTORY["o.py"]
+    INVENTORY["o.py"] = [*before, ("Other.x", 20, 21, "method")]
+    try:
+        world.page_size = 2
+        world.later_page_status = 503
+        monkeypatch.setattr(routes.product_graph_location, "PAGE_SIZE", 2)
+        body = get(query="Over.m").json()
+    finally:
+        INVENTORY["o.py"] = before
+    loc = body["candidates"][0]["location"]
+    assert loc["status"] == "multiple_occurrences" and loc["start_line"] is None
+    assert (loc["occurrence_count"], loc["occurrence_count_kind"]) == (2, "at_least")
+    assert body["envelope"]["coverage"] == "partial"
+
+
+def test_a_turnover_on_a_later_inventory_page_still_returns_no_result(
+    world, monkeypatch
+):
+    before = INVENTORY["o.py"]
+    INVENTORY["o.py"] = [*before, ("Other.x", 20, 21, "method")]
+    calls = []
+
+    def turn():
+        calls.append(1)
+        if len(calls) == 2:  # the second page
+            world.current = GEN2
+
+    try:
+        world.page_size = 2
+        world.on_declarations = turn
+        monkeypatch.setattr(routes.product_graph_location, "PAGE_SIZE", 2)
+        r = get(query="Over.m")
+    finally:
+        INVENTORY["o.py"] = before
+    assert r.status_code == 409 and r.json()["error"]["code"] == "stale"
+    assert "candidates" not in r.json()

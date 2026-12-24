@@ -24,7 +24,9 @@ location states:
   that found one occurrence is still kept (`declaration_check` is
   `one_occurrence`), because it was established independently of any span.
 
-A page that contradicts itself or the pages before it (an inventory that says
+A later page that cannot be read (an error, a timeout) stops the scan
+incomplete and keeps what the earlier valid pages established. A page that
+contradicts itself or the pages before it (an inventory that says
 `verified_empty` yet lists declarations or continues, or a coverage that changes
 between pages) is not evidence: the file is treated as having no readable
 inventory.
@@ -114,7 +116,10 @@ async def scan_inventory(
         except asyncio.TimeoutError:
             return inventory
         if page is None:
-            inventory.coverage = "unavailable"
+            if inventory.pages == 0:  # nothing was read: no inventory at all
+                inventory.coverage = "unavailable"
+            # A later page that cannot be read ends the scan INCOMPLETE; what
+            # earlier valid pages established (two occurrences, say) stays.
             return inventory
         inventory.pages += 1
         if _contradicts(page, inventory):

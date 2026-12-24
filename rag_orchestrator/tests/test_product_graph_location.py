@@ -340,3 +340,87 @@ def test_a_kind_without_a_span_is_kept():
         "exact",
     )
     assert (got.kind, got.kind_basis) == ("method", "declaration_inventory")
+
+
+# --- S1 follow-up: a later page that cannot be read keeps what was established -------
+
+
+class FailsAfterFirst:
+    """Serves the first page, then fails the way `outcome` says."""
+
+    def __init__(self, first, outcome):
+        self.first, self.outcome, self.calls = first, outcome, 0
+
+    async def fetch(self, path, cursor):
+        self.calls += 1
+        if cursor is None:
+            return self.first
+        if self.outcome == "none":  # an HTTP error or unreadable body
+            return None
+        if self.outcome == "timeout":
+            await asyncio.sleep(60)
+        raise AssertionError(self.outcome)
+
+
+def first_page_with_two_matches():
+    others = [item(i, f"Other.m{i}", i, i) for i in range(3, 65)]
+    return page(
+        "a.py",
+        [item(1, "A.m", 3, 4), item(2, "A.m", 9, 10), *others],
+        next_cursor="1",
+    )
+
+
+@pytest.mark.parametrize("outcome", ["none", "timeout"])
+def test_a_later_page_failure_keeps_an_established_ambiguity(outcome):
+    inv = FailsAfterFirst(first_page_with_two_matches(), outcome)
+    soon = monotonic() + (0.3 if outcome == "timeout" else 30)
+    report = run(loc.locate_candidates([entry()], inv.fetch, deadline=soon))
+    got = report.locations["a.py#A.m"]
+    assert got.status == "multiple_occurrences" and got.start_line is None
+    assert (got.occurrence_count, got.count_kind) == (2, "at_least")
+    assert got.inventory_coverage == "partial"
+    assert any("lower bound" in x for x in report.limitations)
+    assert inv.calls == 2
+
+
+def test_a_later_page_failure_with_one_match_is_incomplete_not_unavailable():
+    first = page("a.py", [item(1, "A.m", 9, 10)], next_cursor="1")
+    inv = FailsAfterFirst(first, "none")
+    got = run(
+        loc.locate_candidates([entry()], inv.fetch, deadline=deadline())
+    ).locations["a.py#A.m"]
+    assert got.declaration_check == "scan_incomplete"
+    assert got.status == "range_unconfirmed" and got.inventory_coverage == "partial"
+    assert (got.occurrence_count, got.count_kind) == (1, "at_least")
+
+
+def test_a_first_page_failure_is_still_no_inventory():
+    inv = FailsAfterFirst(None, "none")
+    got = run(
+        loc.locate_candidates([entry()], inv.fetch, deadline=deadline())
+    ).locations["a.py#A.m"]
+    assert got.declaration_check == "inventory_unavailable"
+    assert got.occurrence_count is None
+
+
+def test_contradiction_and_turnover_on_a_later_page_are_unchanged():
+    # a later page that contradicts the first still discards the inventory
+    first = first_page_with_two_matches()
+    inv = Scripted([first, page("a.py", [], coverage="verified_empty")])
+    got = run(
+        loc.locate_candidates([entry()], inv.fetch, deadline=deadline())
+    ).locations["a.py#A.m"]
+    assert got.declaration_check == "inventory_unavailable" and got.kind is None
+
+    # a generation change on a later page still ends the whole request
+    class Turnover(Exception):
+        pass
+
+    async def fetch(path, cursor):
+        if cursor is None:
+            return first
+        raise Turnover
+
+    with pytest.raises(Turnover):
+        run(loc.locate_candidates([entry()], fetch, deadline=deadline()))
