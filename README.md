@@ -12,18 +12,33 @@ search over code and documents. Developers and coding agents can read the
 indexed source directly, and reviewers can inspect which passages reached the
 model when it generated an answer.
 
-[Try a three-file example](#quick-start) · [Review the engineering](#engineering-decisions) · [Connect an MCP client](mcp_server/README.md) · [Documentation](DOCS/index.md)
+[Try a three-file example](#quick-start) · [30-minute engineering review](DOCS/engineering-review.md) · [Connect an MCP client](mcp_server/README.md) · [Documentation](DOCS/index.md)
 
 ## See it in action
 
-**Where does HTTPX define its timeouts?** In a recorded investigation, Claude Code
-and Codex used Foundry's read-only tools to locate `Timeout` in `httpx/_config.py`
-and identify its four fields — `connect`, `read`, `write` and `pool`.
-Inspect the [Claude Code run](DOCS/test_results/2026-12-23-571-t041-claude-code-httpx-timeout.md)
-or the [Codex run](DOCS/test_results/2026-12-23-571-t041-codex-httpx-timeout.md)
-to compare tool calls and check the cited lines against the same source revision.
-The runs verified tool use and citations. They did not measure improvements
-in agent performance.
+**Does HTTPX store a single timeout or four separate values?** You can check
+the answer here without installing Foundry. Follow the [recorded Codex investigation](DOCS/test_results/2026-12-23-571-t041-codex-httpx-timeout.md)
+of `encode/httpx` at revision `e347fb5`.
+
+| Step | Foundry tool | What the agent learned |
+| --- | --- | --- |
+| 1 | `open_repository` | The approved generation was still current. |
+| 2 | `orient_repository` | The index listed 114 files, including 60 Python files. |
+| 3 | `find_files` | The pattern `httpx/**/*config*.py` matched one file, `httpx/_config.py`. |
+| 4 | `list_declarations` | The `Timeout` class spans lines 72–156. The inventory lists methods and leaves out instance fields. |
+| 5 | `read_source` | Lines 101–104 assign `connect`, `read`, `write` and `pool`. Lines 132–138 return those four keys from `as_dict()`. |
+
+**Four values.** A caller can pass one default, which fills omitted values.
+Reading the constructor resolves a distinction the declaration list alone
+couldn't answer.
+
+[Inspect the tool results](DOCS/test_results/2026-12-23-571-t041-codex-evidence/calls-and-results.json) ·
+[Check the answer](DOCS/test_results/2026-12-23-571-t041-codex-evidence/answer.md) ·
+[HTTPX license](DOCS/test_results/2026-12-23-571-t041-codex-evidence/NOTICE-httpx-BSD-3-Clause.md)
+
+[Claude Code](DOCS/test_results/2026-12-23-571-t041-claude-code-httpx-timeout.md)
+reached the same answer on the same revision. These runs verified tool use
+and citations. They did not measure improvements in agent performance.
 
 **What calls `GraphAssembler.assemble` in Foundry itself?**
 
@@ -59,7 +74,9 @@ in agent performance.
 
 ## Engineering decisions
 
-Review three failure modes directly in the code and tests.
+The [engineering review guide](DOCS/engineering-review.md) follows a caller
+question from a database write to an agent's answer. Start with any of these
+three failure modes.
 
 | What could go wrong? | How Foundry handles it | Inspect the evidence |
 | --- | --- | --- |
@@ -135,6 +152,10 @@ For a second check, ask **“What functions are defined in kennel.py?”** in
 from stored source without a model. Select **Standard RAG** to try the same
 question with retrieval and generation.
 
+The [product API walkthrough](DOCS/product-api-walkthrough.md) includes a
+Python client that pages through the bundled files, reads the call and its
+definition, and stops if the indexed generation changes.
+
 <details>
 <summary>Inspect the same example over HTTP</summary>
 
@@ -187,6 +208,14 @@ For long-lived installations, use the [production deployment guide](DOCS/deploym
 It covers immutable images, migrations, smoke tests and rollback.
 
 [Project status and known issues](DOCS/status.md) · [Roadmap](DOCS/audit/07-Roadmap.md) · [Release records](DOCS/releases/)
+
+## Contributing and security
+
+A reproducible bug report, a test or a correction to a setup guide is welcome.
+[Start with a small offline test](CONTRIBUTING.md#run-a-first-test) or
+[see how Han Ming fixed a test race](CONTRIBUTING.md#a-small-fix-worth-reading).
+For a suspected vulnerability, [arrange a private report](SECURITY.md)
+before sharing any details.
 
 ## Project ownership and AI assistance
 
