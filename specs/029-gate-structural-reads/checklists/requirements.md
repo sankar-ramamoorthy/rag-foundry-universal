@@ -31,8 +31,8 @@
 
 ## Notes
 
-- **D3 finding** (research.md): an enforced byte bound exists only for `declarations`; for `symbols`, `relationships` and `trace` it does not, and that is a decision for the owner, not a defect this spec may fix by adding a limit.
-- **Open consumer-side facts** (FR-026, SC-005): whether the runtime reports its structural-read capability and which response limit it enforces. The owner relays them; the spec does not read the runtime.
-- **Amendment**: this spec changes spec 023's list of allowed evidence reads only if the owner accepts it (D6); spec 023's text is not edited by this document.
-- **D3 is pending**, and the owner has asked that no limit be introduced or changed. `research.md` establishes which bounds the existing operations enforce.
-- After D3 is decided, the next step is `/speckit-plan`. Nothing is authorised to be implemented or deployed.
+- **D3 is decided** (2026-12-24, after the PeriAgent-side assessment): no gate ceiling or response processing; an enforceable product-side byte bound is required before an operation is enabled; the missing bounds are #594, scheduled by the owner; no limit is selected here. As a result the eligible set is `declarations` alone, and `symbols`, `relationships` and `trace` are blocked until #594 closes for each (FR-006). The owner may overrule that structural reading of "before enabling".
+- **Runtime-side facts are owner-relayed** from an assessment that was not read here (limits, timeout, prompt budget, error handling, capability handling). The first revision compared response sizes with spec 023 FR-053's 524,288 bytes, which is the opposite direction; that is corrected in research.md. T052's 47,107 B figure is an MCP message size, not a product response size.
+- **Cross-project activation prerequisites** CP-1 to CP-5 are recorded in the spec; each needs the owner's closure record before anything is enabled (AC-24).
+- **Amendment**: spec 023's text is amended in place in the implementation change, with a precedence rule (D6); it is not edited by this specification change.
+- Next step: `/speckit-plan`, when the owner chooses. Nothing is authorised to be implemented or deployed.

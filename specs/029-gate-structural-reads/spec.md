@@ -2,7 +2,7 @@
 
 **Spec**: 029 (026 is held by the unmerged secret-screening spec, PR #562; 027 and 028 are the MCP specs)
 
-**Status**: DRAFT, 2026-12-24. Owner's preliminary decisions recorded the same day: D1, D2, D4 and D5 accepted, D6 accepted conditionally, **D3 pending** (see "Decisions"). **Specification only.** No implementation, deployment, evaluation or change to spec 023's rules is authorised by this document, and no limit is introduced or changed at this stage.
+**Status**: DRAFT, 2026-12-24. Owner's decisions recorded the same day: D1 (in its stricter staged reading), D2, D4 and D5 accepted, D6 accepted conditionally, **D3 decided** after the PeriAgent-side assessment, and the prerequisites CP-1 to CP-5 accepted (see "Decisions" and "Cross-project activation prerequisites"). **Specification only.** No implementation, deployment, evaluation or change to spec 023's rules is authorised by this document, and no limit is introduced, selected or changed at this stage.
 
 **Created**: 2026-12-24
 
@@ -20,7 +20,8 @@
 - ADR-059 (the product API is the supported interface for external agents).
 - `DOCS/notes/20261120-lab-boundary-and-communication-folder.md`: the runtime belongs to a separate project, is not read here, and its needs reach Foundry only through the owner.
 - `DOCS/proposals/2026-12-24-mcp-3-evidence-retrieval-capability-assessment.md`, section 5, for why retrieval that needs an embedding is outside this spec.
-- Tracking issue: #592.
+- `research.md` (this directory): the D3 analysis and the reconciliation of response limits by direction. Its runtime-side figures are owner-relayed from the PeriAgent-side read-only assessment (the owner's record: LAB commit `63d1e12`), which was not read here.
+- Tracking issue: #592. Prerequisite follow-up: #594.
 
 **Known conflicts**: spec 023 says "four evidence reads" in FR-046 and AC-41, and fixes route counts in AC-40. Admitting more reads contradicts those statements as written. This is not resolved silently: the amendment table below states each change, and the owner accepted the mechanics conditionally (D6).
 
@@ -63,7 +64,8 @@ An operator turns the capability on. The runtime can then reach exactly the admi
 
 1. **Given** the setting is on and the repository is listed, **When** the runtime requests an admitted read with its query string, **Then** exactly one request reaches the orchestrator, with the same canonical repository identifier and byte-identical query, and the orchestrator's answer is returned unmodified.
 2. **Given** the setting is on and the repository is not listed, **When** the same request is made, **Then** the gate refuses it and zero requests reach any upstream.
-3. **Given** the setting is on, **When** any product route outside the admitted list is requested (Ask, investigations, models, capabilities, the repository list, files, source, orient, locate, readiness), **Then** it is refused with zero deliveries.
+3. **Given** the setting is on, **When** any product route outside the enabled operations is requested (Ask, investigations, models, capabilities, the repository list, files, source, orient, locate, readiness, and the blocked operations), **Then** it is refused with zero deliveries.
+4. **Given** the operator names an operation that is unknown or blocked, **When** the gate starts, **Then** it does not start, and its message does not echo the value.
 
 ---
 
@@ -126,6 +128,9 @@ An operator can see the effective state before and after a release and return to
 - **Policy list and setting disagree.** Setting on with an empty or missing list means zero reads, as for the legacy reads. Setting off with a non-empty list leaves the legacy reads exactly as today.
 - **Path variants of an admitted route**: encoded, double-encoded, dot-segment, duplicate slash, case, trailing slash, other methods. All refused.
 - **A future product route.** A new route under the product prefix must be refused until this spec is amended.
+- **A runtime that calls an operation the gate does not enable.** The runtime hard-codes its evidence capabilities (CP-4). The call gets the gate's refusal, which the model sees and pays for out of its budget; the gate cannot prevent it, so the enabled set and the runtime's tool set must be aligned by the owner.
+- **A client timeout shorter than the server's deadline.** The runtime waits 15 s in total; the graph routes may take up to 18 s (CP-2). A cold-graph read can end for the runtime as a timeout instead of a product `unavailable` answer. Not changed here.
+- **A blocked operation named in configuration.** The gate refuses to start (FR-020, FR-023).
 
 ## Non-Goals
 
@@ -136,6 +141,8 @@ An operator can see the effective state before and after a release and return to
 - Evaluating whether structural reads improve Investigate (MCP-4 and the Investigate baseline programme).
 - Authentication or per-user authorization (#438), network or Docker redesign, bind-address changes.
 - Any change to the orchestrator's product routes, their budgets or their contract.
+- Choosing, selecting or changing any limit: a response-byte bound, a timeout or a size. Selecting values is the owner's, through #594 and the cross-project prerequisites.
+- Response processing at the gate of any kind (ceilings, truncation, rewriting, filtering, scripting).
 - Production deployment.
 
 ## Requirements *(mandatory)*
@@ -144,11 +151,12 @@ An operator can see the effective state before and after a release and return to
 
 **Admission (exact, GET only)**
 
-- **FR-001**: When the capability is enabled, the runtime-side listener MUST admit, in addition to what spec 023 admits, exactly these method and raw-path pairs, each with an optional query string and the repository segment a canonical lowercase hyphenated UUID: `GET /v1/product/repos/{repo}/symbols`, `GET /v1/product/repos/{repo}/relationships`, `GET /v1/product/repos/{repo}/trace`, and, subject to D1, `GET /v1/product/repos/{repo}/declarations`.
+- **FR-001**: When an operation is enabled, the runtime-side listener MUST admit it, in addition to what spec 023 admits, as exactly one method and raw-path pair, with an optional query string and the repository segment a canonical lowercase hyphenated UUID. The **eligible set** at this specification's acceptance is `declarations` alone: `GET /v1/product/repos/{repo}/declarations`.
 - **FR-002**: Matching MUST be exact and anchored on the raw request target as the client sent it, with the listener, the connection peer network and the method as part of the key (spec 023 FR-046, FR-049). There MUST be no prefix, wildcard or suffix admission.
 - **FR-003**: Every other path in the product contract, and every legacy route that is refused today (including legacy trace, impact, evidence, Ask, `/v1/rag` and `/v1/rag/simple`), MUST remain refused. The product repository list MUST remain refused so that the set of repositories cannot be enumerated.
 - **FR-004**: The admitted pairs MUST be refused on the Foundry-side listener, from any peer other than the investigation peer, and with any method other than GET.
 - **FR-005**: The refusal check MUST be derived from the published product contract file, so that a route added to the product API later is refused until this spec is amended. Admission by omission MUST be impossible.
+- **FR-006**: `symbols`, `relationships` and `trace` (`GET /v1/product/repos/{repo}/symbols`, `.../relationships`, `.../trace`) are **blocked** (D3). They MUST be refused in every configuration, MUST have no allow row in any rendered configuration and MUST NOT be enableable by any setting. An operation leaves the blocked state only by an amendment to this spec that records the closure of its prerequisite (FR-051, #594) and of the cross-project prerequisites that apply to it, after which it enters the eligible set with its own tests. The first implementation implements the eligible set only.
 
 **Repository authorization**
 
@@ -160,17 +168,17 @@ An operator can see the effective state before and after a release and return to
 
 **Enablement and baseline**
 
-- **FR-020**: The capability MUST be controlled by one explicit operator setting. Absent, empty or any value other than the documented "on" value MUST mean off. (The name and value are plan decisions.)
-- **FR-021**: When off, the gate's effective configuration MUST NOT contain the new patterns or their repository extraction, so that no defect in request handling can admit them.
+- **FR-020**: The capability MUST be controlled by one explicit operator setting that names the eligible operations to enable. Absent or empty MUST mean none, which this spec calls **off**. A name that is unknown or blocked MUST prevent start (FR-023). (The setting's name and format are plan decisions.)
+- **FR-021**: For every operation not enabled, the gate's effective configuration MUST NOT contain its pattern; when off it MUST NOT contain any product-path pattern or product-path repository extraction at all, so that no defect in request handling can admit them.
 - **FR-022**: When off, for every request in the spec 023 matrix and its variants, the decision and the chosen upstream MUST equal those of the gate before this change. This MUST be shown by a test that replays the existing matrix, not asserted.
-- **FR-023**: The setting MUST be read at gate start. An invalid value MUST prevent start, with a message that does not echo the value. It MUST change only when the gate is recreated.
+- **FR-023**: The setting MUST be read at gate start. An invalid, unknown or blocked value MUST prevent start, with a message that does not echo the value. It MUST change only when the gate is recreated.
 - **FR-024**: Enabling the capability MUST change nothing but the admitted set: no port, network, bind address, timeout, body limit, header handling, log field, credential handling or upstream.
-- **FR-025**: Preflight MUST report the effective state (on or off) and MUST fail when the operator's declared choice disagrees with the gate's rendered configuration or its effective environment, as it does for the repository policy today.
-- **FR-026**: Whether the runtime reports its own structural-read capability, and whether preflight should compare against it, is a consumer-side fact. The owner MUST relay it before enablement; this spec does not assume it.
+- **FR-025**: Preflight MUST report the effective enabled set (possibly empty) and MUST fail when the operator's declared choice disagrees with the gate's rendered configuration or its effective environment, as it does for the repository policy today. It verifies the gate's side only and MUST say so; it MUST NOT claim to verify the runtime's tool set (FR-026).
+- **FR-026**: The runtime hard-codes its evidence capabilities and does not discover them (owner-relayed assessment), so there is no runtime-reported capability for preflight to compare. Agreement between the gate's enabled set and the runtime's tool set is a cross-project prerequisite (CP-4), closed by the owner's record, not by preflight.
 
 **No model, no side effects**
 
-- **FR-030**: No admitted route may cause a generation, embedding, summarization, chat or model-listing request, directly or indirectly (spec 023 FR-046, AC-34). The no-model test MUST be extended to every admitted route with the same recorded transport and failing sockets. A route that cannot pass is ineligible and MUST be removed from the set.
+- **FR-030**: No admitted route may cause a generation, embedding, summarization, chat or model-listing request, directly or indirectly (spec 023 FR-046, AC-34). The no-model test MUST be extended to every admitted route with the same recorded transport and failing sockets. A route that cannot pass is ineligible and MUST be blocked or removed from the eligible set.
 - **FR-031**: Admitted routes MUST be read-only. The gate MUST NOT add a request body, cache, queue or retry.
 - **FR-032**: Cold graph loading triggered by an admitted read MUST stay inside the orchestrator's admission limits (spec 028 FR-061, FR-062). This spec adds no limit and changes none.
 
@@ -183,9 +191,9 @@ An operator can see the effective state before and after a release and return to
 **Bounded resources and budgets**
 
 - **FR-050**: Responses MUST continue to be passed as they arrive, never stored (`proxy-common.conf`); the gate does not cap a response.
-- **FR-051**: For each admitted route this spec's `research.md` MUST state, separately, the **computational** bounds (work done, scans, deadlines, admission), the **result cardinality** bounds (rows, nodes, edges, sites, gaps) and the **serialized response byte** bound, and for each say whether it is **enforced by the route** or only observed. A byte bound MUST be derived from enforced caps, not from observed sizes, and demonstrated by a test using maximum-length fields. A route that has no enforced byte bound is not made safe by adding one here: it is reported to the owner as ineligible or as a D3 finding. The recorded values MUST be given to the owner so the runtime's own response limit (spec 023 FR-053 requires evidence of it) can be checked against the largest one before enablement.
-- **FR-052**: D3 is pending. Until it is decided the gate enforces no response ceiling, and this spec introduces and changes no limit anywhere (gate, orchestrator or ingestion). The reasons recorded so far (spec 023 FR-047 keeps gate behaviour unchanged; the gate cannot bound a response size without scripting that adds a new failure mode; the bound belongs to the route contract) are inputs to the decision, not its conclusion. `research.md` records that only `declarations` has an enforced byte bound.
-- **FR-053**: Per D5, gate timeouts are unchanged by default. The orchestrator's own 18 s route budget (spec 028 FR-064) is the operative bound for these reads; the gate's idle read timeout is a backstop and its size MUST be recorded against that budget.
+- **FR-051**: An enforceable **serialized response-byte bound at the product API** is a precondition of admitting an operation. For each operation `research.md` states the computational, cardinality and byte bounds separately, each labelled enforced or observed. An operation whose byte bound is only observed is blocked (FR-006), and its missing bound is the prerequisite follow-up #594, which the owner schedules. For an eligible operation the bound MUST be demonstrated by a test that uses maximum-length fields and shows that an over-bound result is refused as `resource_limit` rather than returned, and the ceiling for the **product** response (the enforced body bound plus the product envelope) MUST be stated as a number. This spec selects no value and introduces no limit.
+- **FR-052**: The gate MUST NOT enforce a response ceiling and MUST contain no response-processing logic of any kind (no size check, truncation, rewriting, filtering, buffering to disk or scripting); responses continue to be passed as they arrive (D3; spec 023 FR-047). This spec introduces, selects and changes no limit anywhere (gate, orchestrator, ingestion or runtime).
+- **FR-053**: Per D5, gate timeouts are unchanged. The orchestrator's own 18 s route budget (spec 028 FR-064) is the operative bound for the graph-backed reads; the gate's idle read timeout is a backstop and its size MUST be recorded against that budget. The mismatch with the runtime's 15 s total timeout is a cross-project prerequisite (CP-2), recorded and not changed here.
 - **FR-054**: No retry, ever (spec 023 FR-047): an upstream failure or timeout produces exactly one upstream request.
 
 **Failure semantics**
@@ -202,7 +210,7 @@ An operator can see the effective state before and after a release and return to
 **Regression, CI and amendment**
 
 - **FR-080**: The existing test structure MUST be extended, not replaced: the route matrix, the no-Docker pattern test, the Docker behavioural tests, the preflight tests and the no-model test.
-- **FR-081**: Both configurations MUST be tested: with the setting off, the original matrix plus every new path refused; with it on, the new pairs allowed and the new refusals in place.
+- **FR-081**: Both configurations MUST be tested: with the setting off, the original matrix plus every new path refused; with an eligible operation enabled, its pair allowed and every other new path, including the blocked operations, refused.
 - **FR-082**: AC-33, AC-34, AC-40 and AC-41 of spec 023 MUST be restated for the enabled set, with their arithmetic checked (section "Amendment to spec 023").
 - **FR-083**: The release guide and `DOCS/status.md` MUST record the setting, the off default and the rollback; the README MUST NOT claim the capability until it is merged, enabled and verified.
 
@@ -212,9 +220,9 @@ An operator can see the effective state before and after a release and return to
 
 ### Key Entities
 
-- **Admitted structural read**: a GET method and exact path pair on the product prefix, with the repository segment, admitted only when the capability is on.
+- **Eligible set**: the structural operations the gate may enable; `declarations` alone at acceptance. **Blocked operation**: an operation outside it (`symbols`, `relationships`, `trace`), refused in every configuration. **Enabled** or **admitted operation**: an eligible operation the operator named: a GET method and exact path pair on the product prefix, with the repository segment.
 - **Repository policy list**: the deployment's list of repositories the gate may serve evidence for (spec 023 FR-052).
-- **Structural-reads setting**: the one operator setting that switches the new pairs in or out of the rendered gate configuration.
+- **Structural-reads setting**: the one operator setting that names the eligible operations to enable; it switches their pairs in or out of the rendered gate configuration.
 - **Gate refusal**: the gate's plain not-found answer. **Product answer**: any answer from the orchestrator, including its structured errors.
 - **Baseline**: the gate behaviour, and the Investigate measurements taken against it, before this change.
 
@@ -224,14 +232,30 @@ Owner's preliminary decisions of 2026-12-24. Each decision had a default; the ta
 
 | # | Decision | Status | Notes |
 |---|---|---|---|
-| D1 | Route set: are `declarations` in? | **Accepted** (in) | Declarations are what verified symbol ranges rest on and are bounded and model-free. The route set is the four pairs of FR-001. |
+| D1 | Route set: are `declarations` in? | **Accepted** (in) | Declarations are what verified symbol ranges rest on and are bounded and model-free. **Accepted in its stricter staged reading** (owner, 2026-12-24): `symbols`, `relationships` and `trace` are technically ineligible (FR-006) until their applicable #594 requirements are satisfied; `declarations` may be eligible, but **no structural capability is authorized for activation** until the applicable cross-project prerequisites are closed. |
 | D2 | One policy list for both read families, or two? | **Accepted** (one) | Two lists double the places a mistake can authorize a repository, and spec 023 FR-052 already speaks of "gate evidence access". |
-| D3 | Should the gate enforce a response ceiling? | **Pending further review** | The owner asks that three kinds of bound be kept apart (computational, result cardinality, serialized response bytes) and that the spec establish whether the existing product operations **enforce** each, not whether observed responses happened to be small. **No limit is to be introduced or changed at this stage.** The analysis is [research.md](research.md). **Finding**: computation and cardinality are enforced on all four routes; a serialized-byte bound is enforced only for `declarations` (256 KiB, then `resource_limit`); for `symbols`, `relationships` and `trace` no enforced, useful byte bound exists, and the observed 44 to 58 KiB worst cases are observations. Options O1 to O4 are in research.md with a recommendation (O1: no gate ceiling, consumer-side limit evidence as a condition of enabling; O2, a product-side check, as a separate follow-up). The default (no gate ceiling) stands only until D3 is decided. |
+| D3 | Should the gate enforce a response ceiling? | **Decided** (2026-12-24, after the PeriAgent-side assessment) | (1) **No** new response ceiling and no custom response-processing logic at the gate. (2) Enforceable serialized response-byte bounds at the product API are **required before the corresponding operations are enabled** through the gate. (3) The missing product-side bounds are recorded as a prerequisite follow-up issue for the owner to schedule: **#594**. (4) No new limit is introduced or selected at this stage. (5) Default-off activation is retained (D4). (6) Timeout and error-envelope compatibility are cross-project activation prerequisites (CP-2, CP-3). The analysis is [research.md](research.md): computation and cardinality are enforced on all four routes; a byte bound is enforced only for `declarations` (256 KiB). The owner accepted the stricter reading of (2): "before enabling" is structural, so a blocked operation cannot be enabled by any setting until this spec is amended (FR-006). The revised decision and CP-1 to CP-5 are accepted. |
 | D4 | Default off? | **Accepted** (off) | It is what preserves the Investigate baseline until the owner chooses. |
 | D5 | Review the idle read timeout for GET reads? | **Accepted** (record, do not change) | The listener's timeout is sized for model calls and is shared by every route on it; changing it is outside spec 023 FR-047's "as without the gate". The orchestrator's 18 s route budget bounds these reads. |
 | D6 | Amendment mechanics | **Accepted conditionally**: spec 023 must remain an unambiguous and authoritative security contract | See the condition below. |
 
 **D6 condition, and how this spec meets it.** A pointer alone would let a reader of spec 023 conclude that four evidence reads are the whole set in a deployment that has enabled more. So the amendment is made **in spec 023 itself**, in the implementation change and not before: at each affected requirement (FR-046, AC-33, AC-34, AC-40, AC-41) a dated note states the text that applies when the capability is enabled and the precedence rule (capability off: the original text holds unchanged; capability on: the noted text holds), with the original wording preserved beside it. This spec states the amendment now so the owner can accept it; spec 023 is not edited by the specification change, because an amendment to a security contract should not take effect before the capability exists. Before enabling anywhere, the owner re-reads spec 023 for ambiguity (AC-24).
+
+## Cross-project activation prerequisites
+
+No operation is enabled in any deployment until every prerequisite below that applies to it is closed by **evidence from executed tests and controlled integration verification**, attached to the enabling decision (AC-24). A statement, this spec and the PeriAgent-side assessment are not closure: the owner has ruled that the assessment (LAB commit `63d1e12`, not read here) is sufficient for architectural planning and is not sufficient verification evidence to close spec 023 FR-053 or any prerequisite here. This spec changes none of the things listed; it records them. Runtime-side facts are owner-relayed from that assessment.
+
+| # | Prerequisite | Side | Fact it rests on | Closes when |
+|---|---|---|---|---|
+| CP-1 | An enforceable serialized response-byte bound at the product API for the operation, chosen with the runtime's budget in view | Foundry (#594, scheduled by the owner); the owner selects the value | Only `declarations` has one (256 KiB), which would itself be about twice the runtime's whole 128,000-byte prompt budget if a whole response were placed in a prompt; the other three have none | Executed tests show the bound enforced with maximum-length fields and state the product-response ceiling, and the owner has judged it against the runtime's budget |
+| CP-2 | Timeout compatibility | both | The runtime's total timeout is 15 s; the graph routes' deadline is 18 s (cold-graph wait 11 s); the total for `declarations` is not established | A controlled integration run through the gate, with a cold graph, shows the runtime reaching a handled outcome for each enabled operation, and the owner has resolved or accepted the mismatch |
+| CP-3 | Error-envelope compatibility | both: the product envelope is the contract, the handling is runtime-side | The product error envelope is incompatible with the runtime's current error handling; gate refusals (plain 404, nginx's 414) are other shapes again | Executed tests show the runtime handling each product error code (`invalid_request`, `not_found`, `stale`, `unavailable`, `resource_limit`) and both refusal shapes through the gate |
+| CP-4 | Capability agreement | owner | The runtime hard-codes its evidence capabilities; there is no discovery; preflight verifies the gate's side only | Controlled integration verification shows the runtime's tool set matching the gate's enabled set for the deployment |
+| CP-5 | Evidence accounting for repeated inclusion | runtime side, via the owner | As the runtime handles results today, earlier tool results are included again in later prompts under a cumulative budget (128,000 bytes by default); see the design consideration below | Executed tests show how the runtime counts that repetition, and the chosen bound is shown compatible with it |
+
+Spec 023 FR-053's evidence for the runtime's own response limits stays open on the same terms: it is closed only by executed tests, not by a statement or an assessment.
+
+**Design consideration for future PeriAgent work (not a requirement of Foundry or of this spec).** Four resource boundaries are separate and should not be conflated: **transport response size** (bytes received from Foundry), **retained evidence ledger size** (what the runtime keeps as evidence), **model-visible evidence size** (what is shown to the model) and **cumulative prompt consumption** (what the budget counts). The whole serialized product response need not be included repeatedly in model prompts, and nothing in Foundry's contract requires it. The sizes in this spec and in research.md are transport sizes; they bear on the last boundary only where the runtime includes whole results, which is how it is relayed to behave today. Foundry takes no implementation requirement from this consideration.
 
 ## Amendment to spec 023
 
@@ -239,12 +263,12 @@ Applies only if the owner accepts this spec and only for deployments that turn t
 
 | Spec 023 text | Effect of this spec |
 |---|---|
-| FR-046, "All four evidence reads require exact policy membership before forwarding" | Becomes: every admitted evidence read, the four legacy and the admitted structural reads, requires exact policy membership. |
+| FR-046, "All four evidence reads require exact policy membership before forwarding" | Becomes: every admitted evidence read, the four legacy and the enabled structural reads, requires exact policy membership. |
 | FR-046, "No allowed evidence route may cause a model to run, directly or indirectly" | **Unchanged and applied to the new routes** (FR-030). |
 | FR-052, repository policy | Unchanged; the same list governs the new reads (D2). |
 | AC-33, variant refusals | Restated to include each new route's variants. |
 | AC-34, no generation, embedding or summarization request | Extended to every admitted route. |
-| AC-40, "12 routes x 2 sources x 2 listeners yield 12 forwards and 36 refusals" | With the capability on and four new routes: 16 routes x 2 sources x 2 listeners = 64 combinations, 16 forwards and 48 refusals. With it off: the original 12 forwards, and the four new routes add 16 refusals, so 52 refusals of 64. (Arithmetic to be verified against the extended matrix.) |
+| AC-40, "12 routes x 2 sources x 2 listeners yield 12 forwards and 36 refusals" | The four structural operations become routes in the matrix: 16 routes x 2 sources x 2 listeners = 64 combinations, of which the forwards are 12 plus the number of enabled operations. First stage, `declarations` enabled: 13 forwards and 51 refusals. Nothing enabled: 12 and 52. If all four were ever enabled: 16 and 48. Blocked operations are refusals in every configuration. (Arithmetic to be verified against the extended matrix.) |
 | AC-41, "All four reads forward only listed canonical IDs and preserve query bytes" | Becomes all admitted evidence reads. |
 
 ## Success Criteria *(mandatory)*
@@ -255,7 +279,7 @@ Applies only if the owner accepts this spec and only for deployments that turn t
 - **SC-002**: With the setting on and a repository listed, each admitted read reaches the orchestrator exactly once per request with the canonical identifier and query bytes unchanged; for an unlisted repository the number of upstream deliveries is 0.
 - **SC-003**: Across every admitted route, the recorded outbound requests contain 0 generation, embedding, summarization, chat or model-listing requests.
 - **SC-004**: Of every path in the published product contract, exactly the admitted pairs are allowed by the gate's patterns, in both configurations.
-- **SC-005**: For each admitted route the three kinds of bound are recorded separately and labelled enforced or observed (research.md), and the owner has the runtime's own response limit before enablement (spec 023 FR-053 evidence). For `declarations` the byte bound is enforced; for the other three it is observed, and that is stated, not hidden.
+- **SC-005**: For each operation the computational, cardinality and byte bounds are recorded separately and labelled enforced or observed (research.md). An operation is enabled only if its byte bound is enforced at the product API (FR-051), so for every enabled operation the ceiling on a product response is a stated number. This spec selects no value.
 - **SC-006**: Canary values placed in repository identifier, path, query and headers appear 0 times in the gate's logs.
 - **SC-007**: Preflight reports the capability's effective state, and fails in 100% of the deliberately divergent cases tested.
 - **SC-008**: Returning to the baseline requires one setting change and a gate recreation, with 0 data changes.
@@ -278,16 +302,18 @@ Applies only if the owner accepts this spec and only for deployments that turn t
 | AC-12 | `stale`, `unavailable`, `invalid_request` (including a request with no `generation_id`) and `resource_limit` arrive unchanged; an upstream failure yields one upstream request | HTTP response, upstream record | FR-041, FR-042, FR-054, FR-062 |
 | AC-13 | Logs from requests carrying canaries contain none | log inspection | FR-070 |
 | AC-14 | Preflight reports the state and fails on divergence between the operator's choice, the effective environment and the rendered configuration | preflight output | FR-025 |
-| AC-15 | Worst-case response sizes are derived and demonstrated with maximum-length fields | test output | FR-051 |
+| AC-15 | For each enabled operation an over-bound result is refused as `resource_limit`, a test with maximum-length fields demonstrates it, and the product-response ceiling (enforced body bound plus envelope) is stated | test output | FR-051 |
 | AC-16 | Removing the setting and recreating the gate restores AC-01 | HTTP status | FR-090 |
 | AC-17 | Policy list semantics for the new reads equal the legacy reads': empty or missing means zero reads, 100 entries accepted, 101 and every malformed case in the existing set prevent start, and no request-time eligibility call is made | HTTP status, start result, outbound record | FR-011, FR-013 |
 | AC-18 | An invalid value of the setting prevents start, and the message does not contain the value | start result, output | FR-023 |
 | AC-19 | The rendered configuration with the setting on differs from the one with it off only by the new rows (no port, network, bind, timeout, body limit, header, log field, credential or upstream change) | file comparison | FR-024, FR-031, FR-050, FR-053 |
 | AC-20 | Spec 028's admission and deadline tests pass unchanged, and an admitted read adds no queue, cache or retry at the gate | existing test results, upstream record | FR-032, FR-054 |
-| AC-21 | The rendered configuration in both states has no response-size directive and the same timeouts; the relation between the gate's idle read timeout and the 18 s route budget is recorded in the plan | file inspection, plan | FR-052, FR-053 |
+| AC-21 | The rendered configuration in both states has no response-size, response-processing or scripting directive added by this change, and the same timeouts; the relation between the gate's idle read timeout and the 18 s route budget is recorded in the plan | file inspection, plan | FR-052, FR-053 |
 | AC-22 | A client disconnect during an admitted read ends the upstream exchange | upstream record | FR-063 |
 | AC-23 | The extended tests run in the existing gate CI job with zero skips; the release guide and `DOCS/status.md` record the setting, the default and the rollback; the README makes no claim for the capability | CI result, review | FR-080 to FR-083 |
-| AC-24 | Before the capability is enabled anywhere, the owner's record of the consumer-side facts (FR-026, SC-005) and the owner's re-read of the amended spec 023 for ambiguity (D6) are attached to the enabling decision | owner record | FR-026 |
+| AC-24 | Before any operation is enabled anywhere, evidence from executed tests and controlled integration verification for each cross-project prerequisite that applies (CP-1 to CP-5), the same kind of evidence for spec 023 FR-053's runtime limits, and the owner's re-read of the amended spec 023 for ambiguity (D6) are attached to the enabling decision; a statement or an assessment is not closure | test and integration evidence, owner record | FR-026, FR-051, FR-053 |
+| AC-25 | A blocked operation (`symbols`, `relationships`, `trace`) is refused in every configuration of the matrix, has no allow row in any rendered configuration, and naming it in the setting prevents start without echoing the value | HTTP status, file inspection, start result | FR-006, FR-020, FR-023 |
+| AC-26 | Preflight reports the enabled set and states that it verifies the gate's side only | preflight output | FR-025, FR-026 |
 
 ## Evaluation Evidence
 
@@ -296,10 +322,10 @@ Applies only if the owner accepts this spec and only for deployments that turn t
 ## Assumptions
 
 - Product API 0.14.0 is the contract. The four routes require `generation_id` and answer with the contract's error envelope; they import no model, embedding or generation code (read in source; FR-030 makes it a test, not an assumption).
-- The orchestrator needs no change. If FR-030 or FR-051 fails for a route, that route is removed from the set rather than the orchestrator changed under this spec.
+- The orchestrator needs no change. If FR-030 or FR-051 fails for a route, that route is blocked rather than the orchestrator changed under this spec; the product-side change that would unblock a route's byte bound is #594.
 - The existing repository policy mechanism (`PERIAGENT_REPO_IDS` mapped to `GATE_PERMITTED_REPO_IDS`) is the single list (D2).
 - Route labels beginning `evidence.` inherit the repository-policy and orchestrator-upstream rules in the current map; because FR-021 requires the new rows to be absent when off, that inheritance cannot admit them early. Whether to reuse the label namespace is a plan decision.
-- Worst-case response sizes measured so far (relationships 50 edges up to about 44 KiB, trace at 30 nodes up to about 58 KiB on synthetic fixtures and 47 KiB on HTTPX) are samples, not bounds. research.md establishes that no enforced byte bound exists for `symbols`, `relationships` and `trace`, because stored identity, path, label and base strings have no length cap on output or at ingestion; `declarations` has one (256 KiB). The inference that stored strings are bounded by the 1 MiB artifact limit is not verified for every extractor.
-- Whether the runtime reports its structural-read capability, which response limit it enforces, and what it does on a gate refusal are consumer-side facts this specification does not know. The owner relays them (FR-026, SC-005).
+- Response sizes measured so far (relationships up to about 44 KiB, trace up to about 58 KiB, both synthetic route responses) are samples, not bounds. research.md establishes that no enforced byte bound exists for `symbols`, `relationships` and `trace`, because stored identity, path, label and base strings have no length cap on output or at ingestion, so they are blocked (FR-006); `declarations` has one (256 KiB on the body; the product envelope is not yet measured). The inference that stored strings are bounded by the 1 MiB artifact limit is not verified for every extractor. T052's 47,107 B figure is the size of an MCP message, not of a product response.
+- The runtime's limits and behaviour are owner-relayed from the PeriAgent-side read-only assessment (LAB commit `63d1e12`, not read here): a 2,000,000-byte response limit and a 15 s total timeout when reading Foundry evidence; a 128,000-byte cumulative prompt and reply budget by default, with earlier tool results included again in later prompts; product error envelopes incompatible with its current error handling; evidence capabilities hard-coded, not discovered; structural evidence serving initially as navigation leads, verified through source-line citations. The 512 KiB (524,288-byte) limit of spec 023 FR-053 is the other direction (Foundry reading runtime responses) and is not a limit on structural reads. The owner has ruled that the assessment is sufficient for architectural planning and is **not** verification evidence: it closes neither FR-053 nor any activation prerequisite, which require executed tests and controlled integration verification.
 - A baseline run of Investigate should record the gate setting alongside the runtime version; recording it is the owner's process, supported by FR-025's preflight output.
 - Deployment follows `DOCS/deployment/production-docker-compose.md`; the Linux host is a development machine, and nothing here is deployed by an agent.
