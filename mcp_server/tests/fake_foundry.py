@@ -132,7 +132,9 @@ def default_files() -> dict[str, FakeFile]:
     }
 
 
-def _loc(status, check, start=None, end=None, basis=None, count=None, cov=None):
+def _loc(
+    status, check, start=None, end=None, basis=None, count=None, cov=None, kind="exact"
+):
     return {
         "status": status,
         "declaration_check": check,
@@ -140,6 +142,7 @@ def _loc(status, check, start=None, end=None, basis=None, count=None, cov=None):
         "end_line": end,
         "basis": basis,
         "occurrence_count": count,
+        "occurrence_count_kind": None if count is None else kind,
         "inventory_coverage": cov,
     }
 
@@ -158,7 +161,9 @@ SYMBOLS: list[tuple[str, str, str | None, str | None, dict[str, Any]]] = [
         "Client.get",
         None,
         None,
-        _loc("range_unconfirmed", "not_in_inventory", 3, 9, "stored_span"),
+        _loc(
+            "range_unconfirmed", "not_in_inventory", 3, 9, "stored_span", 0, "partial"
+        ),
     ),
     (
         "httpx/_transports/asgi.py",
@@ -168,11 +173,8 @@ SYMBOLS: list[tuple[str, str, str | None, str | None, dict[str, Any]]] = [
         _loc(
             "multiple_occurrences",
             "multiple_occurrences",
-            None,
-            None,
-            None,
-            2,
-            "partial",
+            count=2,
+            cov="partial",
         ),
     ),
     (
@@ -180,7 +182,14 @@ SYMBOLS: list[tuple[str, str, str | None, str | None, dict[str, Any]]] = [
         "get",
         None,
         None,
-        _loc("unavailable", "inventory_unavailable"),
+        _loc("unavailable", "inventory_unavailable", cov="unavailable"),
+    ),
+    (  # a kind, and no span anywhere: the kind is still established
+        "n.py",
+        "Cls.noloc",
+        "method",
+        "declaration_inventory",
+        _loc("unavailable", "one_occurrence", count=1, cov="partial"),
     ),
 ]
 SYMBOL_CURSOR_TAG = "s:"

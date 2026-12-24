@@ -164,6 +164,7 @@ class SymbolLocation(_Model):
     end_line: StrictInt | None = None
     basis: Literal["stored_span", "declaration_inventory"] | None = None
     occurrence_count: StrictInt | None = None
+    occurrence_count_kind: Literal["exact", "at_least"] | None = None
     inventory_coverage: Literal["partial", "verified_empty", "unavailable"] | None = (
         None
     )

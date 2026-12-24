@@ -1416,11 +1416,16 @@ export interface components {
             inventory_coverage?: ("partial" | "verified_empty" | "unavailable") | null;
             /** Occurrence Count */
             occurrence_count?: number | null;
+            /**
+             * Occurrence Count Kind
+             * @description exact: the total in a complete scan of the recorded declarations. at_least: occurrences observed in a scan that stopped before the inventory ended, so the total may be higher. Null with no count.
+             */
+            occurrence_count_kind?: ("exact" | "at_least") | null;
             /** Start Line */
             start_line?: number | null;
             /**
              * Status
-             * @description verified_range: a complete scan of the file's recorded declarations found one occurrence of this name (unique among the RECORDED declarations when coverage is partial). range_unconfirmed: the range stored for the node, which may be one of several same-named definitions. multiple_occurrences: two or more were found, no single range. unavailable: nothing verified and no stored range.
+             * @description verified_range: a complete scan of the file's recorded declarations found one occurrence of this name (unique among the RECORDED declarations when coverage is partial). range_unconfirmed: the range stored for the node, which may be one of several same-named definitions. multiple_occurrences: two or more were found, no single range (the count is a lower bound when occurrence_count_kind is at_least). unavailable: no range could be given; a kind may still be present when a complete scan found one occurrence.
              * @enum {string}
              */
             status: "verified_range" | "range_unconfirmed" | "multiple_occurrences" | "unavailable";

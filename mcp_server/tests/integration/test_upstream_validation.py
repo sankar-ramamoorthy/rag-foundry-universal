@@ -165,3 +165,30 @@ async def test_absent_optional_fields_stay_absent_and_nulls_stay_null(server, fa
     assert "source_kind" not in body and "text_sha256" not in body  # not invented
     listing = ok(await call(server, "find_files", {**PIN, "glob": "README.md"}))
     assert listing["files"][0]["unavailable_reason"] is None  # null kept as sent
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        # an inventory that says it is verified empty cannot list or continue
+        lambda b: b.update(coverage="verified_empty"),
+        lambda b: b.update(coverage="verified_empty", occurrences=[], next_cursor="x"),
+        # nor can one that says it is unavailable
+        lambda b: b.update(coverage="unavailable"),
+        lambda b: b.update(coverage="unavailable", occurrences=[], next_cursor="x"),
+    ],
+)
+async def test_contradictory_empty_inventories_are_rejected(server, fake, mutate):
+    """Review of dce02cc, finding 4: `httpx/_client.py` has declarations, so
+    claiming it is verified empty or unavailable is demonstrably inconsistent."""
+    tool, args, _ = CASES["declarations"]
+    serve(fake, "declarations", mutate)
+    body = failed(await call(server, tool, {**PIN, **args}))
+    assert body["code"] == "invalid_upstream"
+
+
+async def test_honest_empty_inventories_are_still_accepted(server, fake):
+    tool, _, _ = CASES["declarations"]
+    for path in ("Case.py", "README.md"):  # verified_empty, unavailable
+        body = ok(await call(server, tool, {**PIN, "path": path}))
+        assert body["occurrences"] == [] and body["next_cursor"] is None

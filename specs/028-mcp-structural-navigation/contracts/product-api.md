@@ -37,7 +37,8 @@ Query: `generation_id`, `query` (exact, case-sensitive bare or graph-qualified n
       "location": {
         "status": "verified_range", "start_line": 1036, "end_line": 1063,
         "basis": "stored_span", "declaration_check": "one_occurrence",
-        "occurrence_count": 1, "inventory_coverage": "partial"
+        "occurrence_count": 1, "occurrence_count_kind": "exact",
+        "inventory_coverage": "partial"
       }
     }
   ],
@@ -45,6 +46,8 @@ Query: `generation_id`, `query` (exact, case-sensitive bare or graph-qualified n
   "envelope": { "…": "…" }
 }
 ```
+
+`occurrence_count_kind` is `exact` (the total in a complete scan) or `at_least` (occurrences observed in a scan that stopped early; the total may be higher), and null when there is no count. A candidate whose count is a lower bound is reported in an envelope limitation and the coverage is `partial`. `kind` accompanies `declaration_check: one_occurrence` and may be present with status `unavailable` (no range from the node or the declaration). A declaration inventory that is internally contradictory is treated as unavailable (`declaration_check: inventory_unavailable`). A page holds `limit` candidates while more remain.
 
 `resolution` is `none`, `unique` or `ambiguous` over the entire filtered set; `candidate_count` is exact for that set. Candidates are ordered by canonical identity. Only indexed code symbols are matches. An exact canonical identity that names a file node is `invalid_request` here (files are anchors, found with `find_files`).
 

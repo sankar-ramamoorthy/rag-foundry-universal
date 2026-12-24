@@ -2,7 +2,10 @@
 through the real app, with a scripted ingestion service and a real
 `ProductGraphAccess`. No network, database or model."""
 
+import asyncio
 import base64
+import os
+from pathlib import Path
 import json
 import threading
 import time
@@ -44,6 +47,7 @@ def make_graph(generation=GEN):
         code("b.py#Session.get", "b.py", 12, 15),
         code("o.py#Over.m", "o.py", 9, 10),  # collapsed overloads
         code("docs/a#b.py#Foo.bar", "docs/a#b.py", 2, 3),
+        code("n.py#Cls.noloc", "n.py"),  # no stored range
         code("a.py#import:get", "a.py"),
         code("README.md#get", "README.md", doc_type="markdown_section"),
         Node("EXTERNAL_SYMBOL:get", "", doc_type="external"),
@@ -58,6 +62,8 @@ INVENTORY = {
     "b.py": [("Client.get", 4, 9, "method"), ("Session.get", 12, 15, "method")],
     "o.py": [("Over.m", 6, 7, "method"), ("Over.m", 9, 10, "method")],
     "docs/a#b.py": [("Foo.bar", 2, 3, "method")],
+    # one occurrence, a kind, and no source span anywhere
+    "n.py": [("Cls.noloc", None, None, "method")],
 }
 
 
@@ -76,8 +82,14 @@ class World:
         self.declaration_calls = []
         self.on_declarations = None
         self.on_load = None
+        self.declaration_delay = 0.0
+        self.generation_delay = 0.0
+        self.freshness_checks = 0
+        self.page_size = None  # serve the inventory in pages of this size
 
     def generation(self, repo):
+        if self.generation_delay:
+            time.sleep(self.generation_delay)
         return (self.current, self.status) if self.current else (None, "unknown")
 
     def size_lookup(self, repo, gen):
@@ -96,6 +108,8 @@ class World:
         self.declaration_calls.append(dict(params))
         if self.on_declarations:
             self.on_declarations()
+        if self.declaration_delay:
+            await asyncio.sleep(self.declaration_delay)
         if params["generation_id"] != self.current:
             return httpx.Response(
                 409,
@@ -107,6 +121,15 @@ class World:
                 200, json=self.page(path, [], coverage="unavailable", cursor=None)
             )
         items = INVENTORY[path]
+        if self.page_size:
+            start = int(params.get("cursor") or 0)
+            chunk = items[start : start + self.page_size]
+            more = (
+                str(start + self.page_size)
+                if start + self.page_size < len(items)
+                else None
+            )
+            return httpx.Response(200, json=self.page(path, chunk, cursor=more))
         return httpx.Response(200, json=self.page(path, items, cursor=None))
 
     def page(self, path, items, coverage="partial", cursor=None):
@@ -478,3 +501,223 @@ def test_a_real_response_validates_against_the_published_schema(world):
     resolver_schema = {**schema, "components": artifact["components"]}
     Draft202012Validator(resolver_schema).validate(body)
     assert artifact["info"]["version"] == "0.12.0"
+
+
+# --- S1 review, finding 1: the whole budget is enforced ---
+
+
+@pytest.fixture()
+def scaled(monkeypatch):
+    """The production budget at one fifth: 3.6 s deadline, 1 s enrichment,
+    0.6 s final check, 0.2 s commit reserve, 1.4 s graph holdback."""
+    monkeypatch.setattr(routes, "REQUEST_DEADLINE_SECONDS", 3.6)
+    monkeypatch.setattr(routes, "ENRICHMENT_SECONDS", 1.0)
+    monkeypatch.setattr(routes, "GRAPH_WAIT_HOLDBACK_SECONDS", 1.4)
+    monkeypatch.setattr(routes, "COMMIT_RESERVE_SECONDS", 0.2)
+    monkeypatch.setattr(routes, "FINAL_CHECK_RESERVE_SECONDS", 0.6)
+    return 3.6
+
+
+def slow_commit(monkeypatch, seconds):
+    async def commit(repo, gen):
+        await asyncio.sleep(seconds)
+        return SHA, []
+
+    monkeypatch.setattr(envelope, "fetch_commit_sha", commit)
+
+
+def test_every_slow_step_together_still_ends_inside_the_deadline(
+    world, scaled, monkeypatch
+):
+    """The reviewer's case at one fifth scale: a 2 s load, 0.9 s inventory read, 0.8 s
+    commit lookup and a 0.3 s final check summed to 4.0 s against 3.6 s."""
+    world.on_load = lambda: (time.sleep(1.7), setattr(world, "generation_delay", 0.3))
+    world.declaration_delay = 0.9
+    slow_commit(monkeypatch, 0.8)
+    started = time.monotonic()
+    r = get(query="Client.get", path="b.py")
+    elapsed = time.monotonic() - started
+    assert elapsed < scaled + 0.3, elapsed
+    assert r.status_code == 200
+    body = r.json()
+    # the commit lookup was cut off, with its reason, not waited for
+    assert body["commit_sha"] is None
+    assert any(
+        "commit_sha lookup did not finish" in x for x in body["envelope"]["limitations"]
+    )
+    # and the freshness check still ran after everything else
+    assert body["candidates"]
+
+
+def test_a_final_check_that_cannot_finish_returns_no_result(world, scaled, monkeypatch):
+    world.on_load = lambda: (time.sleep(1.0), setattr(world, "generation_delay", 2.0))
+    started = time.monotonic()
+    r = get(query="Client.get", path="b.py")
+    elapsed = time.monotonic() - started
+    assert elapsed < scaled + 0.3, elapsed
+    err = r.json()["error"]
+    assert r.status_code == 503 and err["code"] == "unavailable"
+    assert err["details"] == {"retry_after_seconds": routes.BUDGET_RETRY_SECONDS}
+    assert "candidates" not in r.json()
+
+
+def test_a_hung_commit_lookup_never_costs_the_final_check(world, scaled, monkeypatch):
+    slow_commit(monkeypatch, 60)
+    calls = []
+    real = world.generation
+
+    def counting(repo):
+        calls.append(time.monotonic())
+        return real(repo)
+
+    world.access._generation = counting
+    started = time.monotonic()
+    r = get(query="Client.get", path="b.py")
+    assert time.monotonic() - started < scaled + 0.3
+    assert r.status_code == 200 and r.json()["commit_sha"] is None
+    # at entry (observe) and once more after the work, close to the deadline
+    assert len(calls) >= 2 and calls[-1] - started > 0.5
+
+
+def test_inventory_reads_are_cut_off_by_the_enrichment_slice(world, scaled):
+    world.declaration_delay = 30
+    started = time.monotonic()
+    r = get(query="get")
+    assert time.monotonic() - started < scaled
+    body = r.json()
+    assert r.status_code == 200 and body["envelope"]["coverage"] == "partial"
+    assert all(
+        c["location"]["declaration_check"] == "scan_incomplete"
+        for c in body["candidates"]
+    )
+
+
+# --- S1 review, finding 2: an observed count is not a total ---
+
+
+def test_an_incomplete_overload_scan_reports_a_lower_bound_and_partial_coverage(
+    world, monkeypatch
+):
+    INVENTORY_BEFORE = INVENTORY["o.py"]
+    try:
+        INVENTORY["o.py"] = [
+            ("Over.m", 6, 7, "method"),
+            ("Over.m", 9, 10, "method"),
+            ("Other.x", 20, 21, "method"),
+        ]
+        world.page_size = 2
+        monkeypatch.setattr(routes.product_graph_location, "PAGE_SIZE", 2)
+        monkeypatch.setattr(routes.product_graph_location, "MAX_PAGES", 1)
+        body = get(query="Over.m").json()
+    finally:
+        INVENTORY["o.py"] = INVENTORY_BEFORE
+    loc = body["candidates"][0]["location"]
+    assert loc["status"] == "multiple_occurrences" and loc["start_line"] is None
+    assert (loc["occurrence_count"], loc["occurrence_count_kind"]) == (2, "at_least")
+    assert body["envelope"]["coverage"] == "partial"
+    assert any("lower bound" in x for x in body["envelope"]["limitations"])
+
+
+def test_a_complete_scan_says_exact(world):
+    loc = get(query="Over.m").json()["candidates"][0]["location"]
+    assert (loc["occurrence_count"], loc["occurrence_count_kind"]) == (2, "exact")
+
+
+# --- S1 review, finding 4 at the route ---
+
+
+def test_a_verified_empty_inventory_with_declarations_gives_no_verified_range(world):
+    original = world.page
+
+    def contradictory(path, items, coverage="partial", cursor=None):
+        return original(path, items, coverage="verified_empty", cursor=cursor)
+
+    world.page = contradictory
+    body = get(query="Foo.bar").json()
+    loc = body["candidates"][0]["location"]
+    assert (
+        loc["status"] == "range_unconfirmed"
+        and loc["declaration_check"] == "inventory_unavailable"
+    )
+    assert body["candidates"][0]["kind"] is None
+
+
+# --- fixtures are what the real route serves (they feed the adapter's tests) ---
+
+FIXTURES = Path(__file__).resolve().parents[2] / "frontend" / "fixtures" / "product"
+ROUTE = "/v1/product/repos/{repo_id}/symbols"
+
+
+def served_fixtures(world, monkeypatch):
+    """name -> (description, status, body), each produced by the real route."""
+
+    async def commit(repo, gen):
+        return None, [envelope.COMMIT_NOT_RECORDED]
+
+    monkeypatch.setattr(envelope, "fetch_commit_sha", commit)
+    out = {}
+
+    def take(name, description, response):
+        out[name] = (description, response.status_code, response.json())
+
+    take(
+        "symbols_ambiguous",
+        "An ambiguous name, first page of two candidates with their location states.",
+        get(limit=2),
+    )
+    take(
+        "symbols_multiple_occurrences",
+        "A symbol with several same-named declarations: no single range is given.",
+        get(query="Over.m"),
+    )
+    take(
+        "symbols_kind_without_span",
+        "One occurrence, a known kind and no source span anywhere: kind kept.",
+        get(query="Cls.noloc"),
+    )
+    inventory = INVENTORY["o.py"]
+    INVENTORY["o.py"] = [*inventory, ("Other.x", 20, 21, "method")]
+    try:
+        world.page_size = 2
+        with monkeypatch.context() as scoped:
+            scoped.setattr(routes.product_graph_location, "PAGE_SIZE", 2)
+            scoped.setattr(routes.product_graph_location, "MAX_PAGES", 1)
+            take(
+                "symbols_lower_bound",
+                "Two occurrences seen, scan stopped early: the count is a lower bound.",
+                get(query="Over.m"),
+            )
+    finally:
+        INVENTORY["o.py"] = inventory
+        world.page_size = None
+    take("symbols_none", "No indexed symbol has this name.", get(query="no_such_name"))
+    world.current = GEN2
+    take("symbols_stale", "Requested generation is no longer current.", get())
+    world.current = GEN
+    world.size["node_count"] = 10**9
+    take(
+        "symbols_resource_limit",
+        "The repository graph exceeds the supported size.",
+        get(),
+    )
+    return out
+
+
+def test_the_published_fixtures_are_what_the_route_serves(world, monkeypatch):
+    produced = served_fixtures(world, monkeypatch)
+    if os.environ.get("WRITE_SYMBOL_FIXTURES"):
+        for name, (description, status, body) in produced.items():
+            text = json.dumps(
+                {
+                    "description": description,
+                    "request": {"method": "GET", "path": ROUTE},
+                    "status": status,
+                    "body": body,
+                },
+                indent=2,
+            )
+            (FIXTURES / f"{name}.json").write_text(text + "\n", encoding="utf-8")
+    for name, (description, status, body) in produced.items():
+        stored = json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
+        assert stored["status"] == status and stored["body"] == body, name
+        assert stored["request"] == {"method": "GET", "path": ROUTE}

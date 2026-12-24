@@ -12,7 +12,7 @@ the server:
     python scripts/measure_symbols_route.py --prepare DIR --point 100000,200000,20,0
   serve + drive (this script starts the server itself and stops it):
     python scripts/measure_symbols_route.py --run DIR --point 100000,200000,20,0 \\
-        [--scenario cold|slow_load|slow_inventory]
+        [--scenario cold|slow_load|slow_inventory|worst_case|reviewer_case]
 
 Scenarios:
   cold            one cold `symbols` call against the full-size graph while an
@@ -24,6 +24,11 @@ Scenarios:
                   not hang, and the load must still finish into the cache.
   slow_inventory  the declaration service never answers: the call must return a
                   complete, honest answer inside the request deadline.
+  reviewer_case   every step slow at once: a load of about 10 s, a 4.5 s inventory
+                  read, a 4 s commit lookup and a 2 s generation check after the
+                  load (the case that took 20.5 s before the budget covered every
+                  step). The answer must end inside the route deadline, with no
+                  freshness check omitted.
   worst_case      a load that takes most of the cold wait (SLOW_LOAD_SECONDS, plus
                   the real build) AND a declaration service that never answers: the
                   slowest successful path, which must still end inside the deadline.
@@ -80,7 +85,7 @@ def serve(  # noqa: C901 - one linear stand-in, kept readable
 
     def load_once(repo, gen):
         loads["count"] += 1
-        if scenario in ("slow_load", "worst_case"):
+        if scenario in ("slow_load", "worst_case", "reviewer_case"):
             time.sleep(float(os.environ.get("SLOW_LOAD_SECONDS", "20")))
         t = time.monotonic()
         text = (directory / "repo-0.json").read_text(encoding="utf-8")
@@ -106,9 +111,15 @@ def serve(  # noqa: C901 - one linear stand-in, kept readable
         finally:
             phase("symbol_index", t)
 
+    def generation_lookup(repo):
+        # After the load, every generation check is slow (the final recheck).
+        if scenario == "reviewer_case" and loads["done"]:
+            time.sleep(float(os.environ.get("SLOW_FRESHNESS_SECONDS", "2")))
+        return generation, "ready"
+
     access = ProductGraphAccess(
         AdmissionLimits.from_environ(),
-        generation_lookup=lambda r: (generation, "ready"),
+        generation_lookup=generation_lookup,
         size_lookup=lambda r, g: {
             "node_count": summary["nodes"],
             "relationship_count": summary["relationships"],
@@ -123,6 +134,8 @@ def serve(  # noqa: C901 - one linear stand-in, kept readable
     async def ingestion_get(repo, suffix, params):
         if scenario in ("slow_inventory", "worst_case"):
             await asyncio.sleep(120)
+        if scenario == "reviewer_case":
+            await asyncio.sleep(float(os.environ.get("SLOW_INVENTORY_SECONDS", "4.5")))
         return httpx.Response(
             200,
             json={
@@ -141,6 +154,8 @@ def serve(  # noqa: C901 - one linear stand-in, kept readable
     routes.source_routes._ingestion_get = ingestion_get
 
     async def commit(repo, gen):
+        if scenario == "reviewer_case":
+            await asyncio.sleep(float(os.environ.get("SLOW_COMMIT_SECONDS", "4")))
         return None, []
 
     envelope.fetch_commit_sha = commit
@@ -322,7 +337,7 @@ def main() -> int:
     parser.add_argument(
         "--scenario",
         default="cold",
-        choices=["cold", "slow_load", "slow_inventory", "worst_case"],
+        choices=["cold", "slow_load", "slow_inventory", "worst_case", "reviewer_case"],
     )
     parser.add_argument("--port", type=int, default=18734)
     args = parser.parse_args()

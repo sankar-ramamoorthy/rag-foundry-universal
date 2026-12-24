@@ -14,11 +14,20 @@ location states:
   with the stored one. Under `partial` coverage this means unique among the
   RECORDED declarations only.
 * `multiple_occurrences`: two or more occurrences were found (a complete scan is
-  not needed to know that). No single range is given.
+  not needed to know that). No single range is given. When the scan stopped
+  before the inventory ended the count is a LOWER BOUND (`count_kind` is
+  `at_least`), never a total; the ambiguity is kept either way.
 * `range_unconfirmed`: the stored range, explicitly not a uniqueness claim: the
   scan was not performed, was cut off by a bound before the inventory ended, the
   inventory is unavailable, or the name is not in the inventory.
-* `unavailable`: nothing verified and no stored range.
+* `unavailable`: no range could be given. A kind established by a complete scan
+  that found one occurrence is still kept (`declaration_check` is
+  `one_occurrence`), because it was established independently of any span.
+
+A page that contradicts itself or the pages before it (an inventory that says
+`verified_empty` yet lists declarations or continues, or a coverage that changes
+between pages) is not evidence: the file is treated as having no readable
+inventory.
 
 An incomplete scan never establishes uniqueness. A bound that is reached is
 reported on each affected candidate (`declaration_check`), never as a quiet
@@ -58,6 +67,7 @@ class Inventory:
     path: str
     coverage: Optional[str]  # partial | verified_empty | unavailable | None
     complete: bool  # the scan reached the end of the recorded inventory
+    contradictory: bool = False  # a page contradicted itself or an earlier page
     occurrences: list[DeclarationItem] = field(default_factory=list)
     pages: int = 0
 
@@ -73,6 +83,9 @@ class Location:
     inventory_coverage: Optional[str]
     kind: Optional[str]
     kind_basis: Optional[str]
+    # `exact`: the count is the total in a complete scan. `at_least`: occurrences
+    # observed so far in a scan that stopped early. None when no count is given.
+    count_kind: Optional[str] = None
 
 
 @dataclass
@@ -104,6 +117,11 @@ async def scan_inventory(
             inventory.coverage = "unavailable"
             return inventory
         inventory.pages += 1
+        if _contradicts(page, inventory):
+            inventory.coverage = "unavailable"
+            inventory.contradictory = True
+            inventory.occurrences = []
+            return inventory
         inventory.coverage = page.coverage
         if page.coverage == "unavailable":
             return inventory
@@ -115,6 +133,14 @@ async def scan_inventory(
     return inventory  # the page budget ended the scan before the inventory did
 
 
+def _contradicts(page: DeclarationPage, inventory: Inventory) -> bool:
+    """A page that cannot be true: an empty inventory that lists or continues,
+    or a coverage that differs from the pages already read."""
+    if page.coverage == "verified_empty" and (page.occurrences or page.next_cursor):
+        return True
+    return inventory.pages > 1 and page.coverage != inventory.coverage
+
+
 def _stored(entry: SymbolEntry) -> tuple[Optional[int], Optional[int]]:
     if entry.start_line is not None and entry.end_line is not None:
         return entry.start_line, entry.end_line
@@ -122,13 +148,18 @@ def _stored(entry: SymbolEntry) -> tuple[Optional[int], Optional[int]]:
 
 
 def _unverified(
-    entry: SymbolEntry, check: str, coverage: Optional[str], count: Optional[int]
+    entry: SymbolEntry,
+    check: str,
+    coverage: Optional[str],
+    count: Optional[int],
+    count_kind: str = "exact",
 ) -> Location:
     """The stored range, said not to be a uniqueness claim; or nothing."""
     start, end = _stored(entry)
     if start is None:
         return Location(
-            "unavailable", None, None, None, check, count, coverage, None, None
+            "unavailable", None, None, None, check, count, coverage, None, None,
+            None if count is None else count_kind,
         )
     return Location(
         "range_unconfirmed",
@@ -140,6 +171,7 @@ def _unverified(
         coverage,
         None,
         None,
+        None if count is None else count_kind,
     )
 
 
@@ -165,9 +197,10 @@ def classify_location(entry: SymbolEntry, inventory: Optional[Inventory]) -> Loc
             coverage,
             None,
             None,
+            "exact" if inventory.complete else "at_least",
         )
     if not inventory.complete:
-        return _unverified(entry, SCAN_INCOMPLETE, coverage, len(found))
+        return _unverified(entry, SCAN_INCOMPLETE, coverage, len(found), "at_least")
     if not found:
         return _unverified(entry, NOT_IN_INVENTORY, coverage, 0)
     occurrence = found[0]
@@ -191,6 +224,7 @@ def classify_location(entry: SymbolEntry, inventory: Optional[Inventory]) -> Loc
             coverage,
             occurrence.kind,
             "declaration_inventory",
+            "exact",
         )
     return Location(
         "verified_range",
@@ -202,6 +236,7 @@ def classify_location(entry: SymbolEntry, inventory: Optional[Inventory]) -> Loc
         coverage,
         occurrence.kind,
         "declaration_inventory",
+        "exact",
     )
 
 
@@ -236,6 +271,11 @@ async def locate_candidates(
     incomplete = sum(
         1 for loc in locations.values() if loc.declaration_check == SCAN_INCOMPLETE
     )
+    lower_bound = sum(
+        1
+        for loc in locations.values()
+        if loc.declaration_check == MANY and loc.count_kind == "at_least"
+    )
     unavailable = sum(
         1 for loc in locations.values() if loc.declaration_check == UNAVAILABLE
     )
@@ -250,9 +290,14 @@ async def locate_candidates(
             f"(at most {max_pages} pages per file or the time budget); a stored range "
             "is not a uniqueness claim"
         )
+    if lower_bound:
+        limitations.append(
+            f"{lower_bound} candidate(s) have an occurrence count that is a lower "
+            "bound: the declaration scan stopped before the inventory ended"
+        )
     if unavailable:
         limitations.append(
-            f"{unavailable} candidate(s) are in a file with no readable declaration "
-            "inventory"
+            f"{unavailable} candidate(s) are in a file whose declaration inventory "
+            "is unavailable or inconsistent"
         )
     return ScanReport(locations, limitations)

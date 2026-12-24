@@ -236,3 +236,107 @@ def test_a_generation_change_propagates_and_is_not_swallowed():
 
     with pytest.raises(Changed):
         run(loc.locate_candidates([entry()], fetch, deadline=deadline()))
+
+
+# --- S1 review: observed counts, contradictions, kind without a span --------------
+
+
+class Scripted:
+    """Pages exactly as given (coverage and cursors included)."""
+
+    def __init__(self, pages):
+        self.pages = pages
+        self.calls = 0
+
+    async def fetch(self, path, cursor):
+        self.calls += 1
+        return self.pages[int(cursor or 0)]
+
+
+def locate_pages(entries, pages, **kw):
+    inv = Scripted(pages)
+    return run(loc.locate_candidates(entries, inv.fetch, deadline=deadline(), **kw))
+
+
+def test_two_matches_then_a_page_limit_is_a_lower_bound_not_a_total():
+    """Finding 2: ambiguity is kept, but the count is not presented as complete."""
+    first = page(
+        "a.py",
+        [item(1, "A.m", 3, 4), item(2, "A.m", 9, 10)],
+        next_cursor="1",
+    )
+    report = locate_pages(
+        [entry()], [first, page("a.py", [item(3, "A.m", 20, 21)])], max_pages=1
+    )
+    got = report.locations["a.py#A.m"]
+    assert got.status == "multiple_occurrences" and got.start_line is None
+    assert got.occurrence_count == 2 and got.count_kind == "at_least"
+    assert any("lower bound" in x for x in report.limitations)
+
+
+def test_a_complete_scan_gives_an_exact_count():
+    report = locate_pages(
+        [entry()],
+        [page("a.py", [item(1, "A.m", 3, 4), item(2, "A.m", 9, 10)])],
+    )
+    got = report.locations["a.py#A.m"]
+    assert (got.occurrence_count, got.count_kind) == (2, "exact")
+    assert not report.limitations
+
+
+def test_a_scan_that_stopped_early_with_one_seen_is_still_a_lower_bound():
+    first = page("a.py", [item(1, "A.m", 9, 10)], next_cursor="1")
+    report = locate_pages([entry()], [first, page("a.py", [])], max_pages=1)
+    got = report.locations["a.py#A.m"]
+    assert (
+        got.declaration_check == "scan_incomplete" and got.status == "range_unconfirmed"
+    )
+    assert (got.occurrence_count, got.count_kind) == (1, "at_least")
+
+
+def test_no_count_has_no_kind():
+    report, _ = locate([entry()], {"a.py": "unavailable"})
+    got = report.locations["a.py#A.m"]
+    assert got.occurrence_count is None and got.count_kind is None
+    unchecked, _ = locate([entry()], {}, max_files=0)
+    assert unchecked.locations["a.py#A.m"].count_kind is None
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        page("a.py", [item(1, "A.m", 9, 10)], coverage="verified_empty"),
+        page("a.py", [], coverage="verified_empty", next_cursor="1"),
+    ],
+)
+def test_a_verified_empty_inventory_that_lists_or_continues_is_not_evidence(bad):
+    """Finding 4: it must not produce a verified range or a kind."""
+    report = locate_pages([entry()], [bad])
+    got = report.locations["a.py#A.m"]
+    assert got.status == "range_unconfirmed" and got.basis == "stored_span"
+    assert got.declaration_check == "inventory_unavailable"
+    assert got.kind is None and got.occurrence_count is None
+    assert any("unavailable or inconsistent" in x for x in report.limitations)
+
+
+def test_coverage_that_changes_between_pages_is_not_evidence():
+    first = page("a.py", [item(1, "A.m", 9, 10)], next_cursor="1")
+    second = page("a.py", [], coverage="verified_empty")
+    got = locate_pages([entry()], [first, second]).locations["a.py#A.m"]
+    assert got.declaration_check == "inventory_unavailable" and got.kind is None
+
+
+def test_a_kind_without_a_span_is_kept():
+    """Finding 3: the kind was established by a complete scan of one occurrence;
+    only the range is missing."""
+    bare = SymbolEntry("a.py#A.m", "a.py", "A.m", None, None)
+    got = locate_pages(
+        [bare], [page("a.py", [item(1, "A.m", None, None, "method")])]
+    ).locations["a.py#A.m"]
+    assert got.status == "unavailable" and got.start_line is None
+    assert (got.declaration_check, got.occurrence_count, got.count_kind) == (
+        "one_occurrence",
+        1,
+        "exact",
+    )
+    assert (got.kind, got.kind_basis) == ("method", "declaration_inventory")

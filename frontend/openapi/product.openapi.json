@@ -3261,6 +3261,22 @@
             ],
             "title": "Occurrence Count"
           },
+          "occurrence_count_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "exact",
+                  "at_least"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "exact: the total in a complete scan of the recorded declarations. at_least: occurrences observed in a scan that stopped before the inventory ended, so the total may be higher. Null with no count.",
+            "title": "Occurrence Count Kind"
+          },
           "start_line": {
             "anyOf": [
               {
@@ -3273,7 +3289,7 @@
             "title": "Start Line"
           },
           "status": {
-            "description": "verified_range: a complete scan of the file's recorded declarations found one occurrence of this name (unique among the RECORDED declarations when coverage is partial). range_unconfirmed: the range stored for the node, which may be one of several same-named definitions. multiple_occurrences: two or more were found, no single range. unavailable: nothing verified and no stored range.",
+            "description": "verified_range: a complete scan of the file's recorded declarations found one occurrence of this name (unique among the RECORDED declarations when coverage is partial). range_unconfirmed: the range stored for the node, which may be one of several same-named definitions. multiple_occurrences: two or more were found, no single range (the count is a lower bound when occurrence_count_kind is at_least). unavailable: no range could be given; a kind may still be present when a complete scan found one occurrence.",
             "enum": [
               "verified_range",
               "range_unconfirmed",

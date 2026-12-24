@@ -62,6 +62,11 @@ async def run(
     occurrences = body["occurrences"]
     if len(occurrences) > size:
         raise invalid_upstream()
+    # An inventory that says it has nothing cannot list or continue (FR-082).
+    if body["coverage"] in ("verified_empty", "unavailable") and (
+        occurrences or body["next_cursor"] is not None
+    ):
+        raise invalid_upstream()
     out = {
         **body,
         "next_cursor": wrap_cursor(TOOL, repo, gen, filters, body["next_cursor"]),

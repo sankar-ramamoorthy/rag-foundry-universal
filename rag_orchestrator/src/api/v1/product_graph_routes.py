@@ -61,9 +61,22 @@ AdmissionLimits.from_environ()
 # 20 s request deadline, so the caller receives a product answer (a retry hint)
 # rather than a transport timeout. The cold wait is whatever is left of this,
 # capped by the configured cold wait; declaration checks get their own slice.
+#
+# Time is budgeted backwards from the deadline, and EVERY step after the graph
+# is in hand is cut off by it (S1 review, finding 1):
+#   graph wait   up to deadline - 7 s (capped by the configured cold wait);
+#   enrichment   at most 5 s, and never past deadline - 4 s;
+#   commit       whatever is left beyond the final check's reserve; a lookup
+#                that does not finish leaves commit_sha null, with the reason;
+#   final check  the generation recheck is never skipped: it keeps the last 3 s
+#                and, if it cannot finish, the answer is `unavailable`, not a
+#                result nobody confirmed was current.
 REQUEST_DEADLINE_SECONDS = 18.0
 ENRICHMENT_SECONDS = 5.0
-ENRICHMENT_RESERVE_SECONDS = 2.0  # kept for the envelope and the final recheck
+GRAPH_WAIT_HOLDBACK_SECONDS = 7.0  # keeps the approved effective 11 s cold wait
+COMMIT_RESERVE_SECONDS = 1.0
+FINAL_CHECK_RESERVE_SECONDS = 3.0
+BUDGET_RETRY_SECONDS = 5
 
 MAX_QUERY_CHARS = 4_500  # a canonical identity is a path (4,096) plus a symbol
 MAX_PATH_CHARS = 4_096
@@ -96,7 +109,9 @@ class SymbolLocation(BaseModel):
             "declarations when coverage is partial). range_unconfirmed: the range "
             "stored for the node, which may be one of several same-named "
             "definitions. multiple_occurrences: two or more were found, no single "
-            "range. unavailable: nothing verified and no stored range."
+            "range (the count is a lower bound when occurrence_count_kind is "
+            "at_least). unavailable: no range could be given; a kind may still "
+            "be present when a complete scan found one occurrence."
         )
     )
     start_line: Optional[int] = None
@@ -112,6 +127,14 @@ class SymbolLocation(BaseModel):
         "range_mismatch",
     ]
     occurrence_count: Optional[int] = None
+    occurrence_count_kind: Optional[Literal["exact", "at_least"]] = Field(
+        default=None,
+        description=(
+            "exact: the total in a complete scan of the recorded declarations. "
+            "at_least: occurrences observed in a scan that stopped before the "
+            "inventory ended, so the total may be higher. Null with no count."
+        ),
+    )
     inventory_coverage: Optional[
         Literal["partial", "verified_empty", "unavailable"]
     ] = None
@@ -212,12 +235,50 @@ def _product_failure(exc: ProductGraphError) -> ProductFailure:
     return ProductFailure(exc.code, status, exc.message, exc.details)  # type: ignore[arg-type]
 
 
-async def _graph_call(function, *args):
-    """Run blocking graph work off the event loop; surface product outcomes."""
+def _budget_exhausted() -> ProductFailure:
+    return ProductFailure(
+        "unavailable",
+        503,
+        "the request time budget was used up",
+        {"retry_after_seconds": BUDGET_RETRY_SECONDS},
+    )
+
+
+async def _within(deadline: float, make_awaitable):
+    """Await `make_awaitable()` but not past the monotonic `deadline`; running
+    out of time is `unavailable` with a retry hint, never a late answer."""
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise _budget_exhausted()
     try:
-        return await asyncio.to_thread(function, *args)
+        return await asyncio.wait_for(make_awaitable(), timeout=remaining)
+    except asyncio.TimeoutError:
+        raise _budget_exhausted() from None
+
+
+async def _graph_call(function, *args, until: Optional[float] = None):
+    """Run blocking graph work off the event loop; surface product outcomes.
+    With `until` (a monotonic instant) the call is abandoned at that time."""
+    try:
+        if until is None:
+            return await asyncio.to_thread(function, *args)
+        return await _within(until, lambda: asyncio.to_thread(function, *args))
     except ProductGraphError as exc:
         raise _product_failure(exc) from exc
+
+
+async def _commit(repo: str, gen: str, until: float):
+    """The generation's commit, or null with the reason when the lookup cannot
+    finish before `until`. Never raises, never delays past `until`."""
+    remaining = until - monotonic()
+    if remaining > 0:
+        try:
+            return await asyncio.wait_for(
+                envelope.fetch_commit_sha(repo, gen), timeout=remaining
+            )
+        except asyncio.TimeoutError:
+            pass
+    return None, ["commit_sha lookup did not finish within the request time budget"]
 
 
 def _declaration_fetcher(repo: str, gen: str, access: ProductGraphAccess):
@@ -276,6 +337,7 @@ def _candidate(entry: product_graph.SymbolEntry, found) -> SymbolCandidate:
             basis=found.basis,  # type: ignore[arg-type]
             declaration_check=found.declaration_check,  # type: ignore[arg-type]
             occurrence_count=found.occurrence_count,
+            occurrence_count_kind=found.count_kind,  # type: ignore[arg-type]
             inventory_coverage=found.inventory_coverage,  # type: ignore[arg-type]
         ),
     )
@@ -331,23 +393,21 @@ async def symbols(
         after = _decode_cursor(cursor, repo, gen, digest) if cursor else None
 
         access = get_access()
+        graph_wait = max(0.0, deadline - monotonic() - GRAPH_WAIT_HOLDBACK_SECONDS)
+        # The accessor enforces the wait itself; the outer bound is a backstop
+        # for a step it cannot interrupt (the generation lookup).
         graph = await _graph_call(
-            access.acquire,
-            repo,
-            gen,
-            max(
-                0.0,
-                deadline
-                - monotonic()
-                - ENRICHMENT_SECONDS
-                - ENRICHMENT_RESERVE_SECONDS,
-            ),
+            access.acquire, repo, gen, graph_wait, until=monotonic() + graph_wait + 1.0
         )
-        matches = await asyncio.to_thread(_search, graph, needle, where)
+        matches = await _within(
+            deadline - FINAL_CHECK_RESERVE_SECONDS,
+            lambda: asyncio.to_thread(_search, graph, needle, where),
+        )
         page = matches.page(after, limit)
 
         enrich_until = min(
-            monotonic() + ENRICHMENT_SECONDS, deadline - ENRICHMENT_RESERVE_SECONDS
+            monotonic() + ENRICHMENT_SECONDS,
+            deadline - FINAL_CHECK_RESERVE_SECONDS - COMMIT_RESERVE_SECONDS,
         )
         report = await product_graph_location.locate_candidates(
             page, _declaration_fetcher(repo, gen, access), deadline=enrich_until
@@ -360,16 +420,20 @@ async def symbols(
         limitations = [STANDING_LIMITATION, *report.limitations]
         if next_cursor:
             limitations.append(MORE_PAGES)
-        env = await envelope.build(
-            repo,
-            gen,
-            "partial" if (next_cursor or report.limitations) else "complete",
-            limitations,
-            commit_known=False,
+        commit, commit_notes = await _commit(
+            repo, gen, deadline - FINAL_CHECK_RESERVE_SECONDS
+        )
+        env = envelope.EvidenceEnvelope(
+            repo_id=repo,
+            generation_id=gen,
+            commit_sha=commit,
+            coverage="partial" if (next_cursor or report.limitations) else "complete",
+            limitations=[*limitations, *commit_notes],
         )
         # The final recheck: nothing is returned, not even an empty page, for a
-        # generation that is no longer the ready one.
-        await _graph_call(access.ensure_current, repo, gen)
+        # generation that is no longer the ready one. It is never skipped; if it
+        # cannot finish in the time left the answer is `unavailable`.
+        await _graph_call(access.ensure_current, repo, gen, until=deadline)
         return ProductSymbols(
             repo_id=repo,
             generation_id=gen,

@@ -46,6 +46,8 @@ Format: `- [ ] ID [P] [Story] description with path`. `[P]` = can run in paralle
 - [x] T024 Adapter: strict model, tool `find_symbols`, structural-metadata approval field and denial (E1), allow-listed hint key, wrapped cursor, hash and route allowlist, tests E1 to E5 for this tool. `mcp_server/` (the tool count is now six). Measurements and findings: [S1 report](/DOCS/test_results/2026-12-23-578-s1-symbols.md).
 - [ ] T025 Review gate: independent review before merge.
 
+**S1 review (Codex, on dce02cc): architecture accepted; four findings fixed.** Accepted as a documented single-user pilot limitation: the JSON parse stall. Kept: 18 s route budget, effective 11 s cold wait, 12 s retry hint, default-off `structural_metadata_approved`, the revised estimator (provisional). Fixed: deadline enforcement across every step with the final recheck never skipped, `occurrence_count_kind` (exact versus lower bound), kind relayed without a span (regression test uses bodies the real route served), and contradictory-evidence checks on both sides (FR-084). See [the S1 report](/DOCS/test_results/2026-12-23-578-s1-symbols.md), section 8. S2 stays deferred until this focused review.
+
 ## Phase 3: S2 `relationships` and `get_relationships` (NOT STARTED)
 
 - [ ] T030 Land the #572 characterization note first (separate issue; this task only waits for it).

@@ -36,8 +36,11 @@ DESCRIPTION = (
     "scan of that file's recorded declarations found one occurrence (under partial "
     "coverage: unique among the RECORDED declarations only); `range_unconfirmed` is "
     "the range stored for the node, which may be one of several same-named "
-    "definitions; `multiple_occurrences` gives no single range; `unavailable` means "
-    "nothing was verified. `kind` is null unless it was established. Use "
+    "definitions; `multiple_occurrences` gives no single range, and its "
+    "`occurrence_count` is a lower bound when `occurrence_count_kind` is `at_least` "
+    "(the scan stopped early), a total when `exact`; `unavailable` means no range "
+    "could be given. `kind` is null unless a complete scan found one occurrence; it "
+    "can be present even when no range is. Use "
     "`list_declarations` on the file when in doubt. Only indexed code symbols "
     "match: not imports, Markdown, configuration, files or unresolved names. "
     "`limit` defaults to 10 (maximum 50); pass `next_cursor` back as `cursor`."
@@ -69,41 +72,81 @@ def _line_range(loc: dict[str, Any]) -> bool:
     return type(start) is int and type(end) is int and 1 <= start <= end
 
 
+def _no_range(loc: dict[str, Any]) -> bool:
+    return (
+        loc.get("start_line") is None
+        and loc.get("end_line") is None
+        and loc.get("basis") is None
+    )
+
+
+# What each `declaration_check` can coherently carry: the inventory coverage that
+# produced it and the kind of count it may report. A combination outside this
+# table cannot have come from a scan of anything (spec 028 FR-082).
+_CHECKS: dict[str, dict[str, Any]] = {
+    "one_occurrence": {"coverage": {"partial"}, "count": lambda n: n == 1},
+    "multiple_occurrences": {"coverage": {"partial"}, "count": lambda n: n >= 2},
+    "not_in_inventory": {
+        "coverage": {"partial", "verified_empty"},
+        "count": lambda n: n == 0,
+    },
+    "scan_incomplete": {"coverage": {None, "partial"}, "count": lambda n: n in (0, 1)},
+    "not_checked": {"coverage": {None}, "count": None},
+    "inventory_unavailable": {"coverage": {"unavailable"}, "count": None},
+    "range_mismatch": {"coverage": {"partial"}, "count": lambda n: n == 1},
+}
+
+
+def _check_count(loc: dict[str, Any], rule: dict[str, Any]) -> bool:
+    """The count and what it means: a total (`exact`) only from a complete scan,
+    a lower bound (`at_least`) from one that stopped early, none when nothing
+    was scanned."""
+    count, kind, check = (
+        loc.get("occurrence_count"),
+        loc.get("occurrence_count_kind"),
+        loc["declaration_check"],
+    )
+    if rule["count"] is None:
+        return count is None and kind is None
+    if count is None:  # a scan stopped before any page
+        return kind is None and check == "scan_incomplete"
+    if type(count) is not int or not rule["count"](count):
+        return False
+    if check == "scan_incomplete":
+        return kind == "at_least"
+    if check == "multiple_occurrences":
+        return kind in ("exact", "at_least")
+    return kind == "exact"
+
+
 def _check_location(candidate: dict[str, Any]) -> None:
-    """A location the adapter relays must be consistent with its own words."""
+    """A location the adapter relays must be consistent with its own words and
+    with itself."""
     loc = candidate["location"]
     status, check = loc["status"], loc["declaration_check"]
-    has_range = loc.get("start_line") is not None or loc.get("end_line") is not None
-    count = loc.get("occurrence_count")
+    rule = _CHECKS[check]
+    ok = loc.get("inventory_coverage") in rule["coverage"] and _check_count(loc, rule)
+    one = check == "one_occurrence"
     if status == "verified_range":
-        ok = (
-            _line_range(loc)
-            and check == "one_occurrence"
-            and count == 1
-            and loc.get("basis") in ("stored_span", "declaration_inventory")
-            and loc.get("inventory_coverage") in ("partial", "verified_empty")
-        )
+        ok = ok and one and _line_range(loc)
+        ok = ok and loc.get("basis") in ("stored_span", "declaration_inventory")
     elif status == "multiple_occurrences":
-        ok = (
-            not has_range
-            and loc.get("basis") is None
-            and check == "multiple_occurrences"
-            and type(count) is int
-            and count >= 2
-        )
+        ok = ok and check == "multiple_occurrences" and _no_range(loc)
     elif status == "range_unconfirmed":
-        ok = (
-            _line_range(loc)
-            and loc.get("basis") == "stored_span"
-            and check not in ("one_occurrence", "multiple_occurrences")
-        )
-    else:  # unavailable
-        ok = not has_range and loc.get("basis") is None
-    kind, basis = candidate.get("kind"), candidate.get("kind_basis")
-    if kind is not None and not (status == "verified_range" and basis):
-        ok = False  # a kind only comes from an established occurrence
-    if kind is None and basis is not None:
+        ok = ok and _line_range(loc) and loc.get("basis") == "stored_span"
+        ok = ok and check not in ("one_occurrence", "multiple_occurrences")
+    else:  # unavailable: no range could be given
+        ok = ok and _no_range(loc) and check != "multiple_occurrences"
+    if check == "multiple_occurrences" and status != "multiple_occurrences":
         ok = False
+    # A kind is relayed only when one complete scan found one occurrence. It does
+    # not depend on a range: a declaration may have none (nullable in the
+    # declaration contract) and its kind is still established.
+    kind, basis = candidate.get("kind"), candidate.get("kind_basis")
+    if kind is None or basis is None:
+        ok = ok and kind is None and basis is None
+    else:
+        ok = ok and one and status in ("verified_range", "unavailable")
     if not ok:
         raise invalid_upstream()
 
@@ -130,8 +173,27 @@ def _check_candidate(candidate: dict[str, Any], query: str, path: str | None) ->
     _check_location(candidate)
 
 
+def _check_paging(body: dict[str, Any], limit: int, first_page: bool) -> None:
+    """Counts and continuations that cannot both be true. The route serves
+    `limit` candidates while more remain, so a continuation means a full page,
+    and on the first page (nothing before it) no continuation means everything
+    is here."""
+    candidates, count = body["candidates"], body["candidate_count"]
+    more = body.get("next_cursor") is not None
+    if more and (len(candidates) >= count or len(candidates) != limit):
+        raise invalid_upstream()
+    if first_page and len(candidates) != min(limit, count):
+        raise invalid_upstream()
+    if first_page and more != (count > limit):
+        raise invalid_upstream()
+
+
 def check_symbols(
-    body: dict[str, Any], query: str, path: str | None, limit: int
+    body: dict[str, Any],
+    query: str,
+    path: str | None,
+    limit: int,
+    first_page: bool = True,
 ) -> None:
     """Everything the adapter can verify about a /symbols answer without
     trusting it (spec 028 FR-012, FR-082)."""
@@ -145,8 +207,7 @@ def check_symbols(
         "none" if count == 0 else "unique" if count == 1 else "ambiguous"
     ):
         raise invalid_upstream()
-    if body.get("next_cursor") is not None and len(candidates) >= count:
-        raise invalid_upstream()  # a continuation with nothing left to continue
+    _check_paging(body, limit, first_page)
     previous = None
     for candidate in candidates:
         _check_candidate(candidate, query, path)
@@ -189,7 +250,7 @@ async def run(
     body = dump(parse(Symbols, upstream))
     check_identity(body, repo, gen)
     check_envelope(body, repo, gen)
-    check_symbols(body, needle, where, size)
+    check_symbols(body, needle, where, size, upstream_cursor is None)
     out = {
         **body,
         "next_cursor": wrap_cursor(TOOL, repo, gen, filters, body.get("next_cursor")),

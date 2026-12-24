@@ -27,6 +27,7 @@
           "basis": null,
           "declaration_check": "multiple_occurrences",
           "occurrence_count": 2,
+          "occurrence_count_kind": "exact",
           "inventory_coverage": "partial"
         }
       }
@@ -39,7 +40,8 @@
       "commit_sha": null,
       "coverage": "complete",
       "limitations": [
-        "matches are indexed code symbols with an exact, case-sensitive name; a name the index did not extract is not found, and a location is a stored range unless it is marked verified"
+        "matches are indexed code symbols with an exact, case-sensitive name; a name the index did not extract is not found, and a location is a stored range unless it is marked verified",
+        "commit_sha not recorded for this generation"
       ]
     }
   }
