@@ -61,10 +61,10 @@ Format: `- [ ] ID [P] [Story] description with path`. `[P]` = can run in paralle
 - [X] T041 Route (0.14.0) and adapter tool `trace_symbol` (no continuation). `mcp_server/`.
 - [ ] T042 Review gate: by the owner's call (Codex no longer gates slices).
 
-## Phase 5: S4 Closeout (NOT STARTED)
+## Phase 5: S4 Closeout (T050, T051 done; T052 not authorised)
 
-- [ ] T050 Isolated synthetic stack run of all eight tools through stdio (F2): calls, payload bytes, latency, failures, missing evidence, commit and client versions; teardown.
-- [ ] T051 Completion report under `DOCS/test_results/`, `DOCS/status.md`, roadmap pointer, `mcp_server/README.md`.
+- [X] T050 Isolated synthetic stack run of all eight tools through stdio (F2): calls, payload bytes, latency, failures, missing evidence, commit and client versions; teardown.
+- [X] T051 Completion report under `DOCS/test_results/`, `DOCS/status.md`, roadmap pointer, `mcp_server/README.md`.
 - [ ] T052 HTTPX rows (F3) only with the owner's separate authorisation and renewed generation approval; real-client checks and any hosted-model activity only with separate authorisation.
 
 ## Dependencies

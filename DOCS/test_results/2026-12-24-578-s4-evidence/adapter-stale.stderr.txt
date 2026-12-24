@@ -1,0 +1,2 @@
+WARNING foundry_mcp: tool failure: approval_superseded
+WARNING foundry_mcp: tool failure: approval_superseded
