@@ -12,7 +12,7 @@ search over code and documents. Developers and coding agents can read the
 indexed source directly, and reviewers can inspect which passages reached the
 model when it generated an answer.
 
-[Try a three-file example](#quick-start) · [Review the engineering](#engineering-decisions) · [Connect an MCP client](mcp_server/README.md) · [Documentation](DOCS/index.md)
+[Try a three-file example](#quick-start) · [30-minute engineering review](DOCS/engineering-review.md) · [Connect an MCP client](mcp_server/README.md) · [Documentation](DOCS/index.md)
 
 ## See it in action
 
@@ -59,7 +59,9 @@ in agent performance.
 
 ## Engineering decisions
 
-Review three failure modes directly in the code and tests.
+The [engineering review guide](DOCS/engineering-review.md) follows a caller
+question from a database write to an agent's answer. Start with any of these
+three failure modes.
 
 | What could go wrong? | How Foundry handles it | Inspect the evidence |
 | --- | --- | --- |
@@ -134,6 +136,10 @@ For a second check, ask **“What functions are defined in kennel.py?”** in
 **Automatic** mode. For a supported Python file, Foundry can list definitions
 from stored source without a model. Select **Standard RAG** to try the same
 question with retrieval and generation.
+
+The [product API walkthrough](DOCS/product-api-walkthrough.md) includes a
+Python client that pages through the bundled files, reads the call and its
+definition, and stops if the indexed generation changes.
 
 <details>
 <summary>Inspect the same example over HTTP</summary>
