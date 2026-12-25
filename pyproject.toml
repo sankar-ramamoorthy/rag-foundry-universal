@@ -44,6 +44,8 @@ ui = [
 
 [dependency-groups]
 dev = [
+    # CI runs ingestion_service tests from this environment (#608 clones).
+    "GitPython>=3.1.43",
     "httpx>=0.28.1",
     "pre-commit>=4.5.1",
     "pyright>=1.1.407",
