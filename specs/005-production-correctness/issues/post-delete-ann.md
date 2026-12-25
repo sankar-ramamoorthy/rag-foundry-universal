@@ -3,9 +3,10 @@
 Tracking: [#176](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/176)
 (CI symptom: #607)
 
-Status: reproduced on both pgvector versions; **fix proposed 2026-12-25, awaiting
-the owner's approval**. Nothing is implemented. Whether a deployed database has
-ever returned too few rows is not known.
+Status: reproduced on both pgvector versions; **fallback approved by the owner
+2026-12-25**, with the conditions below. Implementation is a separate PR, and
+nothing is deployed. Whether a deployed database has ever returned too few rows
+is not known.
 
 This is a retrieval correctness defect. A filtered search can return nothing
 although matching rows exist, with no error. The existing test that catches it
@@ -52,6 +53,20 @@ On 0.8.1, 12 synthetic churn runs (5,000 to 6,000 vectors deleted, then 60 to
 an exact query, before and after `VACUUM`. That includes re-ingesting identical
 vectors with the planner using HNSW. So the conditions that trigger it in normal
 operation are not established. The observed case is a table emptied and refilled.
+
+## Owner approval and conditions (2026-12-25)
+
+1. The exact-search fallback applies to repository and document retrieval.
+2. The 5 s limit is accepted **provisionally**, subject to performance evidence.
+3. All repository, generation and document filters are preserved.
+4. Legitimate underfill is distinguished from fallback failure.
+5. Observability covers fallback frequency, result counts, latency and timeouts.
+6. The latency estimate below is not a verified upper bound.
+
+For conditions 4 and 5 the implementation records an outcome for every short
+search (confirmed underfill, rows recovered, timed out, failed), returns it to
+the caller as an additive response field, and keeps counters the operator can
+read.
 
 ## Proposed fix
 
@@ -102,9 +117,12 @@ milliseconds; a fallback adds the last column to the first.
 | 40,000 | HNSW | 302 | 304 |
 | document search, none | filter index or scan | 24 | 22 |
 
-The worst case is therefore about twice one search, on a large repository whose
-graph has failed. A document search with no matches scans the table, so its cost
-grows with all chunks, not only documents.
+A fallback adds one exact query to the search that came up short. In these runs
+that was at most about as long again. **This is not a verified upper bound:** it
+rests on one machine, synthetic vectors, one corpus size and no concurrent load.
+The exact query's cost grows with the rows it has to examine, and only the
+statement timeout limits it. A document search with no matches scans the table,
+so its cost grows with all chunks, not only documents.
 
 ### Alternatives not proposed
 
@@ -141,14 +159,11 @@ version, the churn recall runs and the latency table, repeated on the change.
 A healthy search returns exactly what it does now, so no model evaluation is
 proposed.
 
-## Decisions for the owner
+## Still open
 
-1. Approve the fallback, including the 5 s timeout.
-2. Whether document search gets it too (proposed: yes; the cost above is small at
-   this size).
-3. Separately: CI and Compose use the floating `pg15` image, now 1.0.0, while the
-   running database is 0.8.1. Pinning CI to the deployed version would test what
-   runs.
+CI and Compose use the floating `pg15` image, now 1.0.0, while the running
+database is 0.8.1. Pinning CI to the deployed version would test what runs. This
+was not part of the approval.
 
 ## Required work and acceptance
 
