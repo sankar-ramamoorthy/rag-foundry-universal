@@ -1,9 +1,15 @@
 {
   "about": "Foundry's own statement of what it sends to and reads from the investigation service (spec 023, FR-050). Not a copy of the service's contract. tests run it always; scripts/check_investigation_contract.py compares it with the service's private file.",
   "pinned": {
+    "version": "0.13.0-draft",
+    "sha256": "e6ad35319bfb56fc692fd88662cf2fc3e7b106f1cd73b1452aff1ce0c1392ca5",
+    "errata": []
+  },
+  "transition": {
     "version": "0.12.0-draft",
     "sha256": "57fce3a657f66f9d28df071befb5ead48e070a32023570a32df2f4e85bb39205",
-    "errata": []
+    "errata": [],
+    "undeclared": ["Capabilities.features.evidence_pass"]
   },
   "routes": [
     ["post", "/v1/investigations"],
@@ -49,12 +55,16 @@
   "definitions": {
     "Capabilities": {
       "type": "object",
-      "required": ["permitted_repo_ids", "features"],
+      "required": ["contract_version", "features"],
       "properties": {
+        "contract_version": {"type": "string"},
         "permitted_repo_ids": {"type": "array", "items": {"type": "string"}},
         "features": {
           "type": "object",
-          "properties": {"per_request_repository": {"type": "boolean"}}
+          "properties": {
+            "per_request_repository": {"type": "boolean"},
+            "evidence_pass": {"type": "boolean"}
+          }
         }
       }
     },

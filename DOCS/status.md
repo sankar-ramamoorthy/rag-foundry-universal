@@ -34,8 +34,9 @@ before it can be investigated. [Spec 030](/specs/030-investigate-all-repositorie
 and [ADR-062](/DOCS/adr/ADR-062-investigate-repository-eligibility.md) (accepted)
 are approved. Foundry's side is implemented: per-run evidence pass, routes that
 require it, gate forwarding with no list, page and preflight. It is **not
-deployed** and has not run against a PeriAgent runtime that sends the pass
-(PA-10, contract not pinned), so end-to-end acceptance (T060) is open. Until
+deployed** and has not run against a PeriAgent runtime that sends the pass.
+PA-10's contract 0.13.0-draft is pinned (2026-12-24) and its runtime code was
+reviewed, so end-to-end acceptance (T060) is what remains. Until
 then keep the repository list configured. The guarantee is per pass
 ([#598](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/598)).
 

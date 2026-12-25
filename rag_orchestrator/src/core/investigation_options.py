@@ -14,8 +14,8 @@ from pydantic import (
 )
 
 Kind = Literal["ollama", "hosted"]
-# Spec 030: the two contracts accepted during the transition. The second is
-# PA-10's draft and is not yet pinned (tests/contracts/investigation_consumer.json).
+# Spec 030: the two contracts accepted during the transition, both pinned in
+# tests/contracts/investigation_consumer.json.
 LISTED_CONTRACT = "0.12.0-draft"
 UNLISTED_CONTRACT = "0.13.0-draft"
 Value = int | float | str

@@ -1,7 +1,7 @@
 # Tasks: spec 030 (#551)
 
 - [x] T001 Owner approved the design, D5 to D7 and ADR-062 (2026-12-24)
-- [ ] T002 PA-10 takes up R1 to R6; read and pin its final contract
+- [x] T002 PA-10 takes up R1 to R6; read and pin its final contract
 - [x] T010 Pass module and unit tests (FR-010 to FR-012)
 - [x] T011 Pass-enforcing routes (FR-020, FR-022, FR-023; AC-03 to AC-05)
 - [x] T012 Send the pass at submission; canary tests (FR-030, FR-031; AC-08)
@@ -13,7 +13,8 @@
 - [ ] T070 Operator deployment (owner only)
 - [ ] T080 After the transition: drop 0.12.0-draft and require the pass with a list too
 
-T012 and T030: the canaries that need the real runtime (its records and the
-model's requests) belong to T060. The adapter accepts the version string
-`0.13.0-draft`; the consumer contract stays pinned at 0.12.0-draft until the
-owner sends PA-10's committed hash (T002).
+T002: PeriAgent `53886d6`, contract 0.13.0-draft, pinned on 2026-12-24;
+0.12.0-draft stays pinned as the transition file until T080.
+
+T012: the canaries that need the real runtime (its records and the model's
+requests) belong to T060.

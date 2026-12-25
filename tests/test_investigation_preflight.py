@@ -1326,7 +1326,11 @@ def test_the_capabilities_probe_reads_only_the_two_members():
         ).read_text(encoding="utf-8")
     )
     definition = consumer["definitions"]["Capabilities"]
-    assert set(definition["properties"]) == {"permitted_repo_ids", "features"}
+    assert set(definition["properties"]) == {
+        "contract_version",
+        "permitted_repo_ids",
+        "features",
+    }
     assert Draft202012Validator(definition).is_valid(json.loads(body))
     with _Server(body=body) as server:
         # A proxy in the environment must not receive the token.
