@@ -44,20 +44,20 @@ work is in `mcp_server/` plus one CI job. ADR-061 and ADR-063 govern.
 ## Phase 1: Setup
 
 - [ ] T001 Add job `mcp-server-windows` to `.github/workflows/ci.yml` on `windows-latest`, running `uv run --locked pytest tests/unit/test_host.py tests/unit/test_store.py -q` in `mcp_server` (brought forward from 0c so platform code is never unverified; the full Windows run stays in 0c)
-- [ ] T002 [P] Extend `mcp_server/tests/fake_foundry.py` so one `FakeFoundry` serves several repositories, each with its own id, current generation, files and readiness; existing single-repository behaviour and existing tests unchanged
-- [ ] T003 [P] Add `store_data()` and `store_entry()` builders to `mcp_server/tests/store_helpers.py`, following [data-model.md](data-model.md)
+- [X] T002 [P] Extend `mcp_server/tests/fake_foundry.py` so one `FakeFoundry` serves several repositories, each with its own id, current generation, files and readiness; existing single-repository behaviour and existing tests unchanged
+- [X] T003 [P] Add `store_data()` and `store_entry()` builders to `mcp_server/tests/store_helpers.py`, following [data-model.md](data-model.md)
 
 ## Phase 2: Foundational (blocks all stories)
 
-- [ ] T004 Write `mcp_server/tests/unit/test_host.py`: default store path under `XDG_CONFIG_HOME` and `LOCALAPPDATA`; explicit path wins; a lock held by another process times out; atomic replace never exposes partial content to a concurrent reader; on POSIX a store writable by group or others, or owned by another user, is unsafe (FR-010, FR-013, FR-014, FR-016, FR-082)
-- [ ] T005 Implement `mcp_server/src/foundry_mcp/host.py`: the only module with platform branches (paths, bounded exclusive lock with `fcntl` or `msvcrt`, write-flush-rename with bounded retry on Windows, permission check) until T004 passes on Linux and Windows
-- [ ] T006 Write `mcp_server/tests/unit/test_store.py`: a table with one case per invalid input (unknown, missing and wrong-typed field at both levels; duplicate alias, former alias or repository; unsupported or newer schema version; bad origin, UUID, capability set, empty client list, `revoked_at` mismatch; truncated JSON; missing, unreadable or unsafe file), each rejecting the whole store; writer adds one revision and sets `last_change_id`; a change is abandoned if the affected entry differs from the one expected; changing the origin revokes every entry; an alias is never given to a second repository (FR-011, FR-012, FR-014, FR-015, FR-017, FR-018, FR-081, SC-S4)
-- [ ] T007 Implement `mcp_server/src/foundry_mcp/store.py`: strict parse per data-model.md, `read_store()` with bounded local retry only, and `write_store()` under the lock, until T006 passes
-- [ ] T008 [P] Write `mcp_server/tests/unit/test_registry.py`: every tool the server registers has exactly one class in the registry and every registry name is registered, in both modes; an unclassified tool is refused at dispatch (FR-030, FR-031)
-- [ ] T009 Implement `mcp_server/src/foundry_mcp/registry.py` with the classes `approval_status`, `content` and `structure` exactly as the FR-031 table, and make `_respond` in `mcp_server/src/foundry_mcp/server.py` take the tool name and refuse a name without a class (FR-030 to FR-032)
-- [ ] T010 [P] Write `mcp_server/tests/unit/test_scope.py`: effective scope over state, alias restriction and client binding, including a client that reports no name; a restricted or unbound entry is indistinguishable from an absent one (FR-040, FR-041, FR-044)
-- [ ] T011 Implement `mcp_server/src/foundry_mcp/scope.py` (pure functions over a parsed store, a restriction and a client name) until T010 passes
-- [ ] T012 Add `approval_revoked` and `approvals_invalid` with fixed message and recovery text to `mcp_server/src/foundry_mcp/errors.py`, with cases in `mcp_server/tests/unit/test_errors.py`; recovery text holds no identifier and only an alias passed by the caller of the builder (FR-050, FR-054)
+- [X] T004 Write `mcp_server/tests/unit/test_host.py`: default store path under `XDG_CONFIG_HOME` and `LOCALAPPDATA`; explicit path wins; a lock held by another process times out; atomic replace never exposes partial content to a concurrent reader; on POSIX a store writable by group or others, or owned by another user, is unsafe (FR-010, FR-013, FR-014, FR-016, FR-082)
+- [X] T005 Implement `mcp_server/src/foundry_mcp/host.py`: the only module with platform branches (paths, bounded exclusive lock with `fcntl` or `msvcrt`, write-flush-rename with bounded retry on Windows, permission check) until T004 passes on Linux and Windows
+- [X] T006 Write `mcp_server/tests/unit/test_store.py`: a table with one case per invalid input (unknown, missing and wrong-typed field at both levels; duplicate alias, former alias or repository; unsupported or newer schema version; bad origin, UUID, capability set, empty client list, `revoked_at` mismatch; truncated JSON; missing, unreadable or unsafe file), each rejecting the whole store; writer adds one revision and sets `last_change_id`; a change is abandoned if the affected entry differs from the one expected; changing the origin revokes every entry; an alias is never given to a second repository (FR-011, FR-012, FR-014, FR-015, FR-017, FR-018, FR-081, SC-S4)
+- [X] T007 Implement `mcp_server/src/foundry_mcp/store.py`: strict parse per data-model.md, `read_store()` with bounded local retry only, and `write_store()` under the lock, until T006 passes
+- [X] T008 [P] Write `mcp_server/tests/unit/test_registry.py`: every tool the server registers has exactly one class in the registry and every registry name is registered, in both modes; an unclassified tool is refused at dispatch (FR-030, FR-031)
+- [X] T009 Implement `mcp_server/src/foundry_mcp/registry.py` with the classes `approval_status`, `content` and `structure` exactly as the FR-031 table, and make `_respond` in `mcp_server/src/foundry_mcp/server.py` take the tool name and refuse a name without a class (FR-030 to FR-032)
+- [X] T010 [P] Write `mcp_server/tests/unit/test_scope.py`: effective scope over state, alias restriction and client binding, including a client that reports no name; a restricted or unbound entry is indistinguishable from an absent one (FR-040, FR-041, FR-044)
+- [X] T011 Implement `mcp_server/src/foundry_mcp/scope.py` (pure functions over a parsed store, a restriction and a client name) until T010 passes
+- [X] T012 Add `approval_revoked` and `approvals_invalid` with fixed message and recovery text to `mcp_server/src/foundry_mcp/errors.py`, with cases in `mcp_server/tests/unit/test_errors.py`; recovery text holds no identifier and only an alias passed by the caller of the builder (FR-050, FR-054)
 
 **Checkpoint**: store, scope and classification work without the server.
 
@@ -66,10 +66,10 @@ work is in `mcp_server/` plus one CI job. ADR-061 and ADR-063 govern.
 **Goal**: a running adapter serves a newly stored approval on the next call.
 **Independent test**: start with an empty store, write an entry, read, no restart.
 
-- [ ] T013 [US1] Write `mcp_server/tests/integration/test_store_enforcement.py`: empty store starts, offers nine tools and denies every evidence tool with no upstream request and a recovery naming the approve command; an entry written while the server runs is served on the next call; each call reads the store once before any request; `--store` with `--approval` is a startup error (FR-020, FR-021, FR-091)
-- [ ] T014 [US1] In `mcp_server/src/foundry_mcp/__main__.py` add `--store PATH` and `--alias NAME` (repeatable; empty is a startup error), keeping today's behaviour otherwise (FR-041, FR-043, FR-090)
-- [ ] T015 [US1] Introduce a per-call authorisation in `mcp_server/src/foundry_mcp/tools/common.py` with two sources, legacy record and store: it reads the store, reads the client name from `ctx.request_context.session.client_params`, applies scope, checks generation and capability, and returns a grant that `pin()` uses. Legacy mode returns today's codes. Replace `require_structural_approval` in `mcp_server/src/foundry_mcp/tools/find_symbols.py` and `trace_symbol.py` and `get_relationships.py` with the same check, keeping the structural message (FR-020 to FR-023, FR-031, FR-093)
-- [ ] T016 [US1] Build one `ProductClient` per store origin in `mcp_server/src/foundry_mcp/server.py`, replacing it when the stored origin changes (FR-015)
+- [X] T013 [US1] Write `mcp_server/tests/integration/test_store_enforcement.py`: empty store starts, offers nine tools and denies every evidence tool with no upstream request and a recovery naming the approve command; an entry written while the server runs is served on the next call; each call reads the store once before any request; `--store` with `--approval` is a startup error (FR-020, FR-021, FR-091)
+- [X] T014 [US1] In `mcp_server/src/foundry_mcp/__main__.py` add `--store PATH` and `--alias NAME` (repeatable; empty is a startup error), keeping today's behaviour otherwise (FR-041, FR-043, FR-090)
+- [X] T015 [US1] Introduce a per-call authorisation in `mcp_server/src/foundry_mcp/tools/common.py` with two sources, legacy record and store: it reads the store, reads the client name from `ctx.request_context.session.client_params`, applies scope, checks generation and capability, and returns a grant that `pin()` uses. Legacy mode returns today's codes. Replace `require_structural_approval` in `mcp_server/src/foundry_mcp/tools/find_symbols.py` and `trace_symbol.py` and `get_relationships.py` with the same check, keeping the structural message (FR-020 to FR-023, FR-031, FR-093)
+- [X] T016 [US1] Build one `ProductClient` per store origin in `mcp_server/src/foundry_mcp/server.py`, replacing it when the stored origin changes (FR-015)
 
 **Checkpoint**: one stored repository is served live.
 
@@ -78,10 +78,10 @@ work is in `mcp_server/` plus one CI job. ADR-061 and ADR-063 govern.
 **Goal**: several repositories in one session, discoverable within scope.
 **Independent test**: read A, B, C, A in one session.
 
-- [ ] T017 [P] [US2] Write `mcp_server/tests/integration/test_switching.py`: A, B, C, A in one session with no restart and every pin matching its repository (SC-U3); a cursor from A is refused on B (FR-022); `open_repository` without alias opens the only entry and asks for the listing when there are several (FR-043)
-- [ ] T018 [P] [US2] Write `mcp_server/tests/integration/test_discovery.py`: the listing returns only alias, repository, generation, commit and capabilities of entries in scope, makes no upstream request, pages at 20 with maximum 50 under the existing budgets, and refuses a cursor after the store revision or scope changes; with a registration restricted to one of two aliases, every one of the nine tools answers for the other exactly as for a never-approved one; the same for an unbound client (FR-040 to FR-042, FR-044, FR-045, SC-S2, SC-S7)
-- [ ] T019 [US2] Implement `mcp_server/src/foundry_mcp/tools/list_approved_repositories.py` and register it in `server.py` in store mode only (FR-040, FR-045)
-- [ ] T020 [US2] Resolve aliases against effective scope in `mcp_server/src/foundry_mcp/tools/open_repository.py`, and remember per process which aliases were served and at which first generation (FR-043, FR-052)
+- [X] T017 [P] [US2] Write `mcp_server/tests/integration/test_switching.py`: A, B, C, A in one session with no restart and every pin matching its repository (SC-U3); a cursor from A is refused on B (FR-022); `open_repository` without alias opens the only entry and asks for the listing when there are several (FR-043)
+- [X] T018 [P] [US2] Write `mcp_server/tests/integration/test_discovery.py`: the listing returns only alias, repository, generation, commit and capabilities of entries in scope, makes no upstream request, pages at 20 with maximum 50 under the existing budgets, and refuses a cursor after the store revision or scope changes; with a registration restricted to one of two aliases, every one of the nine tools answers for the other exactly as for a never-approved one; the same for an unbound client (FR-040 to FR-042, FR-044, FR-045, SC-S2, SC-S7)
+- [X] T019 [US2] Implement `mcp_server/src/foundry_mcp/tools/list_approved_repositories.py` and register it in `server.py` in store mode only (FR-040, FR-045)
+- [X] T020 [US2] Resolve aliases against effective scope in `mcp_server/src/foundry_mcp/tools/open_repository.py`, and remember per process which aliases were served and at which first generation (FR-043, FR-052)
 
 **Checkpoint**: SC-U3 and SC-S7 hold.
 
@@ -90,8 +90,8 @@ work is in `mcp_server/` plus one CI job. ADR-061 and ADR-063 govern.
 **Goal**: an old snapshot is refused, never redirected.
 **Independent test**: advance the fake's generation, then change the entry.
 
-- [ ] T021 [US3] Write `mcp_server/tests/integration/test_renewal.py`: after the fake moves on, open reports `still_current: false` with the renewal command and no identifier or commit of the new generation; after the entry is renewed, calls with the old pair get `approval_superseded` and no upstream request, and open says the approved generation changed since this session first opened it; a repository with no ready generation is reported at open as `upstream` with `upstream_code` `unavailable` (FR-021, FR-023, FR-024, FR-050, FR-051, SC-S3)
-- [ ] T022 [US3] Implement those results in `mcp_server/src/foundry_mcp/tools/common.py` and `open_repository.py` until T021 passes
+- [X] T021 [US3] Write `mcp_server/tests/integration/test_renewal.py`: after the fake moves on, open reports `still_current: false` with the renewal command and no identifier or commit of the new generation; after the entry is renewed, calls with the old pair get `approval_superseded` and no upstream request, and open says the approved generation changed since this session first opened it; a repository with no ready generation is reported at open as `upstream` with `upstream_code` `unavailable` (FR-021, FR-023, FR-024, FR-050, FR-051, SC-S3)
+- [X] T022 [US3] Implement those results in `mcp_server/src/foundry_mcp/tools/common.py` and `open_repository.py` until T021 passes
 
 **Checkpoint**: no call obtains an unapproved generation.
 
@@ -100,15 +100,15 @@ work is in `mcp_server/` plus one CI job. ADR-061 and ADR-063 govern.
 **Goal**: revocation and damage deny. The commands themselves are 0b.
 **Independent test**: change or damage the store while the server runs.
 
-- [ ] T023 [P] [US4] Write `mcp_server/tests/integration/test_revocation.py`: a revoked entry is refused on the next call; `approval_revoked` only to a caller presenting its identifiers or an alias already served, within restriction and binding, otherwise `denied`; while an upstream request is held open, revoking, narrowing or renewing the entry discards that result, for a success and for an upstream failure (FR-025, FR-052, SC-S3)
-- [ ] T024 [P] [US4] Write `mcp_server/tests/integration/test_invalid_store.py`: each invalid store from T006 makes every one of the nine tools answer `approvals_invalid` or deny, with no upstream request and no store content in the message or log (FR-017, FR-054, SC-S4)
-- [ ] T025 [US4] Implement the revoked handling and the final re-check before a result is returned, in `mcp_server/src/foundry_mcp/server.py` and `tools/common.py`, until T023 and T024 pass (FR-025, FR-026)
+- [X] T023 [P] [US4] Write `mcp_server/tests/integration/test_revocation.py`: a revoked entry is refused on the next call; `approval_revoked` only to a caller presenting its identifiers or an alias already served, within restriction and binding, otherwise `denied`; while an upstream request is held open, revoking, narrowing or renewing the entry discards that result, for a success and for an upstream failure (FR-025, FR-052, SC-S3)
+- [X] T024 [P] [US4] Write `mcp_server/tests/integration/test_invalid_store.py`: each invalid store from T006 makes every one of the nine tools answer `approvals_invalid` or deny, with no upstream request and no store content in the message or log (FR-017, FR-054, SC-S4)
+- [X] T025 [US4] Implement the revoked handling and the final re-check before a result is returned, in `mcp_server/src/foundry_mcp/server.py` and `tools/common.py`, until T023 and T024 pass (FR-025, FR-026)
 
 ## Phase 7: Cross-cutting
 
-- [ ] T026 [P] Write `mcp_server/tests/integration/test_no_writes.py`: run every tool, successfully and failing, and assert the store directory's names, bytes and modification times are unchanged (FR-001, SC-S1)
-- [ ] T027 [P] Write `mcp_server/tests/integration/test_failure_table.py`: one test per row of the FR-050 table, asserting code, `upstream_code` and next step, and that no failure carries an unapproved identifier or commit (FR-050, FR-054, SC-U6)
-- [ ] T028 [P] Add a `--store` stdio session to `mcp_server/tests/integration/test_stdio.py` as a new test: nine tools, nothing planted in the log (spec 027 FR-028)
+- [X] T026 [P] Write `mcp_server/tests/integration/test_no_writes.py`: run every tool, successfully and failing, and assert the store directory's names, bytes and modification times are unchanged (FR-001, SC-S1)
+- [X] T027 [P] Write `mcp_server/tests/integration/test_failure_table.py`: one test per row of the FR-050 table, asserting code, `upstream_code` and next step, and that no failure carries an unapproved identifier or commit (FR-050, FR-054, SC-U6)
+- [X] T028 [P] Add a `--store` stdio session to `mcp_server/tests/integration/test_stdio.py` as a new test: nine tools, nothing planted in the log (spec 027 FR-028)
 - [ ] T029 Run `uv run --locked pytest tests -q` and confirm that no existing test was edited (`git diff origin/main -- mcp_server/tests` shows only new tests, new helpers, T002 and T028), then record in this file the counts and the Windows job result (SC-S5)
 
 ## Traceability
@@ -183,3 +183,30 @@ to T028.
   `mcp`. The names Claude Code and Codex report are **not yet observed**; 0c
   records them before binding by default.
 - The existing adapter suite passes on `main`: 596 passed, 12 skipped.
+
+## Implementation record (2026-12-25)
+
+- Linux: `uv run --locked pytest tests -q` in `mcp_server`: 926 passed, 12
+  skipped (before this work: 596 passed, 12 skipped).
+- No existing test function was edited. Existing test files changed only by
+  additions: `test_errors.py` (T012), `test_stdio.py` (T028), `conftest.py` (a
+  `runtime` fixture) and `fake_foundry.py` (T002).
+- Disabling the final re-check, client binding, the generation check or the
+  unknown-field rule each made tests fail.
+- **T001 is open, and so Windows is unverified.** The job was written but could
+  not be pushed: the agent's GitHub token has no `workflow` scope. T029's
+  Windows result and completion criteria 1 and 2 wait for it.
+
+### Choices made where the documents left room
+
+- **Missing store** denies with `approvals_invalid` (FR-017). Its next step
+  names both `doctor` and `approve`, which covers a first run (user story 1). A
+  valid store with no entries denies with `denied`.
+- **"Already served" (FR-052, FR-054)** means an alias this process has listed
+  or returned a result under. A caller who holds a revoked entry's identifiers
+  but was never given its alias gets `approval_revoked` with `<name>`.
+- **FR-025** discards a result when capabilities change in either direction, or
+  the Foundry origin changes, not only when access narrows.
+- A legacy server offers eight of the nine classified tools.
+- In store mode `open_repository` adds `changed_since_first_open`, and
+  `next_step` when `still_current` is false. Legacy results are unchanged.
