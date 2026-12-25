@@ -4,8 +4,8 @@
 
 **Created**: 2026-12-25
 
-**Status**: Direction approved in principle by the owner; revised 2026-12-25 for
-final acceptance. No implementation is authorised.
+**Status**: Accepted by the owner 2026-12-25. Nothing is implemented or
+activated, and no deployment is authorised.
 
 **Tracking Issue**: #604 (parent #570; feasibility spike #605)
 
@@ -203,7 +203,15 @@ Phase 0 adds no authentication.
   binding prevents accidental reuse only. It is not authentication, and it says
   nothing about the model or destination. No output may call a client, model or
   destination verified. By default `approve` binds to the clients registered by
-  `install`, shows them, and accepts `--client` or `--any-client`.
+  `install`, shows them, and accepts `--client` or `--any-client`. Re-approving
+  or renewing an active entry MUST keep its binding unless one of those options
+  is given; newly registered clients are not added.
+- **FR-046 (expanding an entry's clients)**: When `--any-client` would remove the
+  binding of an existing active entry, the command MUST require an explicit
+  confirmation of that expansion under FR-002. It names the repository and the
+  clients bound now, and states that any client, including one that reports no
+  name, could then receive the entry's content. Confirming a renewal or other
+  change does not confirm it. Declining leaves the entry unchanged.
 - **FR-045**: The listing is paged (default 20, maximum 50) under the same result
   budgets as other listings (spec 027 FR-024, FR-025). Its cursor is bound to the
   store revision and the effective scope.
@@ -330,6 +338,7 @@ record fields, three identifiers, one new client session.
 | SC-S5 | The existing spec 027 and 028 tests pass in legacy mode, changed only where they assert the tool list or count |
 | SC-S6 | Killing a writer at any step leaves a valid store, old or new, and an audit log that does not present an unapplied change as a grant |
 | SC-S7 | With a registration restricted to one of two approved aliases, every tool treats the other as never approved |
+| SC-S8 | No existing entry's client binding widens without its FR-046 confirmation or an explicit `--client`; a renewal after a second client is installed leaves the binding unchanged |
 
 ## Evaluation Evidence
 
@@ -343,7 +352,7 @@ changes (Constitution III). Principle VIII applies in full.
 | OD1 interactive confirmation; no operating-system authentication | FR-002, FR-004 |
 | OD2 no network exposure; SSH tunnel assessed separately | [plan.md](plan.md), Windows connectivity |
 | OD3 legacy compatibility; warn on unknown fields; strict new store | FR-012, FR-053, FR-090 |
-| OD4 client binding, never presented as authentication | FR-044 |
+| OD4 client binding, never presented as authentication | FR-044, FR-046 |
 
 ## Governing References
 

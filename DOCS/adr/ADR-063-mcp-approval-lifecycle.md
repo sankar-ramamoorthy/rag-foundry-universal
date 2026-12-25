@@ -1,8 +1,8 @@
 ---
 title: "ADR-063: MCP approval lifecycle"
 type: adr
-status: proposed
-summary: "Approved in principle 2026-12-25; amended for final acceptance"
+status: accepted
+summary: "Accepted 2026-12-25; takes effect with the Phase 0 release of spec 031"
 date: 2026-12-25
 tags: [mcp, approval, disclosure, usability]
 related:
@@ -21,7 +21,7 @@ the operator. The pilot's form of that record makes routine use expensive. On
 2026-12-25 the owner made friction reduction a first-class product requirement,
 without weakening the controls.
 
-## Decision (proposed)
+## Decision
 
 1. **The client may ask; only the user grants.** No MCP operation creates, widens
    or renews an approval, and no automatically answered prompt may. This

@@ -23,5 +23,6 @@
 | Human grant is not authenticated presence | FR-004; ADR-063 decision 1 |
 | Revocation cannot recall evidence | FR-026; ADR-063 Consequences |
 | T080 and investigation quality kept separate | roadmap AG1-UX |
+| `--any-client` needs explicit confirmation when it expands an approval (acceptance condition) | FR-046, FR-044 (renewal keeps the binding), SC-S8 |
 
-- [ ] Owner accepts spec 031, plan and ADR-063
+- [x] Owner accepts spec 031, plan and ADR-063 (2026-12-25)

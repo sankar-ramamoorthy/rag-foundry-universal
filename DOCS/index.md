@@ -129,7 +129,7 @@ experiment (#276). Accepting it authorizes no implementation by itself.
 
 [ADR-061: MCP adapter architecture and evidence boundary](/DOCS/adr/ADR-061-mcp-adapter-architecture-and-evidence-boundary.md) is accepted for the read-only MCP pilot (spec 027, #571); the package is `mcp_server/`.
 
-[ADR-063: MCP approval lifecycle](/DOCS/adr/ADR-063-mcp-approval-lifecycle.md) is proposed (spec 031, #604); nothing is implemented.
+[ADR-063: MCP approval lifecycle](/DOCS/adr/ADR-063-mcp-approval-lifecycle.md) is accepted (spec 031, #604); nothing is implemented.
 
 [ADR-062: repository eligibility and per-run evidence pass](/DOCS/adr/ADR-062-investigate-repository-eligibility.md) is accepted (spec 030, #551).
 

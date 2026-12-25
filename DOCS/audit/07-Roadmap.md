@@ -294,7 +294,7 @@ focus, not historical completion or issue membership in the workstreams.
   *Status (2026-12-23):* the first, navigation-only increment (MCP-1) is built as [spec 027](../../specs/027-mcp-pilot-tools/spec.md) (#571); it is an interoperability and evidence-delivery pilot, and this value gate is MCP-4 under its frozen [evaluation protocol](../../specs/027-mcp-pilot-tools/evaluation-protocol.md).
   *Update (2026-12-24):* the structural increment (MCP-2, [spec 028](../../specs/028-mcp-structural-navigation/spec.md), #578: `find_symbols`, `get_relationships`, `trace_symbol`, product API 0.14.0) is merged and its isolated synthetic closeout run passed ([report](../test_results/2026-12-24-578-s4-closeout.md)) and the HTTPX rows reproduce on the deployed host ([report](../test_results/2026-12-24-578-t052-httpx-rows.md)); no benefit claim is made, and the value gate remains MCP-4.
   *MCP-3 (2026-12-24):* a read-only [capability assessment](../proposals/2026-12-24-mcp-3-evidence-retrieval-capability-assessment.md) of retrieval separate from answer generation is recorded; MCP-3 and MCP-4 are deferred with no implementation commitment.
-- **AG1-UX — Agent access and usability (#604, proposed 2026-12-25).** Friction
+- **AG1-UX — Agent access and usability (#604, accepted 2026-12-25).** Friction
   reduction is a first-class product requirement (owner, 2026-12-25). Order:
   1. Phase 0, the next major MCP item, ahead of MCP-3 and MCP-4: approval store,
      command line, independent installation

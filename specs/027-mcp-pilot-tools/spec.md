@@ -344,9 +344,9 @@ steps, the tool discovery output and one call to each tool.
 - **FR-021**: The adapter MUST remain independent of the ingestion service, the
   graph internals and the investigation gate.
 
-**Proposed amendments (spec 031, #604)**
+**Accepted amendments, not yet in force (spec 031, #604)**
 
-These record a decision under review. They take effect only when the complete
+Accepted by the owner 2026-12-25. They take effect only when the complete
 Phase 0 release of spec 031 ships; until then the text above is in force.
 
 - **FR-001**: the pilot's five tools are unchanged. The adapter offered eight

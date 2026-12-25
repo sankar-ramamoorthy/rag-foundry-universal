@@ -2,7 +2,7 @@
 title: "MCP approval lifecycle: reducing friction without weakening controls"
 date: 2026-12-25
 type: proposal
-status: proposed
+status: accepted
 tags: [mcp, approval, usability, phase-6]
 related:
   - "[Spec 031](/specs/031-mcp-approval-lifecycle/spec.md)"

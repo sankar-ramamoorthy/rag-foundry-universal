@@ -1,15 +1,15 @@
 # Implementation Plan: MCP Approval Lifecycle
 
-**Spec**: [spec.md](spec.md) | **Issue**: #604 | **Status**: for final review; no
-task list until the spec and ADR-063 are accepted.
+**Spec**: [spec.md](spec.md) | **Issue**: #604 | **Status**: accepted
+2026-12-25. The Phase 0a task list follows in `tasks.md`.
 
 ## Phases and gates
 
 | Phase | Delivers | Entry gate | Exit evidence |
 |---|---|---|---|
-| Review | spec 031, ADR-063 | now | owner acceptance |
+| Review | spec 031, ADR-063 | done | accepted 2026-12-25 |
 | 0a | store, strict schema, locking, live enforcement, effective scope, classification, new codes; legacy mode unchanged | review | SC-U3, U6, SC-S1 to S5, S7 tests |
-| 0b | command line, confirmation, audit, `doctor` | 0a | SC-U5, SC-S6 |
+| 0b | command line, confirmation, audit, `doctor` | 0a | SC-U5, SC-S6, SC-S8 |
 | 0c | versioned release, `install`, client binding defaults, Windows CI, migration notes, README | 0b | SC-U1, U2, U4, U7 to U9 |
 | 1 | approval inside the session | #605 GO, own spec | human-answer evidence per client |
 | 2 | approval management in the Foundry UI | own spec and ADR; authentication for approval writes (#208) | own criteria |

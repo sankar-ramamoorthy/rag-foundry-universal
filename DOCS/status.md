@@ -26,7 +26,7 @@ This is where ADR/issue/PR-numbered detail belongs — `README.md` links
 here rather than embedding it, so the README stays a stable reference
 document.
 
-## MCP approval lifecycle (2026-12-25, approved in principle, under final review)
+## MCP approval lifecycle (2026-12-25, accepted, not implemented)
 
 The approval process of the MCP pilot is being redesigned to remove routine file
 editing and restarts ([spec 031](/specs/031-mcp-approval-lifecycle/spec.md),

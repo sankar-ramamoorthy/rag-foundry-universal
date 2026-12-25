@@ -241,7 +241,7 @@ No retrieval, ranking, chunking, embedding, prompt or generation behaviour chang
 - The product API stays unauthenticated and single-user (ADR-059 access review); nothing here extends that.
 - Slices are delivered and merged in the order in `plan.md`; the owner merges.
 
-## Proposed amendment (spec 031, #604)
+## Accepted amendment, not yet in force (spec 031, #604)
 
 In force only when the complete Phase 0 release of spec 031 ships.
 

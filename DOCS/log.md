@@ -8,7 +8,7 @@ governed.
 
 ## 2026-12-25
 
-Proposed [ADR-063](/DOCS/adr/ADR-063-mcp-approval-lifecycle.md), the MCP approval lifecycle (#604, spec 031). Documentation only.
+Accepted [ADR-063](/DOCS/adr/ADR-063-mcp-approval-lifecycle.md), the MCP approval lifecycle (#604, spec 031). Documentation only.
 
 ## 2026-12-21
 
