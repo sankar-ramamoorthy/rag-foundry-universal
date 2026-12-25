@@ -71,6 +71,19 @@ map "$gate_peer:$gate_route:$gate_listed" $gate_allowed {
     "~^foundry:runtime\.[a-z_]+:0$" 1;
 }
 
+# What is asked of the upstream: the client's raw request target, except for
+# evidence reads when no repository list is configured (spec 030). Those go to
+# the routes that require a per-run pass, so an orchestrator without them
+# answers 404. The repository, operation and query bytes are unchanged.
+map $request_uri $gate_suffix {
+    default "";
+    "~^/v1(?<gate_rest>/repos/.*)$" $gate_rest;
+}
+map $gate_route $gate_forward {
+    default $request_uri;
+    include /etc/nginx/conf.d/forward.inc;
+}
+
 map $gate_route $gate_upstream {
     default "";
     "~^evidence\." "${ORCHESTRATOR_URL}";
@@ -101,7 +114,7 @@ server {
         # whole call: a response that keeps arriving can take longer than this.
         # A model call may take 305 s before its first byte.
         proxy_read_timeout ${GATE_GATEWAY_READ_TIMEOUT};
-        proxy_pass $gate_upstream;
+        proxy_pass $gate_upstream$gate_forward;
     }
 }
 
@@ -123,7 +136,7 @@ server {
         }
         include /etc/nginx/snippets/proxy-common.conf;
         proxy_read_timeout ${GATE_FOUNDRY_SIDE_READ_TIMEOUT};
-        proxy_pass $gate_upstream;
+        proxy_pass $gate_upstream$gate_forward;
     }
 }
 

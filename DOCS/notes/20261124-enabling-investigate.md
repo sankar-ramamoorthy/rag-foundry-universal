@@ -25,7 +25,7 @@ address, token, secret or model, and none is sent to the browser.
 | Variable | Meaning |
 | --- | --- |
 | `INVESTIGATE_BACKEND` | `disabled` (default), `fixture` or `http`. |
-| `INVESTIGATE_RUN_SECRET` | A long random string. It signs run IDs so a run can only be read back through the repository and generation it was started for. Required for any backend. Changing it makes open run IDs unreadable. |
+| `INVESTIGATE_RUN_SECRET` | A long random string. It signs run IDs so a run can only be read back through the repository and generation it was started for, and the per-run evidence passes. Required for any backend. Changing it makes open run IDs unreadable and invalidates passes. |
 | `INVESTIGATION_SERVICE_URL` | Address of the investigation service, reachable from the orchestrator only. `http` backend. |
 | `INVESTIGATION_SERVICE_TOKEN` | Bearer token the service expects. `http` backend. |
 | `INVESTIGATION_MODEL_ALIAS` | Optional. The name of an **approved gateway connection**, used only for submissions that select no connection and model. The React UI selects both for each run. `http` backend. |
@@ -34,6 +34,16 @@ address, token, secret or model, and none is sent to the browser.
 With `http`, if the URL or token is missing the mode stays off and the
 orchestrator logs why. Commented entries for all of these are in
 `.env.example`.
+
+## Which repositories can be investigated
+
+With no repository list, every ready repository is eligible as soon as
+ingestion finishes; nothing is configured or restarted. Each run then carries a
+signed pass that lets it read only its own repository and generation. Setting
+`PERIAGENT_REPO_IDS` restricts Investigate to the listed repositories. The
+settings, the upgrade order and the limits of the pass are in the
+[release guide](/DOCS/deployment/production-docker-compose.md) and
+[spec 030](/specs/030-investigate-all-repositories/spec.md).
 
 ## The model connection
 

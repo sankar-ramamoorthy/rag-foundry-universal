@@ -670,3 +670,40 @@ describe("#557: the context-limit stop names the setting", () => {
     expect(stopReasonLabel("context_exceeded")).toMatch(/default applied/);
   });
 });
+
+describe("#551: repository eligibility", () => {
+  function panel(body: Schemas["InvestigationOptions"]) {
+    window.sessionStorage.clear();
+    render(
+      <InvestigatePanel
+        api={enabledApi({ investigationOptions: vi.fn(async () => ok(body)) })}
+        repoId={REPO_A}
+        generationId={GEN_A}
+        onOpenSource={() => {}}
+        onStale={() => {}}
+        pollMs={1}
+      />,
+    );
+  }
+  const body = menu.body as Schemas["InvestigationOptions"];
+
+  it("treats every repository as eligible when there is no list", async () => {
+    const user = userEvent.setup();
+    panel({ ...body, permitted_repo_ids: null });
+    await user.selectOptions(
+      await screen.findByLabelText("Investigation connection"),
+      "near",
+    );
+    await user.selectOptions(screen.getByLabelText("Investigation model"), "org/chat");
+    await user.type(screen.getByLabelText("Question"), "What changed?");
+    expect(screen.getByText(/Repository eligible/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Investigate" })).toBeEnabled();
+  });
+
+  it("says that the deployment restricts a repository outside the list", async () => {
+    panel({ ...body, permitted_repo_ids: [] });
+    expect(await screen.findByText(/restricts Investigate/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Investigation connection")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Investigate" })).toBeDisabled();
+  });
+});

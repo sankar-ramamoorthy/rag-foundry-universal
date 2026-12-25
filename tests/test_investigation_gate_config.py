@@ -148,7 +148,8 @@ def test_ids_are_lowercase_canonical_uuids_and_citation_ids_cannot_be_dot_segmen
 
 def test_the_upstream_comes_only_from_the_route_label_and_the_environment():
     code = re.sub(r"#[^\n]*", "", TEMPLATE)
-    assert re.findall(r"proxy_pass\s+([^;]+);", code) == ["$gate_upstream"] * 2
+    targets = re.findall(r"proxy_pass\s+([^;]+);", code)
+    assert targets == ["$gate_upstream$gate_forward"] * 2
     upstream_map = code[code.index("map $gate_route $gate_upstream") :]
     upstream_map = upstream_map[: upstream_map.index("\n}")]
     assert set(re.findall(r"\$\{(\w+)\}", upstream_map)) == {
@@ -395,6 +396,17 @@ def test_the_ci_workflow_runs_the_docker_gate_tests_in_their_own_job():
     assert "collect_ignore_glob" in conftest and "gate_docker" in conftest
 
 
+def test_a_missing_list_forwards_evidence_only_to_the_routes_that_need_a_pass():
+    """Spec 030: the wildcard and the pass-enforcing target are written together,
+    by one branch, so one cannot be present without the other."""
+    policy = (GATE / "policy.awk").read_text(encoding="utf-8")
+    branch = policy[policy.index("if (unrestricted) {") :]
+    branch = branch[: branch.index("\n    }")]
+    assert '"repositories.inc"' in branch and '"forward.inc"' in branch
+    assert "/v1/investigation-evidence$gate_suffix" in branch
+    assert "include /etc/nginx/conf.d/forward.inc;" in TEMPLATE
+
+
 # --- rendered ------------------------------------------------------------------------
 
 
@@ -480,7 +492,7 @@ def test_nginx_accepts_the_rendered_configuration(tmp_path):
     shutil.copy(
         GATE / "snippets" / "proxy-common.conf", work / "snippets" / "proxy-common.conf"
     )
-    for table in ("peers", "repositories"):
+    for table in ("peers", "repositories", "forward"):
         (work / "conf.d" / f"{table}.inc").touch()
     (work / "conf.d" / "default.conf").write_text(rendered, encoding="utf-8")
     done = subprocess.run(

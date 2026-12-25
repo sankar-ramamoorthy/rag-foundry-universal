@@ -322,6 +322,30 @@ python3 scripts/investigation_preflight.py --stage infrastructure --policy-file 
 python3 scripts/investigation_preflight.py --stage integrated --policy-file <operator env file>
 ```
 
+Leave `--policy-file` out when no repository list is configured. The script
+prints which mode it expects, `repository list: none` or `configured`.
+
+### Repository eligibility (spec 030)
+
+| `PERIAGENT_REPO_IDS` | Which ready repositories Investigate accepts | What Foundry enforces on an evidence read |
+| --- | --- | --- |
+| unset, empty or `*` | all, with no configuration step | a signed per-run pass for one repository and generation |
+| 1 to 100 IDs | only those | the list at the gate, as before |
+
+With no list the gate forwards the four evidence reads to
+`/v1/investigation-evidence/...`, which requires the pass the orchestrator
+creates for each run. It needs, at the same release, the gate and the
+orchestrator, and a runtime that declares `features.evidence_pass`. A missing
+part makes reads fail or the preflight fail; it does not open access. The pass
+limits what one pass may read, not which run inside the runtime presents it
+(spec 030, "What is not protected"). Rotating `INVESTIGATE_RUN_SECRET`
+invalidates every pass.
+
+To upgrade, deploy gate, orchestrator and frontend with the list still set, then
+the matching runtime, run Investigate once, and only then remove
+`PERIAGENT_REPO_IDS`, recreate the gate and runtime, and repeat both preflight
+stages. To roll back, restore the list first.
+
 | Stage | When | Exit 0 | Exit 3 | Exit 1 |
 | --- | --- | --- | --- | --- |
 | `infrastructure` | gate up, **no runtime attached** | never | its checks passed | any failed or could not run |
@@ -332,10 +356,10 @@ infrastructure success is **not** one: it prints `NOT RUN` for every check that
 needs the runtime. Never treat a nonzero exit as permission to enable.
 
 The script reads only: `docker compose version`, `docker version`, container and
-network inspection, `docker volume inspect`, `docker ps`, and `docker exec` to read two generated gate
+network inspection, `docker volume inspect`, `docker ps`, and `docker exec` to read three generated gate
 files and the runtime's `/proc/net/if_inet6`, check gate health, compare credentials and make one
 `GET /v1/capabilities` from inside the orchestrator, so the token never leaves
-it. It creates, restarts and changes nothing. It prints check names and fixed
+it, and ask the orchestrator for one evidence read without a pass. It creates, restarts and changes nothing. It prints check names and fixed
 reasons, never a credential, environment value, repository ID or container
 output. Credentials are compared as keyed digests with a key used once.
 
@@ -368,12 +392,14 @@ all checks above the line; the integrated stage runs all of them.
 | `token_volume` | token volume mounted **writable** by the model service (it writes the token), no token supplied | `docker exec <llm> sh -c 'test -n "$LLM_GATEWAY_TOKEN" && echo SET; test -f /app/llm_service/.env && echo ENVFILE'` prints nothing (exit status 1 is expected: the last `test -f` fails when there is no file); `docker inspect -f '{{range .Mounts}}{{.Type}} {{.Name}} {{.Destination}} rw={{.RW}}{{println}}{{end}}' <llm>` |
 | `capture_off` | `LLM_PROVIDER_CAPTURE_DIR` unset (FR-044) | `docker exec <llm> sh -c 'test -n "$LLM_PROVIDER_CAPTURE_DIR" && echo ON; test -f /app/llm_service/.env && echo ENVFILE'` prints nothing |
 | `distinct_credentials` | runtime token, gateway caller token and admin secret all present and different (FR-044) | compare the three digests below; do not save or share them |
-| `policy_file` | exactly one `PERIAGENT_REPO_IDS`, 1 to 100 distinct lowercase UUIDs; `PERIAGENT_MEALIE_REPO_ID` unset or empty | read the file |
-| `policy_gate_environment` | same set as the file | `one_env investigation-gate GATE_PERMITTED_REPO_IDS` |
-| `policy_gate_keys` | the generated file is exactly its header and one `<id> 1;` line per entry of the gate's policy, in order, nothing else (indented or not); same set as the file | `docker exec investigation-gate cat /etc/nginx/conf.d/repositories.inc` |
+| `policy_file` | no list (file left out, unassigned, empty or `*`), or one `PERIAGENT_REPO_IDS` of 1 to 100 distinct lowercase UUIDs; `PERIAGENT_MEALIE_REPO_ID` unset or empty | read the file |
+| `policy_gate_environment` | same set as the file, or no list on both sides | `one_env investigation-gate GATE_PERMITTED_REPO_IDS` |
+| `policy_gate_keys` | the generated file is exactly its header and one `<id> 1;` line per entry of the gate's policy, in order, or with no list the one pattern for a canonical ID; same mode and set as the file | `docker exec investigation-gate cat /etc/nginx/conf.d/repositories.inc` |
+| `gate_forwarding` | with no list the file forwards evidence reads to `/v1/investigation-evidence`; with a list it holds only its header | `docker exec investigation-gate cat /etc/nginx/conf.d/forward.inc` |
+| `evidence_enforcement` | the orchestrator answers 403 `EVIDENCE_PASS_REFUSED` to an evidence read with no pass | `docker exec <orch> python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/v1/investigation-evidence/repos/00000000-0000-0000-0000-000000000000/orient')"` must fail with 403 |
 | | **integrated stage only** | |
-| `policy_runtime_environment` | same set as the file | `one_env <runtime> PERIAGENT_REPO_IDS` |
-| `policy_capabilities` | `permitted_repo_ids` is the same set and `features.per_request_repository` is true | the capabilities command below |
+| `policy_runtime_environment` | same set as the file, or no list on both sides | `one_env <runtime> PERIAGENT_REPO_IDS` |
+| `policy_capabilities` | contract version accepted by Foundry and `features.per_request_repository` true; `permitted_repo_ids` is the same set, or with no list it is absent and `features.evidence_pass` is true | the capabilities command below |
 | `orchestrator_url` | `http://investigation-gate:8081` | `one_env <orch> INVESTIGATION_SERVICE_URL` |
 | `runtime_network` | only on the investigation network, alias `periagent`, no endpoint sysctls, gateway, non-loopback IPv6 or published port, capability restrictions below | `docker inspect -f '{{.HostConfig.Privileged}} {{json .HostConfig.CapAdd}} {{json .HostConfig.CapDrop}} {{json .NetworkSettings.Networks}} {{json .NetworkSettings.Ports}}' <runtime>` and `docker exec <runtime> cat /proc/net/if_inet6` |
 | `runtime_token_mount` | exactly the three mounts below with matching volume metadata, token environment as below | `docker inspect -f '{{range .Mounts}}{{.Type}} {{.Name}} {{.Source}} {{.Destination}} rw={{.RW}}{{println}}{{end}}' <runtime>`, then `one_env <runtime> LLM_GATEWAY_TOKEN_DIR` |
@@ -391,7 +417,8 @@ Capabilities. This is the script's own probe, verbatim (a test keeps the two
 identical), so it keeps its safeguards: the token is read inside the container
 and never printed or quoted in an error, a redirect is refused, no proxy is
 used, the answer is read to at most 256 KiB, the call ends after 30 s, and only
-the repository IDs, the per-request flag or a fixed error code is printed.
+the repository IDs, the contract version, two feature flags or a fixed error code
+is printed.
 Do not replace it with `curl` or a shorter script:
 
 ```bash
@@ -421,13 +448,19 @@ def read(url):
     if len(body) > LIMIT:
         return {"error": "too-large"}
     data = json.loads(body.decode("utf-8"))
-    ids = data["permitted_repo_ids"]
+    ids = data.get("permitted_repo_ids")
     uuid = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
-    if not isinstance(ids, list) or len(ids) > 100 or not all(
-            isinstance(i, str) and re.fullmatch(uuid, i) for i in ids):
+    if "permitted_repo_ids" in data and (
+            not isinstance(ids, list) or len(ids) > 100 or not all(
+            isinstance(i, str) and re.fullmatch(uuid, i) for i in ids)):
         return {"error": "bad-shape"}
-    per_request = data["features"].get("per_request_repository") is True
-    return {"ids": ids, "per_request": per_request}
+    version = data.get("contract_version")
+    if version not in ("0.12.0-draft", "0.13.0-draft"):
+        return {"error": "contract"}
+    features = data["features"]
+    return {"ids": ids, "version": version,
+            "per_request": features.get("per_request_repository") is True,
+            "evidence_pass": features.get("evidence_pass") is True}
 
 try:
     if hasattr(signal, "alarm"):
@@ -464,7 +497,8 @@ The integrated stage checks these; Foundry's files do not set them.
 - Mount exactly the following three sources. The integrated check retains
   its original name `runtime_token_mount` and checks the whole list. Leave
   `LLM_GATEWAY_TOKEN` empty and set `LLM_GATEWAY_TOKEN_DIR=/gateway-token`.
-- Take `PERIAGENT_REPO_IDS` from the same operator file as the gate.
+- Take `PERIAGENT_REPO_IDS` from the same operator file as the gate; with no
+  list, the runtime has none either and declares `features.evidence_pass`.
 
 | Destination | Expected source | Access |
 | --- | --- | --- |

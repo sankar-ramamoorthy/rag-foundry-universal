@@ -33,6 +33,7 @@ import httpx
 from pydantic import BaseModel, Field, ValidationError
 
 from src.core.config import get_settings
+from src.core import evidence_pass
 from src.core.investigation_options import Execution, RuntimeCapabilities
 from src.core.investigation import (
     BackendBusy,
@@ -429,6 +430,14 @@ class HttpInvestigationBackend:
     ) -> str:
         if not selection and not self._alias:
             raise BackendRefused("Choose a connection and model for this run.")
+        # A fresh key per user action: a retry by Foundry is never a replay.
+        headers = {"Idempotency-Key": str(uuid4())}
+        secret = get_settings().INVESTIGATE_RUN_SECRET
+        if secret:
+            # Spec 030: what this run may read. In a header only, never the body.
+            headers[evidence_pass.HEADER] = evidence_pass.create(
+                secret, repo_id, generation_id
+            )
         response = await self._request(
             "POST",
             "/v1/investigations",
@@ -442,8 +451,7 @@ class HttpInvestigationBackend:
                 # `stale_generation` before any model call if it differs.
                 "expected_generation_id": generation_id,
             },
-            # A fresh key per user action: a retry by Foundry is never a replay.
-            headers={"Idempotency-Key": str(uuid4())},
+            headers=headers,
         )
         if response.status_code not in (200, 202):
             self._fail(response)

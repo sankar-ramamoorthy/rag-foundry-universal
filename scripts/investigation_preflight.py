@@ -61,6 +61,18 @@ GATE_UPSTREAMS = {
 REVISION_LABEL = "org.opencontainers.image.revision"
 # What the gate's startup hook (gate/policy.awk) writes, and nothing else.
 KEYS_HEADER = "# Validated repository keys\n"
+FORWARD_HEADER = "# Evidence forwarding\n"
+# Spec 030: with no repository list, one pattern for any canonical ID, and every
+# evidence read forwarded to the routes that require a per-run pass.
+_HEX4 = "[0-9a-f]" * 4
+ANY_REPOSITORY_KEY = (
+    f'"~^{_HEX4 * 2}-{_HEX4}-{_HEX4}-{_HEX4}-{_HEX4 * 3}$" 1;\n'
+)
+PASS_FORWARD = (
+    '"~^evidence\\." "/v1/investigation-evidence$gate_suffix";\n'
+)
+CONTRACTS = ("0.12.0-draft", "0.13.0-draft")
+LISTED_CONTRACT = CONTRACTS[0]
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
@@ -141,13 +153,19 @@ def read(url):
     if len(body) > LIMIT:
         return {"error": "too-large"}
     data = json.loads(body.decode("utf-8"))
-    ids = data["permitted_repo_ids"]
+    ids = data.get("permitted_repo_ids")
     uuid = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
-    if not isinstance(ids, list) or len(ids) > 100 or not all(
-            isinstance(i, str) and re.fullmatch(uuid, i) for i in ids):
+    if "permitted_repo_ids" in data and (
+            not isinstance(ids, list) or len(ids) > 100 or not all(
+            isinstance(i, str) and re.fullmatch(uuid, i) for i in ids)):
         return {"error": "bad-shape"}
-    per_request = data["features"].get("per_request_repository") is True
-    return {"ids": ids, "per_request": per_request}
+    version = data.get("contract_version")
+    if version not in ("0.12.0-draft", "0.13.0-draft"):
+        return {"error": "contract"}
+    features = data["features"]
+    return {"ids": ids, "version": version,
+            "per_request": features.get("per_request_repository") is True,
+            "evidence_pass": features.get("evidence_pass") is True}
 
 try:
     if hasattr(signal, "alarm"):
@@ -157,6 +175,28 @@ except Exception:
     print(json.dumps({"error": "unreadable"}))
 """
 
+# Asks the orchestrator, from inside its container, for an evidence read with no
+# pass. Only the fact of the refusal is printed.
+ENFORCEMENT_PROBE = r"""
+import json, sys, urllib.error, urllib.request
+
+try:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        opener.open(sys.argv[1], timeout=10)
+        refused = False
+    except urllib.error.HTTPError as exc:
+        body = json.loads(exc.read(4096).decode("utf-8"))
+        refused = exc.code == 403 and body.get("error_code") == "EVIDENCE_PASS_REFUSED"
+    print(json.dumps({"refused": refused}))
+except Exception:
+    print(json.dumps({"error": "unreadable"}))
+"""
+ENFORCEMENT_URL = (
+    "http://127.0.0.1:8000/v1/investigation-evidence/repos/"
+    "00000000-0000-0000-0000-000000000000/orient"
+)
+
 CAPABILITY_ERRORS = {
     "no-token": "the orchestrator has no investigation service token",
     "unauthorized": "the runtime refused the orchestrator's token",
@@ -164,6 +204,7 @@ CAPABILITY_ERRORS = {
     "too-large": "the answer is larger than 256 KiB",
     "bad-shape": "permitted_repo_ids is not a list of at most 100 repository IDs",
     "unreadable": "the runtime could not be reached or its answer could not be read",
+    "contract": "the runtime's contract version is not one Foundry accepts",
 }
 
 
@@ -207,7 +248,12 @@ def parse_policy(value: str) -> frozenset[str]:
     return frozenset(ids)
 
 
-def read_policy_file(path: Path) -> frozenset[str]:
+def parse_setting(value: str) -> frozenset[str] | None:
+    """None for no list (empty or "*"), else the list, as the gate reads it."""
+    return None if value in ("", "*") else parse_policy(value)
+
+
+def read_policy_file(path: Path) -> frozenset[str] | None:
     try:
         text = path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError):
@@ -224,12 +270,12 @@ def read_policy_file(path: Path) -> frozenset[str]:
                 value = value[1:-1]
             values[found.group(1)].append(value)
     assigned = values["PERIAGENT_REPO_IDS"]
-    require(len(assigned) == 1, "PERIAGENT_REPO_IDS is not assigned exactly once")
+    require(len(assigned) <= 1, "PERIAGENT_REPO_IDS is assigned more than once")
     require(
         not any(values["PERIAGENT_MEALIE_REPO_ID"]),
         "PERIAGENT_MEALIE_REPO_ID must be unset or empty",
     )
-    return parse_policy(assigned[0])
+    return parse_setting(assigned[0]) if assigned else None
 
 
 def environment(container: dict) -> dict[str, str]:
@@ -280,7 +326,7 @@ class Preflight:
     def __init__(
         self,
         stage: str,
-        policy_file: Path,
+        policy_file: Path | None = None,
         *,
         gate: str = "investigation-gate",
         network: str = "foundry-investigation",
@@ -375,15 +421,23 @@ class Preflight:
         return general
 
     @cached_property
-    def operator_policy(self) -> frozenset[str]:
+    def operator_policy(self) -> frozenset[str] | None:
+        """The operator's list; None when the operator configures none."""
+        if self.policy_file is None:
+            return None
         return read_policy_file(self.policy_file)
 
-    def agrees(self, ids: frozenset[str]) -> None:
+    def agrees(self, ids: frozenset[str] | None) -> None:
+        expected = self.operator_policy
+        if expected is None:
+            require(ids is None, "it has a repository list and the operator has none")
+            return
+        if ids is None:
+            raise CheckFailed("it has no repository list and the operator has one")
         require(
-            ids == self.operator_policy,
+            ids == expected,
             "it differs from the operator policy file "
-            f"({len(self.operator_policy - ids)} missing, "
-            f"{len(ids - self.operator_policy)} additional)",
+            f"({len(expected - ids)} missing, {len(ids - expected)} additional)",
         )
 
     # --- compatibility ----------------------------------------------------
@@ -574,14 +628,22 @@ class Preflight:
             values.append(found[name])
         require(len(set(values)) == 3, "two of the three credentials are the same")
 
-    # --- repository policy (FR-052: five sources) -------------------------
+    # --- repository policy (FR-052, spec 030) -----------------------------
 
     def check_policy_file(self):
-        require(self.operator_policy, "the operator policy is empty")
+        # Raises for an unusable file. No list at all is a valid choice.
+        self.operator_policy
+
+    def gate_file(self, name: str) -> str:
+        return self.docker(
+            ["exec", self.gate["Id"], "cat", f"/etc/nginx/conf.d/{name}"]
+        )
+
+    def gate_setting(self) -> str:
+        return environment(self.gate).get("GATE_PERMITTED_REPO_IDS", "")
 
     def check_policy_gate_environment(self):
-        value = environment(self.gate).get("GATE_PERMITTED_REPO_IDS", "")
-        self.agrees(parse_policy(value))
+        self.agrees(parse_setting(self.gate_setting()))
 
     def check_policy_gate_keys(self):
         """The generated file is the validated gate policy, whole and in order.
@@ -589,18 +651,39 @@ class Preflight:
         It is included in an nginx `map` block, so any further line (indented or
         not) would admit another repository: it is compared whole, not searched.
         """
-        value = environment(self.gate).get("GATE_PERMITTED_REPO_IDS", "")
-        parse_policy(value)
-        out = self.docker(
-            ["exec", self.gate["Id"], "cat", "/etc/nginx/conf.d/repositories.inc"]
+        value = self.gate_setting()
+        ids = parse_setting(value)
+        expected = KEYS_HEADER + (
+            ANY_REPOSITORY_KEY
+            if ids is None
+            else "".join(f"{i} 1;\n" for i in value.split(","))
         )
-        expected = KEYS_HEADER + "".join(f"{i} 1;\n" for i in value.split(","))
         require(
-            out == expected,
+            self.gate_file("repositories.inc") == expected,
             "the gate's generated keys are not exactly its validated policy; "
             "recreate the gate",
         )
-        self.agrees(frozenset(value.split(",")))
+        self.agrees(ids)
+
+    def check_gate_forwarding(self):
+        """With no list, evidence reads must go to the routes that need a pass."""
+        ids = parse_setting(self.gate_setting())
+        expected = FORWARD_HEADER + (PASS_FORWARD if ids is None else "")
+        require(
+            self.gate_file("forward.inc") == expected,
+            "the gate does not forward evidence reads as its policy requires; "
+            "rebuild and recreate the gate",
+        )
+        self.agrees(ids)
+
+    def check_evidence_enforcement(self):
+        answer = self.probe(
+            self.service(ORCHESTRATOR_SERVICE), ENFORCEMENT_PROBE, ENFORCEMENT_URL
+        )
+        require(
+            answer.get("refused") is True,
+            "the orchestrator did not refuse an evidence read without a pass",
+        )
 
     def check_policy_runtime_environment(self):
         env = environment(self.runtime)
@@ -608,7 +691,7 @@ class Preflight:
             not env.get("PERIAGENT_MEALIE_REPO_ID", ""),
             "PERIAGENT_MEALIE_REPO_ID must be unset or empty in the runtime",
         )
-        self.agrees(parse_policy(env.get("PERIAGENT_REPO_IDS", "")))
+        self.agrees(parse_setting(env.get("PERIAGENT_REPO_IDS", "")))
 
     def check_policy_capabilities(self):
         answer = self.probe(
@@ -622,7 +705,19 @@ class Preflight:
             answer.get("per_request") is True,
             "features.per_request_repository is not true",
         )
-        ids = answer["ids"]
+        require(answer.get("version") in CONTRACTS, CAPABILITY_ERRORS["contract"])
+        ids = answer.get("ids")
+        if ids is None:
+            require(
+                answer.get("version") != LISTED_CONTRACT,
+                "this contract version requires a repository list",
+            )
+            require(
+                answer.get("evidence_pass") is True,
+                "an unrestricted runtime does not declare features.evidence_pass",
+            )
+            self.agrees(None)
+            return
         require(len(set(ids)) == len(ids), "a repository ID is listed twice")
         self.agrees(frozenset(ids))
 
@@ -755,9 +850,11 @@ CHECKS: tuple[tuple[str, str, bool], ...] = (
     ("token_volume", "the model service can write the token volume", False),
     ("capture_off", "operator-wide capture is off", False),
     ("distinct_credentials", "runtime token, caller token, admin secret differ", False),
-    ("policy_file", "operator policy file is valid", False),
+    ("policy_file", "the operator's repository setting is valid", False),
     ("policy_gate_environment", "gate environment agrees with the policy", False),
     ("policy_gate_keys", "gate's generated keys are its policy, exactly", False),
+    ("gate_forwarding", "gate forwards evidence reads as its policy requires", False),
+    ("evidence_enforcement", "orchestrator refuses a read without a pass", False),
     ("policy_runtime_environment", "runtime environment agrees with the policy", True),
     ("policy_capabilities", "runtime capabilities agree with the policy", True),
     ("orchestrator_url", "the orchestrator reaches the runtime through the gate", True),
@@ -777,6 +874,11 @@ def run(preflight: Preflight, out: Callable[[str], None] = print) -> int:
         f"  gate={preflight.gate_name} network={preflight.network_name} "
         f"volume={preflight.volume}"
     )
+    try:
+        mode = "none" if preflight.operator_policy is None else "configured"
+    except CheckFailed:
+        mode = "unreadable"
+    out(f"  repository list: {mode}")
     failed = ran = 0
     for name, meaning, needs_runtime in CHECKS:
         if needs_runtime and not integrated:
@@ -815,9 +917,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stage", required=True, choices=[INFRASTRUCTURE, INTEGRATED])
     parser.add_argument(
         "--policy-file",
-        required=True,
         type=Path,
-        help="the operator's env file that supplies PERIAGENT_REPO_IDS",
+        help="the operator's env file that supplies PERIAGENT_REPO_IDS; "
+        "leave out when no repository list is configured",
     )
     parser.add_argument("--gate", default="investigation-gate")
     parser.add_argument("--network", default="foundry-investigation")
