@@ -240,3 +240,9 @@ No retrieval, ranking, chunking, embedding, prompt or generation behaviour chang
 - Persisted `start_line` and `end_line` on a node are verified ranges (issue #412) and NULL otherwise; generations written before #412 have NULL ranges and are reported `unavailable`, never inferred. The `symbol_path` column is NULL for every node written by the current assembler and is not used.
 - The product API stays unauthenticated and single-user (ADR-059 access review); nothing here extends that.
 - Slices are delivered and merged in the order in `plan.md`; the owner merges.
+
+## Proposed amendment (spec 031, #604; not in force until its Phase 0 ships)
+
+FR-080: `structural_metadata_approved` becomes the `structure` capability of an
+approval (spec 031 FR-030 to FR-032). Legacy files keep the field and its
+meaning.

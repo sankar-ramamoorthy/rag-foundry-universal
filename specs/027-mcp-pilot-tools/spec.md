@@ -344,6 +344,19 @@ steps, the tool discovery output and one call to each tool.
 - **FR-021**: The adapter MUST remain independent of the ingestion service, the
   graph internals and the investigation gate.
 
+**Proposed amendments (spec 031, #604; not in force until its Phase 0 ships)**
+
+- FR-013: unchanged in rule. "Renew the approval" becomes the renewal of spec
+  031 FR-002, without a restart.
+- FR-016: the record becomes an entry in a per-user store (spec 031 FR-010 to
+  FR-017). The adapter starts without approvals and denies (User Story 1). A file
+  given by `--approval` keeps this requirement as written (spec 031 FR-090).
+- FR-018: the denial rule stands. "No tool MAY enumerate repositories" is
+  replaced by spec 031 FR-040: approved repositories may be listed; no other
+  repository may be named or confirmed.
+- FR-001 and the spec 028 tool count: spec 031 adds
+  `list_approved_repositories`.
+
 **Validation**
 
 - **FR-022**: The adapter MUST validate client inputs: identifiers, paths (no

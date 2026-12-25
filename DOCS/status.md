@@ -26,6 +26,13 @@ This is where ADR/issue/PR-numbered detail belongs — `README.md` links
 here rather than embedding it, so the README stays a stable reference
 document.
 
+## MCP approval lifecycle (2026-12-25, under review)
+
+The approval process of the MCP pilot is being redesigned to remove routine file
+editing and restarts ([spec 031](/specs/031-mcp-approval-lifecycle/spec.md),
+[ADR-063](/DOCS/adr/ADR-063-mcp-approval-lifecycle.md), #604). Specification only:
+the pilot behaves as before.
+
 ## Investigate repository eligibility (2026-12-25, deployed)
 
 Phase 6 A, [#551](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/551).
