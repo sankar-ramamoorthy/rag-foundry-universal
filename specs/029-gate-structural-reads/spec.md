@@ -25,6 +25,8 @@
 
 **Known conflicts**: spec 023 says "four evidence reads" in FR-046 and AC-41, and fixes route counts in AC-40. Admitting more reads contradicts those statements as written. This is not resolved silently: the amendment table below states each change, and the owner accepted the mechanics conditionally (D6).
 
+**Note, 2026-12-24**: [spec 030](../030-investigate-all-repositories/spec.md) (#551, draft) proposes that an empty repository list admit every repository, with reads limited by a per-run pass. If accepted, it supersedes this document's "missing or empty means zero reads" (FR-011), and an operation admitted here must require the pass (spec 030 FR-024).
+
 ## Problem
 
 Through the gate the runtime can today read exactly four things: a repository's orientation, its file list, an exact source range and a path locator, all on the legacy `/v1/repos/{id}/...` routes. It has no way to ask where a symbol is defined, what an identity calls or is called by, or what a bounded trace reaches. Those answers already exist in the product API (symbols, relationships, trace, and the declaration inventory), are deterministic, call no model and are pinned to one generation. They are denied at the gate for two separate reasons, both visible in the source at `359fa57`:
