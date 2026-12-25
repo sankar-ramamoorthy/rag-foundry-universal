@@ -344,6 +344,30 @@ steps, the tool discovery output and one call to each tool.
 - **FR-021**: The adapter MUST remain independent of the ingestion service, the
   graph internals and the investigation gate.
 
+**Accepted amendments, not yet in force (spec 031, #604)**
+
+Accepted by the owner 2026-12-25. They take effect only when the complete
+Phase 0 release of spec 031 ships; until then the text above is in force.
+
+- **FR-001**: the pilot's five tools are unchanged. The adapter offered eight
+  after spec 028 and offers nine after spec 031, which adds
+  `list_approved_repositories`. This spec's recorded results stay as observed.
+- **FR-013**: unchanged in rule. Renewal is spec 031 FR-002, without a restart,
+  and never advances an existing evidence reference (FR-024).
+- **FR-016**: the record becomes an entry in a per-user store (spec 031 FR-010 to
+  FR-018). The adapter starts without approvals and denies. A file given by
+  `--approval` keeps this requirement as written (spec 031 FR-090).
+- **FR-018** is amended to read: "An unapproved repository or generation MUST be
+  denied before any evidence request is made, without revealing whether it
+  exists. A tool MAY list the repositories approved within the effective scope of
+  the current adapter registration (spec 031 FR-040 to FR-045). No tool MAY
+  name, count or confirm any other repository."
+- **FR-026, FR-029**: unchanged. Added diagnostics use the permitted fields only
+  and disclose no unapproved generation identifier, commit or repository
+  information.
+- **FR-027**: unchanged. Spec 031's bounded retry reads the local approval store
+  only; no upstream evidence request is retried automatically.
+
 **Validation**
 
 - **FR-022**: The adapter MUST validate client inputs: identifiers, paths (no
