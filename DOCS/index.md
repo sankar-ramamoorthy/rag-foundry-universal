@@ -237,6 +237,9 @@ Ollama context length), plus a replay tool.
 [Credentials in older model-service logs](/DOCS/deployment/llm-credential-log-exposure.md)
 (#505) is the proposed procedure for finding, rotating and removing them.
 
+[Remediating secrets already stored by ingestion](/DOCS/deployment/secret-remediation-runbook.md)
+is a proposed, unexecuted operator runbook (#609).
+
 `DOCS/releases/` holds production release records. The four API services now
 report `prod-2026-11-17-1447pm` / `e958052`; the
 [Windows Source Navigation API verification](/DOCS/releases/2026-11-17-prod-1447pm-source-navigation-verification.md)

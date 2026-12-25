@@ -38,3 +38,21 @@
   cost on this repository and Mealie before acceptance.
 - File names and formats appear because they are what users read; no detection
   library or design is prescribed.
+
+## Owner review of 2026-12-25: resolution matrix
+
+| Finding | Resolved in |
+|---|---|
+| Whole-file withholding accepted; 5% is a review trigger | SC-004 |
+| Unscreened content reaches no external or model, telemetry, diagnostic service | FR-017 |
+| Temporary workspaces separate from persistent storage | FR-018, SC-009 |
+| Version changes, content identity, provenance on reuse | FR-019 to FR-022, SC-010 |
+| Record: versions, status, coverage counts | FR-014, User Story 4 |
+| Withheld material reaches no embedding or graph construction; verified at boundaries | FR-008, FR-017, SC-008 |
+| Intelligence degradation and investigation quality measured | Evaluation Evidence |
+| Historical remediation issue and runbook | #609, DOCS/deployment/secret-remediation-runbook.md |
+| Identity independent of credentials | FR-023, FR-024, SC-011 |
+| URL credentials: prevention and assessment of existing records | FR-016; #608; runbook |
+| Independent of spec 031 Phase 0; D5 needs a later decision | Non-Goals |
+
+- [ ] Owner accepts spec 026

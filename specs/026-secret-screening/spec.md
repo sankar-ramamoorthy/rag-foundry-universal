@@ -4,10 +4,10 @@
 
 **Created**: 2026-12-21
 
-**Status**: Draft, awaiting owner acceptance. Revised 2026-12-25 (screening
-record and repository URLs: User Story 4, FR-014 to FR-016, SC-006, SC-007).
+**Status**: Draft, awaiting owner acceptance. Revised 2026-12-25 after the
+owner's review. No implementation is authorised.
 
-**Tracking Issue**: #548
+**Tracking Issue**: #548 (related: #608 repository address credentials, #609 historical data remediation)
 
 **Roadmap Context**: Phase 6 (Repository, document, and coding-agent intelligence)
 
@@ -99,9 +99,12 @@ of a deployment (owner ruling D5 of 2026-12-25, #604).
 **Acceptance Scenarios**:
 
 1. **Given** a generation ingested with screening, **When** its record is read,
-   **Then** it names the screening version that covered every path it used.
-2. **Given** a generation ingested before screening, or one for which screening
-   did not complete, **Then** it is reported as not screened, never as screened.
+   **Then** it gives the policy and implementation versions, the completion
+   status and the coverage counts.
+2. **Given** a generation ingested before screening, **Then** it is reported as
+   not screened.
+3. **Given** screening that was interrupted or that failed, **Then** the
+   generation is never served as ready and never reported as screened.
 
 ### Edge Cases
 
@@ -118,8 +121,8 @@ of a deployment (owner ruling D5 of 2026-12-25, #604).
   reach a stored record, response or log.
 - Binary and non-UTF-8 files are skipped as today.
 - An uploaded document that cannot be converted to text is refused as today.
-- Data stored before this change is not cleaned up. It stays until the
-  repository is ingested again.
+- Data stored before this change is not cleaned up by this spec. See #609 and
+  the [remediation runbook](/DOCS/deployment/secret-remediation-runbook.md).
 - Text read by an investigation goes to its model provider. A credential that
   screening misses can reach it.
 
@@ -131,7 +134,9 @@ of a deployment (owner ruling D5 of 2026-12-25, #604).
   Screening passing does not show that content is safe to disclose.
 - Redaction of values. A later issue; this spec withholds whole files.
 - An allow-list for known false positives. A later issue.
-- Cleanup of data already stored (owner decision, 2026-12-21).
+- Cleanup of data already stored (owner decision, 2026-12-21). It is tracked in
+  #609 with a separate runbook.
+- Phase 0 of the MCP approval work (spec 031), which is independent of this spec.
 - Screening the questions users type, model answers, or text outside ingestion.
 - High-entropy string detection as a rule on its own.
 - Changes to the investigation service or the model providers.
@@ -150,10 +155,7 @@ of a deployment (owner ruling D5 of 2026-12-25, #604).
 
 **Known conflicts**: ADR-041 persists text directly on the node. Screening runs
 before that write, so no change to where text is kept. Whether the reuse
-decision (ADR-039) needs a new version identifier is a planning question. The
-repository identifier is derived from the source address, so removing a
-credential from it could change the identity of an existing repository; planning
-must settle that without breaking canonical identity (ADR-031).
+decision (ADR-039) needs a new version identifier is a planning question.
 
 ## Requirements
 
@@ -162,15 +164,12 @@ must settle that without breaking canonical identity (ADR-031).
 Screening:
 
 - **FR-001**: Every file's text MUST be screened before any of it, or anything
-  derived from it, is stored. This covers repository source files in every
-  supported language, repository Markdown, and the extracted text of uploaded
-  documents including converted and OCR text.
+  derived from it, is stored or leaves the ingestion process. This covers
+  repository source files in every supported language, repository Markdown, and
+  the extracted text of uploaded documents including converted and OCR text.
 - **FR-002**: Screening MUST run on every ingestion: first, repeated,
   incremental and forced full.
-- **FR-003**: Reused material MUST NOT bypass screening. A file unchanged since
-  an earlier generation MUST be screened under the current rules, and
-  chunks or vectors reused from a generation that was not screened MUST NOT be
-  carried forward.
+- **FR-003**: Reused material MUST NOT bypass screening (FR-019 to FR-022).
 - **FR-004**: Screening MUST detect at least: private key blocks; recognised key
   and token formats; credentials inside URLs and connection strings; literal
   values given to a name meaning password, secret, token or API key, including
@@ -180,6 +179,25 @@ Screening:
 - **FR-005**: The rules MUST be the same as spec 025's, extended for code and
   prose, so one file is judged the same way on every path.
 - **FR-006**: A file that cannot be screened MUST be withheld.
+
+Where unscreened content may be:
+
+- **FR-017**: Unscreened content, whole or in part, MUST NOT be sent to any other
+  service or model, local or external: not to embedding, summarization,
+  generation, vector storage, telemetry, tracing, error reporting or request
+  capture. It MUST NOT be written to a log or a persistent store. Text extraction
+  needed to obtain the text to screen (conversion, OCR) MUST run within the
+  ingestion service and its own local processes, with no remote processing.
+- **FR-018**: **Temporary workspaces** (the repository clone, the upload spool,
+  conversion and OCR files, memory) necessarily hold unscreened content and are
+  distinct from persistent ingestion storage. They MUST be private to the
+  ingestion service, under a dedicated workspace root that is not backed up,
+  indexed or served, and removed when a run ends, whether it succeeds, fails or
+  is cancelled. Leftovers under that root MUST be removed when the service starts.
+  A removal that fails MUST be recorded without content and retried, not left
+  silently to the operating system. A repository clone, including its Git
+  metadata, is such a workspace. A local source directory supplied by the owner
+  is not one and MUST NOT be changed or deleted.
 
 Action:
 
@@ -214,10 +232,65 @@ Record and source addresses:
   stored or logged, including in failure messages. Today the address is logged
   and saved with the ingestion record as given.
 
+Content identity, versions and reuse:
+
+- **FR-019**: A screening **policy version** (the rules) and **implementation
+  version** (the code applying them) MUST be recorded. A change to either is a
+  different screening.
+- **FR-020**: A file's content identity MUST be a digest of the exact bytes that
+  were screened, taken from the same read that is parsed and stored.
+- **FR-021**: Text, chunks or vectors MAY be reused from an earlier generation
+  only when all hold: the file passed screening in the current run under the
+  current versions; its content identity is unchanged; the earlier generation is
+  recorded as screened; and the existing reuse conditions hold. Otherwise they
+  are derived again. A version change therefore needs no re-embedding of a file
+  that passes again unchanged; nothing is carried from an unscreened generation.
+- **FR-022**: For every stored derived artifact (text, chunk, vector, symbol,
+  relationship, structural fact, summary) it MUST be possible to determine the
+  content identity it came from and that this content passed screening in the
+  generation that serves it. An incremental result MUST equal a clean rebuild
+  (Constitution I), including the removal of everything from a newly withheld
+  file.
+
+Record:
+
+- **FR-014**: Each repository generation, and each uploaded document ingestion,
+  MUST carry a screening record: policy version, implementation version,
+  completion status, and coverage counts (eligible inputs, screened, withheld by
+  reason, not eligible by reason, reused). No record means **not screened**.
+
+  | Status | Meaning | May be served |
+  |---|---|---|
+  | `incomplete` | not every eligible input has a decision | no |
+  | `failed` | the screening mechanism itself failed | no; nothing unscreened is kept |
+  | `completed_with_exclusions` | every eligible input decided; one or more withheld, by detection or because it could not be screened | yes |
+  | `completed_without_detections` | every eligible input screened, nothing withheld | yes |
+
+  `completed_without_detections` means the rules found nothing, not that the
+  content holds no secret. An uploaded document that is withheld records
+  `completed_with_exclusions` and its ingestion fails (FR-009).
+- **FR-015**: The record MUST be readable through a supported read-only route.
+  This spec gives it no effect on any approval or eligibility.
+
+Repository addresses (#608):
+
+- **FR-016**: A credential embedded in a repository source address MUST NOT be
+  stored, logged or returned by any API or user interface, including in failure
+  messages. Today the address is saved with the ingestion record as given, logged
+  at debug level, and returned by the ingestion service's repository list. Cloning
+  may use the credential for the duration of the run only.
+- **FR-023**: Repository identity MUST be derived from the address without
+  authentication material: for HTTP(S), without user information and
+  credential-bearing query parameters; for SSH forms, without a password, keeping
+  the user name. Rotating a credential MUST NOT change identity.
+- **FR-024**: The identifier of a repository whose address holds no credential
+  MUST NOT change. One derived from a credential-bearing address is not silently
+  re-keyed: it is identified and handled by remediation (#609).
+
 Release:
 
-- **FR-013**: Screening of all three paths, the reuse rule and the reporting
-  MUST be released together.
+- **FR-013**: Screening of all three paths, the reuse rule, the record, address
+  handling and the reporting MUST be released together.
 
 ### Key Entities
 
@@ -225,8 +298,8 @@ Release:
   likely credential was found, with a reason and no value.
 - **Refused document**: an uploaded document whose ingestion failed for the same
   reason.
-- **Screening version**: an identifier of the rules in force, recorded with each
-  generation so that reuse can tell screened material from unscreened.
+- **Screening record**: policy and implementation versions, completion status and
+  coverage counts for one generation or document ingestion.
 
 ## Success Criteria
 
@@ -243,8 +316,10 @@ Release:
   and relationships as before this change.
 - **SC-004**: Every withheld file in the test repositories is inspected and
   classed as a real credential, a test fixture or placeholder, or a false
-  positive. If more than 5 percent of code files in either repository are
-  withheld, the owner decides before this spec is considered met.
+  positive. Withholding whole files, including fixtures and placeholders, is
+  accepted. More than 5 percent of code files withheld in either repository
+  triggers an owner review before this spec is considered met; 5 percent is a
+  trigger, not an accepted false-positive rate.
 - **SC-005**: Ingestion of a repository with withheld files completes, and an
   uploaded document refused for a credential leaves no partial records.
 
@@ -253,20 +328,44 @@ Release:
 - **SC-007**: A planted credential in a repository source address appears in no
   database row, API response or log, for a successful and a failed clone.
 
-"Verified" for the purposes of D5 means SC-001 to SC-007 met on the released
-version, with the evidence artifact below.
+- **SC-008**: In tests that record every input to parsers, extractors, graph
+  construction, embedding, vector storage, other services and logging, **no
+  content of a withheld file appears**. Each planted file also carries a unique
+  non-secret marker, so leakage of any part is detected, not only of the secret.
+  Searching stored data for planted credentials is not sufficient evidence.
+- **SC-009**: Killing a run or making removal fail leaves no workspace after the
+  next service start, or a recorded failure.
+- **SC-010**: Changing the policy or implementation version, content, or screening
+  outcome each produces the reuse decision of FR-021, and the incremental result
+  equals a clean rebuild.
+- **SC-011**: Two addresses differing only in credential give one repository
+  identifier; identifiers of credential-free addresses are unchanged.
+
+"Verified" for the purposes of D5 means every success criterion met on the
+released version, with the evidence artifact below.
 
 ## Evaluation Evidence
 
 **Evaluation Required**: Yes.
 
-**Baseline**: the current ingestion, which screens configuration files only.
+**Baseline**: the current ingestion, on the same pinned commits of this
+repository and Mealie.
 
-**Metrics**: planted credentials detected by class and path; files withheld by
-class (real, fixture or placeholder, false positive); symbols and relationships
-before and after on the test repositories.
+**Metrics**:
 
-**Decision Criteria**: all planted credentials detected; SC-003 and SC-004 met.
+- planted credentials detected, by class and path;
+- files withheld, by class (real, fixture or placeholder, false positive);
+- **intelligence lost**: symbols and relationships (by type) removed, calls that
+  become unresolved, files with no declarations;
+- **investigation quality**: a set of representative questions, at least five per
+  repository, including some whose evidence lies in or calls into withheld
+  files, with expected evidence and a judging rule. Questions and rule are frozen
+  before implementation (ADR-054). Compare which expected evidence is reachable
+  in both arms; compare answers only if model runs are separately authorised.
+
+**Decision Criteria**: all planted credentials detected; SC-003, SC-004 and
+SC-008 met. The owner judges the intelligence and investigation losses; they are
+reported even when no threshold is crossed.
 
 **Evidence Artifact**: a report under `DOCS/test_results/`, using test values
 only.
@@ -278,7 +377,8 @@ only.
 - Test files with made-up credentials are withheld. SC-004 measures how much
   that costs before the owner accepts it.
 - Existing repositories need a re-ingestion after deployment.
-- Existing uploaded documents keep their stored text until the owner deletes
-  them. There is no cleanup in this spec.
+- Existing uploaded documents keep their stored text until remediation (#609).
+- No ADR change is expected. Screening precedes the write that ADR-041 governs;
+  planning confirms whether the reuse record needs a note on ADR-039 or ADR-040.
 - The detection method belongs to the plan. The rules from spec 025 are the
   starting point.
