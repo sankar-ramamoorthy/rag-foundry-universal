@@ -43,8 +43,9 @@ from shared.chunkers.selector import ChunkerFactory
 from shared.embedders.factory import get_embedder
 from shared.embedders.input_contract import EMBEDDING_INPUT_CONTRACT
 from src.core.http_vectorstore import HttpVectorStore
-from src.core.codebase.identity import build_repo_id
+from src.core.codebase.identity import build_repo_id, repo_id_as_given
 from src.core.codebase.snapshot_diff import classify as classify_snapshot_diff
+from src.core.repo_address import UnreadableAddress, strip_credentials
 from src.core.repo_naming import derive_repo_identity
 from src.core.codebase.embedding_buffer import EmbeddingBuffer
 from src.core.codebase.language import language_for_path
@@ -58,6 +59,9 @@ SessionLocal = get_sessionmaker()
 router = APIRouter(tags=["codebase_ingest"])
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.DEBUG)
+# #608: GitPython's debug records repeat the clone command and git's stderr. It
+# redacts a user name and password there, but not a token in the query string.
+logging.getLogger("git").setLevel(logging.INFO)
 
 
 # -----------------------------
@@ -611,6 +615,35 @@ def _resolve_reuse_eligibility(
     return prior_generation_id, is_incremental, prior_hashes, config_matches
 
 
+def _clone_repository(git_url: str, target: str) -> str:
+    """Clone into target and return the commit, keeping any credential in
+    the address out of errors, logs and the clone's own config (#608).
+    """
+    import git  # GitPython
+
+    clean_url = strip_credentials(git_url)
+    logger.debug(f"Cloning {clean_url} into {target}")
+    try:
+        cloned = git.Repo.clone_from(git_url, target)
+        if clean_url != git_url:
+            # Removing the directory afterwards can fail.
+            cloned.remotes.origin.set_url(clean_url)
+    except Exception as exc:
+        # git may repeat parts of the address in its message, so with a
+        # credential the message is withheld. "from None" keeps the original
+        # exception out of the traceback.
+        detail = (
+            str(exc)
+            if clean_url == git_url
+            else f"git exit status {getattr(exc, 'status', None)}; output "
+            "withheld because the address holds a credential"
+        )
+        raise RuntimeError(f"Could not clone {clean_url}: {detail}") from None
+    commit_sha = cloned.head.commit.hexsha
+    cloned.close()  # release the git process/pack-file handles
+    return commit_sha
+
+
 # -----------------------------
 # Background ingestion worker
 # -----------------------------
@@ -636,8 +669,11 @@ def _background_ingest_repo(
     try:
         StatusManager(session).mark_running(ingestion_id)
         logger.debug(f"[{ingestion_id}] Starting background ingestion")
+        # #608: only the clone below may see the address as given.
+        clean_url = strip_credentials(git_url) if git_url else None
+        clean_path = strip_credentials(local_path) if local_path else None
         logger.debug(
-            f"[{ingestion_id}] git_url={git_url}, local_path={local_path}, "
+            f"[{ingestion_id}] git_url={clean_url}, local_path={clean_path}, "
             f"provider={provider}, force_full_rebuild={force_full_rebuild}"
         )
 
@@ -645,7 +681,7 @@ def _background_ingest_repo(
         if not repo_id_url:
             raise ValueError("Either git_url or local_path must be provided")
         repo_id = build_repo_id(repo_id_url)
-        logger.debug(f"build_repo_id({repo_id_url}) calculates repo_id = {repo_id}")
+        logger.debug(f"[{ingestion_id}] repo_id = {repo_id}")
 
         # T020/T021/T025/R6 (#196): resolve lineage + FR-006 reuse-gate
         # identity before cloning -- repo_id is a pure function of the
@@ -664,13 +700,8 @@ def _background_ingest_repo(
         # of scope for commit identity).
         commit_sha: str | None = None
         if git_url:
-            import git  # GitPython
-
             temp_dir = tempfile.mkdtemp()
-            logger.debug(f"Cloning {git_url} into {temp_dir}")
-            cloned = git.Repo.clone_from(git_url, temp_dir)
-            commit_sha = cloned.head.commit.hexsha
-            cloned.close()  # release the git process/pack-file handles
+            commit_sha = _clone_repository(git_url, temp_dir)
             repo_path = temp_dir
         else:
             repo_path = str(Path(local_path).resolve())
@@ -806,6 +837,11 @@ def _background_ingest_repo(
         session.close()
 
 
+def _storable(address: str | None) -> str | None:
+    """The address as it may be stored: without its credential (#608)."""
+    return strip_credentials(address) if isinstance(address, str) else None
+
+
 # -----------------------------
 # POST /v1/codebase/ingest-repo
 # -----------------------------
@@ -825,9 +861,18 @@ def ingest_repo(
             status_code=400, detail="Must provide either git_url or local_path"
         )
     repo_id_url: str = git_url or local_path  # type: ignore[assignment]
+    # #608: what is stored never holds a credential; the worker alone gets
+    # the address as given, to clone with.
+    try:
+        metadata = {
+            "git_url": _storable(git_url),
+            "local_path": _storable(local_path),
+            "provider": provider,
+        }
+    except UnreadableAddress as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
 
     ingestion_id = uuid4()
-    metadata = {"git_url": git_url, "local_path": local_path, "provider": provider}
     # Issue #30 Part 5: persist the derived display identity alongside the
     # raw source so it stays queryable; derivation lives in repo_naming.
     identity = derive_repo_identity(metadata)
@@ -837,6 +882,15 @@ def ingest_repo(
     # of document_nodes. This also lets delete_repo find/enumerate this
     # attempt even if the worker never writes a single graph row.
     repo_id = build_repo_id(repo_id_url)
+    earlier_id = repo_id_as_given(repo_id_url)
+    if earlier_id != repo_id and db_utils.list_ingestion_ids_for_repo(earlier_id):
+        # Spec 026 FR-024: reported, never silently re-keyed (#609).
+        logger.warning(
+            f"[{ingestion_id}] Records exist under repository {earlier_id}, "
+            "whose identifier was derived from an address with a credential. "
+            f"They are not moved to {repo_id}; delete that repository and "
+            "rotate the credential (#609)."
+        )
     try:
         submit_ingestion(
             ingestion_id=ingestion_id,
