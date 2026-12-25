@@ -129,6 +129,8 @@ experiment (#276). Accepting it authorizes no implementation by itself.
 
 [ADR-061: MCP adapter architecture and evidence boundary](/DOCS/adr/ADR-061-mcp-adapter-architecture-and-evidence-boundary.md) is accepted for the read-only MCP pilot (spec 027, #571); the package is `mcp_server/`.
 
+[ADR-063: MCP approval lifecycle](/DOCS/adr/ADR-063-mcp-approval-lifecycle.md) is accepted (spec 031, #604); nothing is implemented.
+
 [ADR-062: repository eligibility and per-run evidence pass](/DOCS/adr/ADR-062-investigate-repository-eligibility.md) is accepted (spec 030, #551).
 
 [ADR-060: gateway authentication, approved connections, signed pins and runtime settings](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md)
@@ -236,6 +238,9 @@ inference provider (flattened prompt, options, raw response, effective
 Ollama context length), plus a replay tool.
 [Credentials in older model-service logs](/DOCS/deployment/llm-credential-log-exposure.md)
 (#505) is the proposed procedure for finding, rotating and removing them.
+
+[Remediating secrets already stored by ingestion](/DOCS/deployment/secret-remediation-runbook.md)
+is a proposed, unexecuted operator runbook (#609).
 
 `DOCS/releases/` holds production release records. The four API services now
 report `prod-2026-11-17-1447pm` / `e958052`; the

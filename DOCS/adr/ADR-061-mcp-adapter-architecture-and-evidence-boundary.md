@@ -62,6 +62,11 @@ kept in the spec and plan, not here.
 9. **The adapter's origin is operator-supplied.** It comes from the approval
    record, has no default in code, and is the only origin contacted.
 
+> **Accepted amendment (2026-12-25, [ADR-063](/DOCS/adr/ADR-063-mcp-approval-lifecycle.md); in force only when the complete Phase 0 release of spec 031 ships).**
+> Decision 6 keeps per-generation approval as an interim rule. ADR-063 replaces
+> the one-file form of the record with a user-held store, permits listing
+> approved repositories, and states what removing the interim rule requires.
+
 ## Consequences
 
 - The product API and its MCP consumer evolve together in one repository, so drift

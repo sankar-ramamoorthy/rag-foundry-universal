@@ -240,3 +240,16 @@ No retrieval, ranking, chunking, embedding, prompt or generation behaviour chang
 - Persisted `start_line` and `end_line` on a node are verified ranges (issue #412) and NULL otherwise; generations written before #412 have NULL ranges and are reported `unavailable`, never inferred. The `symbol_path` column is NULL for every node written by the current assembler and is not used.
 - The product API stays unauthenticated and single-user (ADR-059 access review); nothing here extends that.
 - Slices are delivered and merged in the order in `plan.md`; the owner merges.
+
+## Accepted amendment, not yet in force (spec 031, #604)
+
+In force only when the complete Phase 0 release of spec 031 ships.
+
+- **FR-080**: `structural_metadata_approved` becomes the `structure` capability of
+  an approval. The rule stands: without it the three tools refuse, with `denied`,
+  before any request, and the five MCP-1 tools, including file-scoped
+  `list_declarations`, keep working. Legacy files keep the field and its meaning.
+- **FR-081 to FR-093**: unchanged, including graph limitations, budgets and the
+  failure vocabulary.
+- **Tool count**: nine with `list_approved_repositories`. SC-007 and the recorded
+  eight-tool run describe this spec's release and stand.

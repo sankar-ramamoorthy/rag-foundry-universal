@@ -294,6 +294,30 @@ focus, not historical completion or issue membership in the workstreams.
   *Status (2026-12-23):* the first, navigation-only increment (MCP-1) is built as [spec 027](../../specs/027-mcp-pilot-tools/spec.md) (#571); it is an interoperability and evidence-delivery pilot, and this value gate is MCP-4 under its frozen [evaluation protocol](../../specs/027-mcp-pilot-tools/evaluation-protocol.md).
   *Update (2026-12-24):* the structural increment (MCP-2, [spec 028](../../specs/028-mcp-structural-navigation/spec.md), #578: `find_symbols`, `get_relationships`, `trace_symbol`, product API 0.14.0) is merged and its isolated synthetic closeout run passed ([report](../test_results/2026-12-24-578-s4-closeout.md)) and the HTTPX rows reproduce on the deployed host ([report](../test_results/2026-12-24-578-t052-httpx-rows.md)); no benefit claim is made, and the value gate remains MCP-4.
   *MCP-3 (2026-12-24):* a read-only [capability assessment](../proposals/2026-12-24-mcp-3-evidence-retrieval-capability-assessment.md) of retrieval separate from answer generation is recorded; MCP-3 and MCP-4 are deferred with no implementation commitment.
+- **AG1-UX — Agent access and usability (#604, accepted 2026-12-25).** Friction
+  reduction is a first-class product requirement (owner, 2026-12-25). Order:
+  1. Phase 0, the next major MCP item, ahead of MCP-3 and MCP-4: approval store,
+     command line, independent installation
+     ([spec 031](../../specs/031-mcp-approval-lifecycle/spec.md)).
+  2. In parallel: the secret-screening specification (#548, spec 026) and the
+     elicitation spike (#605).
+  3. Approval inside the session, only if #605 passes.
+  4. **Roadmap objective:** approval management in the Foundry UI. It depends on
+     authentication for approval writes (#208).
+  5. Fewer re-approvals: needs #548 released and verified and a separate
+     decision.
+
+  Dependencies reconciled: MCP-4 should measure the product after Phase 0, not
+  pay the old approval cost. MCP-3 stays deferred. #592 and #594 (gate reads)
+  stay unscheduled. T080 (spec 030, #551) is independent, as are #598 and #601.
+  Investigation-quality findings of 2026-12-25 are a separate workstream and are
+  not part of this one. #208 stays deferred as a whole, but is a strategic
+  dependency of item 4 and of any remote use. Spec 026 and spec 031 are
+  independent for Phase 0. Related issues: #608 (credentials in repository
+  addresses), #609 (historical data remediation), #607 (intermittent test).
+
+  This objective is organised here and through issues (#604 and its phases, under
+  #570); it uses no GitHub milestone.
 - **AG2 — Bug-localization benchmark.** Held-out, reproducible issue scenarios (bug report/failing test, known root cause, expected symbol/file, realistic distractors, source revision); compare the same agent with/without RAG-FOUNDRY-UNIVERSAL.
 - **AG3 — Bounded retrieval repair and sufficiency.** Extends **#200** (owned by R, above — AG3 consumes it, does not own it) from structural endpoints to ordinary queries: at most one or a few bounded, targeted follow-ups, never unconstrained recursion. **#207** (deferred below) is reserved for adaptive multi-step investigation only after this measurably fails.
 - **AG4 — Patch-impact analysis** (later, evidence-gated). Given a proposed diff: conservative structural impact plus unknowns; the calling agent still edits and runs tests.
