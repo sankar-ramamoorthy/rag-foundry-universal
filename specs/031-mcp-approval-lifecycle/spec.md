@@ -335,7 +335,7 @@ record fields, three identifiers, one new client session.
 | SC-S2 | No tool output names a repository outside effective scope, beyond FR-052 |
 | SC-S3 | No test obtains evidence from an unapproved generation, including during a concurrent renewal or revocation |
 | SC-S4 | Every invalid-store case denies all |
-| SC-S5 | The existing spec 027 and 028 tests pass in legacy mode, changed only where they assert the tool list or count |
+| SC-S5 | The existing spec 027 and 028 tests pass in legacy mode, changed only where they assert the tool list or count, or (at 0c) the refusal to start with no approval at all, which User Story 1 replaces |
 | SC-S6 | Killing a writer at any step leaves a valid store, old or new, and an audit log that does not present an unapplied change as a grant |
 | SC-S7 | With a registration restricted to one of two approved aliases, every tool treats the other as never approved |
 | SC-S8 | No existing entry's client binding widens without its FR-046 confirmation or an explicit `--client`; a renewal after a second client is installed leaves the binding unchanged |
