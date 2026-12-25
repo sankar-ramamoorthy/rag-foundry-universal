@@ -5,9 +5,19 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 Kind = Literal["ollama", "hosted"]
+# Spec 030: the two contracts accepted during the transition. The second is
+# PA-10's draft and is not yet pinned (tests/contracts/investigation_consumer.json).
+LISTED_CONTRACT = "0.12.0-draft"
+UNLISTED_CONTRACT = "0.13.0-draft"
 Value = int | float | str
 Name = Annotated[str, Field(pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.:+/-]{0,255}$")]
 Money = Annotated[str, Field(pattern=r"^-?[0-9]{1,24}(\.[0-9]{1,20})?$")]
@@ -74,9 +84,25 @@ class RuntimeEndpoint(BaseModel):
 
 
 class RuntimeCapabilities(BaseModel):
-    contract_version: Literal["0.12.0-draft"]
+    contract_version: Literal["0.12.0-draft", "0.13.0-draft"]
     permitted_repo_ids: list[UUID] | None = None
     llm_endpoints: dict[str, dict]
+    features: dict = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _repository_rule(self):
+        present = "permitted_repo_ids" in self.model_fields_set
+        if present and self.permitted_repo_ids is None:
+            raise ValueError("permitted_repo_ids must not be null")
+        if self.contract_version == LISTED_CONTRACT:
+            if not present:
+                raise ValueError("permitted_repo_ids is required")
+        elif present and not self.permitted_repo_ids:
+            raise ValueError("permitted_repo_ids must not be empty")
+        elif not present and self.features.get("evidence_pass") is not True:
+            # "Every repository" is only safe with a runtime that sends the pass.
+            raise ValueError("an unrestricted runtime must support the pass")
+        return self
 
     def public(self, inventory: dict[str, list[str]]) -> InvestigationOptions:
         endpoint = RuntimeEndpoint.model_validate(self.llm_endpoints["foundry"])

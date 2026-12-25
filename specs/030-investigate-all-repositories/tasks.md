@@ -2,13 +2,18 @@
 
 - [x] T001 Owner approved the design, D5 to D7 and ADR-062 (2026-12-24)
 - [ ] T002 PA-10 takes up R1 to R6; read and pin its final contract
-- [ ] T010 Pass module and unit tests (FR-010 to FR-012)
-- [ ] T011 Pass-enforcing routes (FR-020, FR-022, FR-023; AC-03 to AC-05)
-- [ ] T012 Send the pass at submission; canary tests (FR-030, FR-031; AC-08)
-- [ ] T020 Gate modes and forwarding (FR-021, FR-040, FR-041; AC-11, AC-14)
-- [ ] T030 Adapter versions and page (FR-050, FR-060)
-- [ ] T040 Preflight (FR-070, FR-071; AC-13)
-- [ ] T050 Docs, spec 023 dated notes, status
+- [x] T010 Pass module and unit tests (FR-010 to FR-012)
+- [x] T011 Pass-enforcing routes (FR-020, FR-022, FR-023; AC-03 to AC-05)
+- [x] T012 Send the pass at submission; canary tests (FR-030, FR-031; AC-08)
+- [x] T020 Gate modes and forwarding (FR-021, FR-040, FR-041; AC-11, AC-14)
+- [x] T030 Adapter versions and page (FR-050, FR-060)
+- [x] T040 Preflight (FR-070, FR-071; AC-13)
+- [x] T050 Docs, spec 023 dated notes, status
 - [ ] T060 Isolated integration run (AC-01 to AC-15)
 - [ ] T070 Operator deployment (owner only)
 - [ ] T080 After the transition: drop 0.12.0-draft and require the pass with a list too
+
+T012 and T030: the canaries that need the real runtime (its records and the
+model's requests) belong to T060. The adapter accepts the version string
+`0.13.0-draft`; the consumer contract stays pinned at 0.12.0-draft until the
+owner sends PA-10's committed hash (T002).

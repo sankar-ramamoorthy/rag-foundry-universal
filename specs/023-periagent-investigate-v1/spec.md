@@ -209,6 +209,8 @@ is not implemented now.
   again; a request that was never admitted and is sent late is a new
   admission, so only Foundry's expiry (FR-016) protects against it; the
   runtime never sees the ticket; replay needs the runtime's state to persist.
+  *(2026-12-24: Foundry's submission also carries a per-run evidence pass in a
+  header, outside the body and the idempotency comparison; spec 030.)*
 - **FR-018** Repository IDs are canonicalized once, at the product route
   boundary (R1): any UUID representation is converted to the lowercase,
   hyphenated form before lookup, generation check, submission, signing and the
@@ -254,6 +256,8 @@ is not implemented now.
 
 - **FR-035** Foundry MUST consume `permitted_repo_ids` and MUST NOT offer a new
   investigation for a repository that is not listed. It keeps no list of its own.
+  *(2026-12-24, [spec 030](/specs/030-investigate-all-repositories/spec.md):
+  with no list, every ready repository is offered.)*
 - **FR-036** Eligibility (the runtime will accept it) and readiness (Foundry has
   a current generation) MUST be shown as different things; a run needs both.
 - **FR-037** The list is a required member of 0.12.0 capabilities, so an absent
@@ -261,6 +265,8 @@ is not implemented now.
   or denied, and the runtime's refusal is relied on. The list is read when the
   runtime starts; changing it needs a restart, which ends an active run
   `failed` (`interrupted`).
+  *(2026-12-24, spec 030: under a contract that allows it, an absent list means
+  unrestricted, only with `features.evidence_pass`.)*
 - **FR-038** Runs of a repository that is no longer listed stay readable.
 
 ### Partial findings (Phase 5e)
@@ -307,6 +313,8 @@ is not implemented now.
   variants of allowed or refused routes. All four evidence reads require exact policy membership before forwarding.
   No allowed evidence route may cause a
   model to run, directly or indirectly.
+  *(2026-12-24, spec 030: with no list, exact membership is replaced by a
+  per-run pass that the orchestrator enforces.)*
 - **FR-047** The gate MUST keep authentication, cancellation propagation,
   timeouts and request-size behavior as they are without it, MUST NOT retry
   model inference, and MUST NOT log credentials or sensitive content.
@@ -326,6 +334,9 @@ is not implemented now.
   configurations and runtime capabilities. No request-time eligibility call.
   General evidence access, run admission, historical citations, generation
   checks and deferred per-user authorization remain separate.
+  *(2026-12-24, [spec 030](/specs/030-investigate-all-repositories/spec.md):
+  missing, empty or `*` now means no list, not zero reads; evidence reads then
+  require a per-run pass for one repository and generation.)*
 - **FR-053** Before live integration the Foundry adapter MUST bound response
   reads to 524,288 decoded bytes, bound decompression and total elapsed time,
   close on overflow, error or cancellation and preserve error translation.
@@ -369,13 +380,13 @@ accepted by the owner.
 | AC-37 | A never-admitted stale submission ends with no model call and no provider charge, and a new run can start; a failed cancellation is reported and the run ID stays usable to observe and cancel it | FR-015 |
 | AC-38 | Uppercase, braced, `urn:uuid:` and unhyphenated forms of a repository ID are canonicalized once and the same canonical ID reaches the generation check, the submission, the signed run and the status and citation comparisons; a non-UUID is refused 400; a run signed for another repository stays unreadable | FR-018 |
 | AC-40 | 12 routes x 2 sources x 2 listeners yield 12 forwards to the correct upstream exactly once and 36 refusals (404) with zero upstream deliveries. No request chooses its upstream. Credentials reach the upstream unchanged and the gate never adds or replaces them. | FR-041, FR-049 |
-| AC-41 | All four reads forward only listed canonical IDs and preserve query bytes. Other IDs get 404 with zero deliveries. Verify deny-all, malformed startup refusal, addition and removal on recreation and preflight refusal on empty or divergent policy. | FR-052 |
+| AC-41 | All four reads forward only listed canonical IDs and preserve query bytes. Other IDs get 404 with zero deliveries. Verify deny-all, malformed startup refusal, addition and removal on recreation and preflight refusal on empty or divergent policy. *(2026-12-24: the deny-all and empty-policy expectations are replaced by spec 030.)* | FR-052 |
 | AC-42 | Exact cap passes. Excess, chunked, misleading length, compressed, incomplete and slow streams have bounded consumption and time. Verify early close and cancellation. | FR-053 |
 | AC-39 | A completed run with completion `none`, stop reason `foundry_unavailable` and no findings is shown as ended without an answer, worded as Foundry being unable to read the repository's evidence, never as a service outage | FR-001, FR-013 |
 | AC-14 | One unpriced investigation through the gateway ends `completed` with a citation that opens (separately authorized) | first checkpoint |
 | AC-15 | A finished run shows connection, model, elapsed time and stop reason | FR-034 |
 | AC-16 | The three price refusals give three different messages | FR-007 |
-| AC-17 | An unlisted repository is not offered and cannot be submitted; readiness and eligibility are shown separately | FR-035 to FR-037 |
+| AC-17 | An unlisted repository is not offered and cannot be submitted; readiness and eligibility are shown separately. *(2026-12-24: applies when a list is configured; spec 030.)* | FR-035 to FR-037 |
 | AC-18 | Two permitted repositories run one after the other, each citing only its own files; an ineligible one is refused by the runtime | FR-002, FR-035 |
 | AC-19 | A live cancellation ends the run `cancelled` with its accounting | FR-004, FR-030 |
 | AC-20 | With the gateway unavailable or the connection unapproved, the refusal is clear, no run is admitted and Ask behaves as it does without Investigate | FR-003, FR-006 |

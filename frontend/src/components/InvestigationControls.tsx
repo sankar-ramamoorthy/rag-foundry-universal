@@ -216,7 +216,9 @@ export function InvestigationControls({
   const target = targets.find(
     (t) => t.connection === connection && t.model === model,
   );
-  const allowed = menu?.permitted_repo_ids?.includes(repoId);
+  // No list means every ready repository is eligible (spec 030).
+  const list = menu?.permitted_repo_ids;
+  const allowed = list ? list.includes(repoId) : true;
   const controls = target ? menu?.settings_by_kind?.[target.kind] : undefined;
   function refresh() {
     onChoice(null);
@@ -259,7 +261,7 @@ export function InvestigationControls({
       onChoice(undefined);
       return;
     }
-    if (!target || allowed === false || !controls) {
+    if (!target || !allowed || !controls) {
       onChoice(null);
       return;
     }
@@ -329,11 +331,10 @@ export function InvestigationControls({
         <>
           <p className="hint">
             Index ready ·{" "}
-            {allowed === false
-              ? "Repository not permitted for Investigate"
-              : allowed
-                ? "Repository permitted for Investigate"
-                : "Eligibility unknown. The runtime checks at submission."}
+            {allowed
+              ? "Repository eligible for Investigate"
+              : "Not available: this deployment restricts Investigate to listed " +
+                "repositories. The operator can change the list."}
           </p>
           {!targets.length && (
             <p>

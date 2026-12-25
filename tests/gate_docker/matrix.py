@@ -13,7 +13,8 @@ SECOND = "00000000-0000-0000-0000-000000000002"
 HUNDRED = [f"00000000-0000-0000-0000-{i:012x}" for i in range(1, 101)]
 
 # Repository policies that must be refused, by the gate at startup and by the
-# preflight (spec 023, FR-052). Empty is not here: the gate reads it as deny-all.
+# preflight (spec 023, FR-052). Empty and "*" are not here: they mean no list
+# (spec 030).
 MALFORMED_POLICY_CASES = [
     ("uppercase", REPO.upper()),
     ("compact", REPO.replace("-", "")),
@@ -26,6 +27,9 @@ MALFORMED_POLICY_CASES = [
     ("partial", REPO + ",bad"),
     ("syntax", REPO + ";CANARY"),
     ("newline", REPO + "\nCANARY"),
+    ("star-and-id", "*," + REPO),
+    ("two-stars", "**"),
+    ("spaced-star", " * "),
     ("101", ",".join(HUNDRED + [REPO])),
 ]
 MALFORMED_POLICY_IDS = [name for name, _ in MALFORMED_POLICY_CASES]
@@ -93,6 +97,9 @@ ADMIN_AND_OTHER_ROUTES = [
     (8080, "POST", f"/v1/repos/{REPO}/orient"),
     (8080, "GET", f"/v1/repos/{REPO}/source"),
     (8080, "GET", f"/v1/repos/{REPO}/source/files/extra"),
+    # Spec 030: the gate forwards here itself; the runtime cannot ask for it.
+    (8080, "GET", f"/v1/investigation-evidence/repos/{REPO}/orient"),
+    (8080, "GET", f"/v1/investigation-evidence/repos/{REPO}/source/files"),
     (8080, "DELETE", f"/v1/repos/{REPO}"),
     (8080, "POST", "/v1/investigations"),
     (8080, "GET", "/openapi.json"),

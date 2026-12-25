@@ -1,10 +1,12 @@
-"""FR-052 / AC-41: exercise the actual startup hook and all evidence routes."""
+"""FR-052 / AC-41 and spec 030: exercise the actual startup hook and all
+evidence routes, with a repository list and without one."""
 
+import sys
 from uuid import UUID
 
 import pytest
 
-from harness import docker
+from harness import ROOT, docker
 from matrix import (
     HUNDRED,
     MALFORMED_POLICIES,
@@ -14,10 +16,13 @@ from matrix import (
     SECOND,
 )
 
+sys.path.insert(0, str(ROOT / "scripts"))
+import investigation_preflight as preflight  # noqa: E402
+
 OUTSIDE = str(UUID(int=3))
 
 
-def check_reads(lab, host, repo, permitted):
+def check_reads(lab, host, repo, permitted, *, with_pass=False):
     targets = []
     for _, _, target, mock in ROUTES:
         if mock == "orch":
@@ -37,7 +42,15 @@ def check_reads(lab, host, repo, permitted):
     )
     seen = lab.seen_since(mark)
     assert not seen["runtime"] and not seen["llm"]
-    assert [r["target"] for r in seen["orch"]] == (targets if permitted else [])
+    forwarded = targets
+    if with_pass:
+        # Spec 030: same repository, operation and query bytes, on the routes
+        # that require a per-run pass.
+        forwarded = [
+            t.replace("/v1/repos/", "/v1/investigation-evidence/repos/", 1)
+            for t in targets
+        ]
+    assert [r["target"] for r in seen["orch"]] == (forwarded if permitted else [])
     assert [r["status"] for r in results] == [200 if permitted else 404] * 4
 
 
@@ -46,14 +59,43 @@ def test_unlisted_repository_never_forwarded(lab):
     check_reads(lab, "investigation-gate", REPO.upper(), False)
 
 
-@pytest.mark.parametrize("policy", [None, ""])
-def test_missing_or_empty_denies_all(lab, policy):
+@pytest.mark.parametrize("policy", [None, "", "*"], ids=["unset", "empty", "star"])
+def test_no_list_admits_every_canonical_id_and_requires_the_pass(lab, policy):
     try:
-        lab.gate("empty", {}, "gate-empty", policy=policy)
-        check_reads(lab, "gate-empty", REPO, False)
-        check_reads(lab, "gate-empty", OUTSIDE, False)
+        lab.gate("open", {}, "gate-open", policy=policy)
+        # The preflight compares these files whole; they must be what it expects.
+        for name, expected in [
+            ("repositories", preflight.KEYS_HEADER + preflight.ANY_REPOSITORY_KEY),
+            ("forward", preflight.FORWARD_HEADER + preflight.PASS_FORWARD),
+        ]:
+            done = lab.exec("open", "cat", f"/etc/nginx/conf.d/{name}.inc")
+            assert done.stdout == expected, name
+        for repo in (REPO, SECOND, OUTSIDE):
+            check_reads(lab, "gate-open", repo, True, with_pass=True)
+        for spelling in (SECOND.replace("-", ""), "ABCDEF00" + REPO[8:]):
+            check_reads(lab, "gate-open", spelling, False)
+
+        # The other routes are forwarded as before, under their own paths.
+        for client, listener, method, target, mock in [
+            ("c-inv", 8080, "GET", "/v1/gateway/limits", "llm"),
+            ("c-rag", 8081, "GET", "/v1/capabilities", "runtime"),
+        ]:
+            mark = lab.mark(mock)
+            lab.send(
+                client,
+                [
+                    {
+                        "id": 1,
+                        "host": "gate-open",
+                        "port": listener,
+                        "method": method,
+                        "target": target,
+                    }
+                ],
+            )
+            assert [r["target"] for r in lab.seen_since(mark)[mock]] == [target]
     finally:
-        lab.remove("empty")
+        lab.remove("open")
 
 
 def test_policy_recreation(lab):

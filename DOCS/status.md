@@ -26,13 +26,18 @@ This is where ADR/issue/PR-numbered detail belongs — `README.md` links
 here rather than embedding it, so the README stays a stable reference
 document.
 
-## Investigate repository eligibility (2026-12-24, specification only)
+## Investigate repository eligibility (2026-12-24, implemented, not deployed)
 
 Phase 6 A, [#551](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/551).
 A newly ingested repository still needs a list edit and container recreation
 before it can be investigated. [Spec 030](/specs/030-investigate-all-repositories/spec.md)
 and [ADR-062](/DOCS/adr/ADR-062-investigate-repository-eligibility.md) (accepted)
-are approved; not yet implemented or deployed.
+are approved. Foundry's side is implemented: per-run evidence pass, routes that
+require it, gate forwarding with no list, page and preflight. It is **not
+deployed** and has not run against a PeriAgent runtime that sends the pass
+(PA-10, contract not pinned), so end-to-end acceptance (T060) is open. Until
+then keep the repository list configured. The guarantee is per pass
+([#598](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/598)).
 
 ## Read-only MCP pilot (2026-12-23)
 
