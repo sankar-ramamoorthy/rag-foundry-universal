@@ -1,0 +1,17 @@
+import json
+def rows(name):
+    return [json.loads(l) for l in open(name+'.jsonl')]
+a,b=[rows(k)[1]['result'] for k in ('home','wire')]
+assert a==b and len(a['data'])==1 and a['nextCursor'] is None
+s=a['data'][0]
+assert s['name']=='foundry' and s['toolsError'] is None
+assert [r['method'] for r in rows('requests')]==['server/discover','tools/list']
+t={v['name']:v for v in rows('responses')[1]['result']['tools']}
+assert len(t)==5
+for k,v in t.items():
+    for f in ('description','annotations','inputSchema'):
+        assert v[f]==s['tools'][k][f], (k,f,v[f],s['tools'][k][f])
+    print(k,v['annotations']['readOnlyHint'])
+assert t==s['tools']
+print('Exact match')
+json.dump(a,open('inventory.json','w'),indent=2)

@@ -1,0 +1,75 @@
+{
+  "description": "Outgoing CALL edges: one indexed target, one unresolved name, and a withheld endpoint signalled only by limited_visibility.",
+  "request": {
+    "method": "GET",
+    "path": "/v1/product/repos/{repo_id}/relationships"
+  },
+  "status": 200,
+  "body": {
+    "repo_id": "00000000-0000-4000-8000-000000000001",
+    "generation_id": "00000000-0000-4000-8000-000000000002",
+    "commit_sha": null,
+    "anchor": {
+      "canonical_id": "a.py#Client.send",
+      "path": "a.py",
+      "symbol_path": "Client.send"
+    },
+    "direction": "outgoing",
+    "relation_types": [
+      "CALL"
+    ],
+    "total_edges": 2,
+    "edges": [
+      {
+        "from_id": "a.py#Client.send",
+        "relation_type": "CALL",
+        "to_id": "EXTERNAL_SYMBOL:client.request",
+        "from_path": "a.py",
+        "to_path": null,
+        "target_resolution": "unresolved_name",
+        "symbolic_label": "client.request",
+        "stored_record_count": 1,
+        "evidence": {
+          "call_sites": [
+            5
+          ],
+          "call_site_count": 1,
+          "call_sites_truncated": false,
+          "confidence": 0.0
+        }
+      },
+      {
+        "from_id": "a.py#Client.send",
+        "relation_type": "CALL",
+        "to_id": "a.py#Client._send_single_request",
+        "from_path": "a.py",
+        "to_path": "a.py",
+        "target_resolution": "indexed_target",
+        "symbolic_label": null,
+        "stored_record_count": 1,
+        "evidence": {
+          "call_sites": [
+            979
+          ],
+          "call_site_count": 1,
+          "call_sites_truncated": false,
+          "confidence": 1.0
+        }
+      }
+    ],
+    "limited_visibility": true,
+    "next_cursor": null,
+    "envelope": {
+      "schema_version": "1",
+      "repo_id": "00000000-0000-4000-8000-000000000001",
+      "generation_id": "00000000-0000-4000-8000-000000000002",
+      "commit_sha": null,
+      "coverage": "partial",
+      "limitations": [
+        "these are the relationships the index recorded around this entity, not every call or reference that exists; a target marked unresolved is a name the index could not bind, not proof of an external dependency; nothing here says what runs or in what order; read the source at the listed lines for the statement",
+        "some recorded edges are not shown because an endpoint is not available to this operation",
+        "commit_sha not recorded for this generation"
+      ]
+    }
+  }
+}

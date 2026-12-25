@@ -5,16 +5,22 @@ Compare Foundry's investigation adapter with the service's private contract file
     cd rag_orchestrator
     ../.venv/bin/python ../scripts/check_investigation_contract.py <openapi.json>
 
-Exit code 0 only if the file is the pinned one and Foundry is compatible with it,
+Two files are pinned while spec 030's transition lasts: the current contract and
+the previous one, which Foundry still accepts with a repository list.
+
+Exit code 0 only if the file is a pinned one and Foundry is compatible with it,
 1 if it differs or is incompatible, 2 if it cannot be read. It never skips.
 Nothing from the file is printed except route, schema and member names.
 """
 
 import asyncio
+import copy
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 CONSUMER = ROOT / "rag_orchestrator/tests/contracts/investigation_consumer.json"
@@ -23,10 +29,14 @@ for _path in (ROOT, ROOT / "rag_orchestrator", ROOT / "rag_orchestrator/tests"):
         sys.path.insert(0, str(_path))
 
 
+PASS_HEADER = "X-Foundry-Evidence-Pass"
+
+
 def adapter_request():
-    """The body and idempotency key the adapter really sends."""
+    """The body and headers the adapter really sends."""
     import httpx
     import investigation_bodies as bodies  # pyright: ignore[reportMissingImports]
+    from src.core.config import get_settings  # pyright: ignore[reportMissingImports]
     from src.core.investigation_http import HttpInvestigationBackend  # pyright: ignore[reportMissingImports]
 
     sent = []
@@ -41,9 +51,15 @@ def adapter_request():
         bodies.ALIAS,
         transport=httpx.MockTransport(answer),
     )
-    asyncio.run(backend.submit(bodies.REPO, bodies.GEN, "Where is reset?"))
+    # A synthetic secret, so that the adapter sends a pass to be checked.
+    with patch.dict(os.environ, {"INVESTIGATE_RUN_SECRET": "synthetic"}):
+        get_settings.cache_clear()
+        try:
+            asyncio.run(backend.submit(bodies.REPO, bodies.GEN, "Where is reset?"))
+        finally:
+            get_settings.cache_clear()
     (request,) = sent
-    return json.loads(request.content), request.headers["idempotency-key"]
+    return json.loads(request.content), request.headers
 
 
 def _branches(schema, schemas):
@@ -115,12 +131,12 @@ def _member_problems(schemas, consumer):
             yield from _undeclared(definition, schemas[name], schemas, name)
 
 
-def _body_problems(spec, schemas):
+def _body_problems(spec, schemas, pass_declared):
     """What the adapter sends and reads, validated against the file."""
     import investigation_bodies as bodies  # pyright: ignore[reportMissingImports]
     from jsonschema import Draft202012Validator
 
-    request, key = adapter_request()
+    request, headers = adapter_request()
     for name, body in [("SubmitRequest", request), *bodies.examples()]:
         if name not in schemas:
             yield f"schema missing: {name}"
@@ -133,14 +149,17 @@ def _body_problems(spec, schemas):
             where = "/".join(str(p) for p in item.absolute_path)
             yield f"{name}: example invalid at '{where}' ({item.validator})"
     submit = spec.get("paths", {}).get("/v1/investigations", {}).get("post", {})
-    header = next(
-        (p for p in submit.get("parameters", []) if p.get("name") == "Idempotency-Key"),
-        None,
-    )
-    if header is None:
-        yield "the submit route declares no Idempotency-Key"
-    elif not Draft202012Validator(header.get("schema", {})).is_valid(key):
-        yield "the adapter's Idempotency-Key does not match its schema"
+    declared = {
+        p.get("name"): p.get("schema", {})
+        for p in submit.get("parameters", [])
+        if p.get("in") == "header"
+    }
+    wanted = ["Idempotency-Key", *([PASS_HEADER] if pass_declared else [])]
+    for name in wanted:
+        if name not in declared:
+            yield f"the submit route declares no {name}"
+        elif not Draft202012Validator(declared[name]).is_valid(headers.get(name)):
+            yield f"the adapter's {name} does not match its schema"
 
 
 def _vocabulary_problems(schemas, consumer):
@@ -164,13 +183,27 @@ def _vocabulary_problems(schemas, consumer):
         yield f"status without handling: {sorted(statuses)}"
 
 
-def problems(spec, consumer):
+def _without(consumer, undeclared):
+    """`consumer` without the members an older contract does not declare."""
+    consumer = copy.deepcopy(consumer)
+    for dotted in undeclared:
+        name, *path, member = dotted.split(".")
+        node = consumer["definitions"][name]
+        for part in path:
+            node = node["properties"][part]
+        del node["properties"][member]
+    return consumer
+
+
+def problems(spec, consumer, undeclared=()):
     """Every way `spec` disagrees with what Foundry sends and reads."""
+    pass_declared = not undeclared
+    consumer = _without(consumer, undeclared)
     schemas = spec.get("components", {}).get("schemas", {})
     return [
         *_route_problems(spec.get("paths", {}), consumer),
         *_member_problems(schemas, consumer),
-        *_body_problems(spec, schemas),
+        *_body_problems(spec, schemas, pass_declared),
         *_vocabulary_problems(schemas, consumer),
     ]
 
@@ -180,19 +213,22 @@ def main(argv, consumer=None):
         print(__doc__)
         return 2
     consumer = consumer or json.loads(CONSUMER.read_text(encoding="utf-8"))
-    pinned = consumer["pinned"]
+    accepted = [consumer["pinned"], consumer.get("transition")]
     try:
         raw = Path(argv[0]).read_bytes()
     except OSError as exc:
         print(f"FAIL: the contract file cannot be read ({type(exc).__name__})")
         return 2
     digest = hashlib.sha256(raw).hexdigest()
-    if digest != pinned["sha256"]:
-        print(f"FAIL: SHA-256 {digest} is not the pinned {pinned['sha256']}")
+    pinned = next((p for p in accepted if p and p["sha256"] == digest), None)
+    if pinned is None:
+        print(f"FAIL: SHA-256 {digest} is not the pinned {accepted[0]['sha256']}")
         return 1
     spec = json.loads(raw.decode("utf-8"))
     version = spec.get("info", {}).get("version")
-    found = problems(spec, consumer)
+    found = problems(
+        spec, {**consumer, "pinned": pinned}, pinned.get("undeclared", ())
+    )
     if version != pinned["version"]:
         found.append(f"version {version} is not {pinned['version']}")
     for line in found:

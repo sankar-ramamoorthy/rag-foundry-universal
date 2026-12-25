@@ -1,0 +1,11 @@
+models:
+  local:
+    model: ollama/mock-model:latest
+endpoints:
+  mocklocal:
+    provider: ollama
+    api_base: http://host.docker.internal:11434
+    timeout: 120
+fallbacks: {}
+timeouts:
+  default: 120

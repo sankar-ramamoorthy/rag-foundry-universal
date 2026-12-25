@@ -1,0 +1,671 @@
+{
+ "summary": {
+  "tools_listed": [
+   "find_files",
+   "find_symbols",
+   "get_relationships",
+   "list_declarations",
+   "open_repository",
+   "orient_repository",
+   "read_source",
+   "trace_symbol"
+  ],
+  "server": "foundry-mcp",
+  "mcp_sdk": "2.4.1",
+  "calls": 33,
+  "failures_expected_and_unexpected": [
+   {
+    "n": 31,
+    "tool": "get_relationships",
+    "args": {
+     "canonical_id": "pkg/nope.py#x"
+    },
+    "seconds": 0.078,
+    "structured_bytes": 201,
+    "text_bytes": 201,
+    "wire_bytes": 557,
+    "is_error": true,
+    "code": "upstream"
+   },
+   {
+    "n": 32,
+    "tool": "trace_symbol",
+    "args": {
+     "canonical_id": "pkg/client.py#Client.get",
+     "max_depth": 7
+    },
+    "seconds": 0.002,
+    "structured_bytes": 186,
+    "text_bytes": 186,
+    "wire_bytes": 525,
+    "is_error": true,
+    "code": "invalid_request"
+   },
+   {
+    "n": 33,
+    "tool": "get_relationships",
+    "args": {
+     "canonical_id": "EXTERNAL_SYMBOL:client.request"
+    },
+    "seconds": 0.095,
+    "structured_bytes": 201,
+    "text_bytes": 201,
+    "wire_bytes": 557,
+    "is_error": true,
+    "code": "upstream"
+   }
+  ],
+  "max_structured_bytes": 3299,
+  "max_wire_bytes": 7068,
+  "max_seconds": 1.087,
+  "checks_passed": 27,
+  "checks_total": 27
+ },
+ "checks": [
+  {
+   "check": "find_files pages through every python file once",
+   "passed": true,
+   "detail": "11"
+  },
+  {
+   "check": "list_declarations names Client.get",
+   "passed": true,
+   "detail": ""
+  },
+  {
+   "check": "read_source equals the checkout (CRLF to LF)",
+   "passed": true,
+   "detail": ""
+  },
+  {
+   "check": "find_symbols get is ambiguous across files",
+   "passed": true,
+   "detail": "['other/mod.py#get', 'pkg/api.py#get', 'pkg/client.py#Client.get']"
+  },
+  {
+   "check": "find_symbols exact identity is unique",
+   "passed": true,
+   "detail": ""
+  },
+  {
+   "check": "the reported range reads the declaration",
+   "passed": true,
+   "detail": "verified_range stored_span"
+  },
+  {
+   "check": "find_symbols none",
+   "passed": true,
+   "detail": ""
+  },
+  {
+   "check": "Client.get calls request at a verified line",
+   "passed": true,
+   "detail": "{\"call_sites\": [15], \"call_site_count\": 1, \"call_sites_truncated\": false, \"confidence\": 1.0}"
+  },
+  {
+   "check": "cited call-site lines hold the call (pkg/client.py, request)",
+   "passed": true,
+   "detail": "1 checked"
+  },
+  {
+   "check": "70 call sites: 64 shown, exact count 70, truncated",
+   "passed": true,
+   "detail": ""
+  },
+  {
+   "check": "cited call-site lines hold the call (pkg/hub.py, callee)",
+   "passed": true,
+   "detail": "5 checked"
+  },
+  {
+   "check": "recursive keeps its self-loop",
+   "passed": true,
+   "detail": ""
+  },
+  {
+   "check": "incoming keeps the caller orientation",
+   "passed": true,
+   "detail": ""
+  },
+  {
+   "check": "an unresolved receiver is an unresolved name, not an invented edge",
+   "passed": true,
+   "detail": "[\"EXTERNAL_SYMBOL:transport.handle_request\", \"pkg/client.py#Client._pick_transport\"]"
+  },
+  {
+   "check": "an unindexed import root is not asserted as a dependency",
+   "passed": true,
+   "detail": "[[\"EXTERNAL_MODULE:httpcore\", \"unresolved_import_root\"], [\"pkg/transports/base.py\", \"indexed_target\"]]"
+  },
+  {
+   "check": "OVERRIDES lists both candidate implementations without choosing",
+   "passed": true,
+   "detail": "[\"pkg/transports/asgi.py#ASGITransport.handle_request\", \"pkg/transports/http.py#HTTPTransport.handle_request\"]"
+  },
+  {
+   "check": "INHERITS and DEFINES are returned as stored",
+   "passed": true,
+   "detail": ""
+  },
+  {
+   "check": "trace follows get to request to build_request and _send",
+   "passed": true,
+   "detail": "[\"pkg/client.py#Client.request\", \"pkg/client.py#BaseClient.build_request\", \"pkg/client.py#Client._send\", \"pkg/util.py#helper\", \"pkg/client.py#Client._pick_transport\"]"
+  },
+  {
+   "check": "trace is a first-discovery tree: each node once",
+   "passed": true,
+   "detail": ""
+  },
+  {
+   "check": "trace reports gaps as gaps",
+   "passed": true,
+   "detail": "[{\"parent_id\": \"pkg/client.py#Client._send\", \"relation_type\": \"CALL\", \"reason\": \"unresolved_name\", \"symbolic_label\": \"transport.handle_request\", \"call_sites\": [23], \"call_site_count\": 1, \"call_sites_truncated\": false}]"
+  },
+  {
+   "check": "incoming trace walks callers",
+   "passed": true,
+   "detail": "[\"pkg/client.py#BaseClient.build_request\", \"pkg/util.py#recursive\", \"pkg/client.py#Client.request\", \"pkg/client.py#Client.get\"]"
+  },
+  {
+   "check": "max_nodes=1 reports truncated and keeps one hop",
+   "passed": true,
+   "detail": ""
+  },
+  {
+   "check": "max_depth=1 reports depth_limited and not truncated",
+   "passed": true,
+   "detail": ""
+  },
+  {
+   "check": "a recursive function terminates with its helper only",
+   "passed": true,
+   "detail": ""
+  },
+  {
+   "check": "an unknown entity is the products not_found",
+   "passed": true,
+   "detail": "upstream"
+  },
+  {
+   "check": "an out-of-range trace limit is refused before any request",
+   "passed": true,
+   "detail": ""
+  },
+  {
+   "check": "a placeholder is not an anchor",
+   "passed": true,
+   "detail": ""
+  }
+ ],
+ "calls": [
+  {
+   "n": 1,
+   "tool": "open_repository",
+   "args": {},
+   "seconds": 0.255,
+   "structured_bytes": 185,
+   "text_bytes": 185,
+   "wire_bytes": 525,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 2,
+   "tool": "orient_repository",
+   "args": {},
+   "seconds": 0.261,
+   "structured_bytes": 777,
+   "text_bytes": 777,
+   "wire_bytes": 1773,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 3,
+   "tool": "find_files",
+   "args": {
+    "glob": "**/*.py",
+    "limit": 5
+   },
+   "seconds": 0.27,
+   "structured_bytes": 2036,
+   "text_bytes": 2036,
+   "wire_bytes": 4383,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 4,
+   "tool": "find_files",
+   "args": {
+    "glob": "**/*.py",
+    "limit": 5,
+    "cursor": "eyJjIjoiV3pFc0lDSm1OREF4T0Rjd1lpMHdOMkUwTFRWaFpqRXRZalV4Tnkxak9UVm1NbVUwWmpsbU5XSWlMQ0FpTlRFeU1UQTVZVFl0WmpNM1lpMDBaREl6TFRneU9EUXRNbUkwTTJVMFlUWmxZek00SWl3Z0lpb3FMeW91Y0hraUxDQWljR3RuTDJoMVlpNXdlU0pkIiwiZiI6IjRhY2RlMTNlNzcwNzg2Y2ZkYjY5OTViOWQxY2Y1YTI4MGViYjY2MmVhNTQzYzFlMTdjZDAxMDgzODY4M2IyODgiLCJnIjoiNTEyMTA5YTYtZjM3Yi00ZDIzLTgyODQtMmI0M2U0YTZlYzM4IiwiciI6ImY0MDE4NzBiLTA3YTQtNWFmMS1iNTE3LWM5NWYyZTRmOWY1YiIsInQiOiJmaW5kX2ZpbGVzIiwidiI6Mn0"
+   },
+   "seconds": 0.254,
+   "structured_bytes": 2122,
+   "text_bytes": 2122,
+   "wire_bytes": 4555,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 5,
+   "tool": "find_files",
+   "args": {
+    "glob": "**/*.py",
+    "limit": 5,
+    "cursor": "eyJjIjoiV3pFc0lDSm1OREF4T0Rjd1lpMHdOMkUwTFRWaFpqRXRZalV4Tnkxak9UVm1NbVUwWmpsbU5XSWlMQ0FpTlRFeU1UQTVZVFl0WmpNM1lpMDBaREl6TFRneU9EUXRNbUkwTTJVMFlUWmxZek00SWl3Z0lpb3FMeW91Y0hraUxDQWljR3RuTDNWMGFXd3VjSGtpWFEiLCJmIjoiNGFjZGUxM2U3NzA3ODZjZmRiNjk5NWI5ZDFjZjVhMjgwZWJiNjYyZWE1NDNjMWUxN2NkMDEwODM4NjgzYjI4OCIsImciOiI1MTIxMDlhNi1mMzdiLTRkMjMtODI4NC0yYjQzZTRhNmVjMzgiLCJyIjoiZjQwMTg3MGItMDdhNC01YWYxLWI1MTctYzk1ZjJlNGY5ZjViIiwidCI6ImZpbmRfZmlsZXMiLCJ2IjoyfQ"
+   },
+   "seconds": 0.249,
+   "structured_bytes": 752,
+   "text_bytes": 752,
+   "wire_bytes": 1715,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 6,
+   "tool": "list_declarations",
+   "args": {
+    "path": "pkg/client.py"
+   },
+   "seconds": 0.259,
+   "structured_bytes": 1755,
+   "text_bytes": 1755,
+   "wire_bytes": 3845,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 7,
+   "tool": "read_source",
+   "args": {
+    "path": "pkg/client.py",
+    "start_line": 1,
+    "end_line": 40
+   },
+   "seconds": 0.249,
+   "structured_bytes": 1603,
+   "text_bytes": 1603,
+   "wire_bytes": 3473,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 8,
+   "tool": "find_symbols",
+   "args": {
+    "query": "get"
+   },
+   "seconds": 1.087,
+   "structured_bytes": 1829,
+   "text_bytes": 1829,
+   "wire_bytes": 4003,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 9,
+   "tool": "find_symbols",
+   "args": {
+    "query": "pkg/client.py#Client.get"
+   },
+   "seconds": 0.576,
+   "structured_bytes": 1165,
+   "text_bytes": 1165,
+   "wire_bytes": 2579,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 10,
+   "tool": "read_source",
+   "args": {
+    "path": "pkg/client.py",
+    "start_line": 14,
+    "end_line": 15
+   },
+   "seconds": 0.284,
+   "structured_bytes": 997,
+   "text_bytes": 997,
+   "wire_bytes": 2230,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 11,
+   "tool": "find_symbols",
+   "args": {
+    "query": "nothing_here"
+   },
+   "seconds": 0.34,
+   "structured_bytes": 793,
+   "text_bytes": 793,
+   "wire_bytes": 1788,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 12,
+   "tool": "get_relationships",
+   "args": {
+    "canonical_id": "pkg/client.py#Client.get"
+   },
+   "seconds": 0.31,
+   "structured_bytes": 1372,
+   "text_bytes": 1372,
+   "wire_bytes": 2998,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 13,
+   "tool": "read_source",
+   "args": {
+    "path": "pkg/client.py",
+    "start_line": 15,
+    "end_line": 15
+   },
+   "seconds": 0.257,
+   "structured_bytes": 972,
+   "text_bytes": 972,
+   "wire_bytes": 2179,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 14,
+   "tool": "get_relationships",
+   "args": {
+    "canonical_id": "pkg/hub.py#callee",
+    "direction": "incoming"
+   },
+   "seconds": 0.37,
+   "structured_bytes": 1518,
+   "text_bytes": 1518,
+   "wire_bytes": 3290,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 15,
+   "tool": "read_source",
+   "args": {
+    "path": "pkg/hub.py",
+    "start_line": 7,
+    "end_line": 7
+   },
+   "seconds": 0.264,
+   "structured_bytes": 943,
+   "text_bytes": 943,
+   "wire_bytes": 2117,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 16,
+   "tool": "read_source",
+   "args": {
+    "path": "pkg/hub.py",
+    "start_line": 8,
+    "end_line": 8
+   },
+   "seconds": 0.252,
+   "structured_bytes": 943,
+   "text_bytes": 943,
+   "wire_bytes": 2117,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 17,
+   "tool": "read_source",
+   "args": {
+    "path": "pkg/hub.py",
+    "start_line": 9,
+    "end_line": 9
+   },
+   "seconds": 0.256,
+   "structured_bytes": 945,
+   "text_bytes": 945,
+   "wire_bytes": 2121,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 18,
+   "tool": "read_source",
+   "args": {
+    "path": "pkg/hub.py",
+    "start_line": 10,
+    "end_line": 10
+   },
+   "seconds": 0.261,
+   "structured_bytes": 947,
+   "text_bytes": 947,
+   "wire_bytes": 2125,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 19,
+   "tool": "read_source",
+   "args": {
+    "path": "pkg/hub.py",
+    "start_line": 11,
+    "end_line": 11
+   },
+   "seconds": 0.257,
+   "structured_bytes": 947,
+   "text_bytes": 947,
+   "wire_bytes": 2125,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 20,
+   "tool": "get_relationships",
+   "args": {
+    "canonical_id": "pkg/util.py#recursive"
+   },
+   "seconds": 0.3,
+   "structured_bytes": 1668,
+   "text_bytes": 1668,
+   "wire_bytes": 3628,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 21,
+   "tool": "get_relationships",
+   "args": {
+    "canonical_id": "pkg/client.py#Client.request",
+    "direction": "incoming"
+   },
+   "seconds": 0.461,
+   "structured_bytes": 1380,
+   "text_bytes": 1380,
+   "wire_bytes": 3014,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 22,
+   "tool": "get_relationships",
+   "args": {
+    "canonical_id": "pkg/client.py#Client._send"
+   },
+   "seconds": 0.37,
+   "structured_bytes": 1747,
+   "text_bytes": 1747,
+   "wire_bytes": 3786,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 23,
+   "tool": "get_relationships",
+   "args": {
+    "canonical_id": "pkg/transports/http.py",
+    "relation_types": [
+     "IMPORTS"
+    ]
+   },
+   "seconds": 0.449,
+   "structured_bytes": 1744,
+   "text_bytes": 1744,
+   "wire_bytes": 3786,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 24,
+   "tool": "get_relationships",
+   "args": {
+    "canonical_id": "pkg/transports/base.py#BaseTransport.handle_request",
+    "direction": "incoming",
+    "relation_types": [
+     "OVERRIDES"
+    ]
+   },
+   "seconds": 0.324,
+   "structured_bytes": 1806,
+   "text_bytes": 1806,
+   "wire_bytes": 3896,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 25,
+   "tool": "get_relationships",
+   "args": {
+    "canonical_id": "pkg/client.py#Client",
+    "relation_types": [
+     "INHERITS",
+     "DEFINES"
+    ]
+   },
+   "seconds": 0.367,
+   "structured_bytes": 2627,
+   "text_bytes": 2627,
+   "wire_bytes": 5662,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 26,
+   "tool": "trace_symbol",
+   "args": {
+    "canonical_id": "pkg/client.py#Client.get",
+    "max_depth": 5,
+    "max_nodes": 12
+   },
+   "seconds": 0.374,
+   "structured_bytes": 3299,
+   "text_bytes": 3299,
+   "wire_bytes": 7068,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 27,
+   "tool": "trace_symbol",
+   "args": {
+    "canonical_id": "pkg/util.py#helper",
+    "direction": "incoming",
+    "max_depth": 3
+   },
+   "seconds": 0.382,
+   "structured_bytes": 2661,
+   "text_bytes": 2661,
+   "wire_bytes": 5726,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 28,
+   "tool": "trace_symbol",
+   "args": {
+    "canonical_id": "pkg/client.py#Client.get",
+    "max_depth": 5,
+    "max_nodes": 1
+   },
+   "seconds": 0.377,
+   "structured_bytes": 1651,
+   "text_bytes": 1651,
+   "wire_bytes": 3576,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 29,
+   "tool": "trace_symbol",
+   "args": {
+    "canonical_id": "pkg/client.py#Client.get",
+    "max_depth": 1
+   },
+   "seconds": 0.332,
+   "structured_bytes": 1641,
+   "text_bytes": 1641,
+   "wire_bytes": 3556,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 30,
+   "tool": "trace_symbol",
+   "args": {
+    "canonical_id": "pkg/util.py#recursive",
+    "max_depth": 6
+   },
+   "seconds": 0.338,
+   "structured_bytes": 1528,
+   "text_bytes": 1528,
+   "wire_bytes": 3328,
+   "is_error": false,
+   "code": null
+  },
+  {
+   "n": 31,
+   "tool": "get_relationships",
+   "args": {
+    "canonical_id": "pkg/nope.py#x"
+   },
+   "seconds": 0.078,
+   "structured_bytes": 201,
+   "text_bytes": 201,
+   "wire_bytes": 557,
+   "is_error": true,
+   "code": "upstream"
+  },
+  {
+   "n": 32,
+   "tool": "trace_symbol",
+   "args": {
+    "canonical_id": "pkg/client.py#Client.get",
+    "max_depth": 7
+   },
+   "seconds": 0.002,
+   "structured_bytes": 186,
+   "text_bytes": 186,
+   "wire_bytes": 525,
+   "is_error": true,
+   "code": "invalid_request"
+  },
+  {
+   "n": 33,
+   "tool": "get_relationships",
+   "args": {
+    "canonical_id": "EXTERNAL_SYMBOL:client.request"
+   },
+   "seconds": 0.095,
+   "structured_bytes": 201,
+   "text_bytes": 201,
+   "wire_bytes": 557,
+   "is_error": true,
+   "code": "upstream"
+  }
+ ]
+}

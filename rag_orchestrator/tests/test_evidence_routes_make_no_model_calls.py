@@ -20,6 +20,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.api.v1.main import app
+from src.core import evidence_pass
 from src.core.config import get_settings
 
 pytestmark = pytest.mark.unit
@@ -185,6 +186,24 @@ def test_evidence_route_makes_no_model_call(outbound, name, path, params):
 
     assert response.status_code == 200, (name, response.text[:200])
     assert outbound, f"{name} made no request at all; the test would prove nothing"
+    assert _hosts(outbound) == {_ingestion_host()}, (name, _hosts(outbound))
+    assert not [str(c.url) for c in outbound if _is_model_call(c)], name
+    assert {c.method for c in outbound} == {"GET"}, name
+
+
+@pytest.mark.parametrize("name,path,params", EVIDENCE_ROUTES)
+def test_pass_route_makes_no_model_call(outbound, monkeypatch, name, path, params):
+    """Spec 030: the routes the gate forwards to with no repository list."""
+    monkeypatch.setenv("INVESTIGATE_RUN_SECRET", "synthetic")
+    get_settings.cache_clear()
+    headers = {evidence_pass.HEADER: evidence_pass.create("synthetic", REPO, GEN)}
+    path = path.replace("/v1/repos/", "/v1/investigation-evidence/repos/")
+    try:
+        response = TestClient(app).get(path, params=params, headers=headers)
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200, (name, response.text[:200])
     assert _hosts(outbound) == {_ingestion_host()}, (name, _hosts(outbound))
     assert not [str(c.url) for c in outbound if _is_model_call(c)], name
     assert {c.method for c in outbound} == {"GET"}, name

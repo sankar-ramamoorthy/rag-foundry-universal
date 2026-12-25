@@ -181,7 +181,14 @@ class World:
         self.caller, self.admin = CALLER_TOKEN, ADMIN_SECRET
         self.capture_in_service = False
         self.supplied_in_service = False
-        self.capabilities: dict = {"ids": [REPO, SECOND], "per_request": True}
+        self.forward = "# Evidence forwarding\n"
+        self.enforced = True
+        self.capabilities: dict = {
+            "ids": [REPO, SECOND],
+            "per_request": True,
+            "version": "0.12.0-draft",
+            "evidence_pass": False,
+        }
         self.calls: list[list[str]] = []
 
     # --- what a test changes ----------------------------------------------
@@ -197,6 +204,15 @@ class World:
             "Aliases": list(aliases),
             "DNSNames": list(aliases),
         }
+
+    def without_list(self, value=""):
+        """A healthy deployment with no repository list (spec 030)."""
+        self.set_env("gate", "GATE_PERMITTED_REPO_IDS", value)
+        self.keys = f"# Validated repository keys\n{P.ANY_REPOSITORY_KEY}"
+        self.forward = "# Evidence forwarding\n" + P.PASS_FORWARD
+        self.set_env("runtime", "PERIAGENT_REPO_IDS", value or None)
+        self.capabilities.update(ids=None, version="0.13.0-draft", evidence_pass=True)
+        return self
 
     def without_runtime(self):
         del self.containers["runtime"]
@@ -247,7 +263,12 @@ class World:
                 raise P.CheckFailed("docker exec failed")
             return self.inet6
         if command[0] == "cat":
-            return self.peers if command[1].endswith("peers.inc") else self.keys
+            files = {
+                "peers.inc": self.peers,
+                "repositories.inc": self.keys,
+                "forward.inc": self.forward,
+            }
+            return files[command[1].rsplit("/", 1)[1]]
         assert command[:3] == ["python", "-B", "-c"], command
         program = command[3]
         env = P.environment(self.containers[ident])
@@ -268,6 +289,9 @@ class World:
                     "supplied": self.supplied_in_service,
                 }
             )
+        if program == P.ENFORCEMENT_PROBE:
+            assert ident == "orch" and command[4] == P.ENFORCEMENT_URL
+            return json.dumps({"refused": self.enforced})
         assert program == P.CAPABILITIES_PROBE
         assert command[4] == "http://investigation-gate:8081/v1/capabilities"
         return json.dumps(self.capabilities)
@@ -551,6 +575,12 @@ REFUSALS: list[tuple[str, str, Any]] = [
         lambda w: setattr(w, "keys", f"# keys\n{REPO} 1;\n"),
     ),
     ("policy_gate_keys", "deny-all", lambda w: setattr(w, "keys", "# keys\n")),
+    (
+        "gate_forwarding",
+        "stale",
+        lambda w: setattr(w, "forward", "# Evidence forwarding\n" + P.PASS_FORWARD),
+    ),
+    ("evidence_enforcement", "not-refused", lambda w: setattr(w, "enforced", False)),
     (
         "policy_runtime_environment",
         "divergent",
@@ -917,6 +947,81 @@ def test_every_check_has_a_refusal_test():
     assert set(ALL_CHECKS) == covered
 
 
+# --- no repository list (spec 030) ----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        None,
+        "",
+        f"OTHER={CANARY}\n",
+        f"#PERIAGENT_REPO_IDS={REPO}\n",
+        "PERIAGENT_REPO_IDS=\n",
+        "PERIAGENT_REPO_IDS=*\n",
+        "PERIAGENT_REPO_IDS='*'\n",
+    ],
+    ids=["no-file", "empty", "unassigned", "commented", "blank", "star", "quoted"],
+)
+@pytest.mark.parametrize("setting", ["", "*"], ids=["empty", "star"])
+def test_a_deployment_with_no_list_passes(tmp_path, text, setting):
+    policy = None if text is None else _policy(tmp_path, text)
+    code, output = _run(World().without_list(setting), policy)
+    assert code == 0, output
+    assert "repository list: none" in output
+
+
+@pytest.mark.parametrize("text", [None, "PERIAGENT_REPO_IDS=\n"])
+def test_a_listed_deployment_fails_when_the_operator_has_no_list(tmp_path, text):
+    policy = None if text is None else _policy(tmp_path, text)
+    code, output = _run(World(), policy)
+    assert code == 1, output
+    assert _status(output)["policy_gate_environment"] == "FAIL"
+
+
+@pytest.mark.parametrize(
+    "check,change",
+    [
+        ("policy_gate_keys", lambda w: setattr(w, "keys", "# keys\n")),
+        ("gate_forwarding", lambda w: setattr(w, "forward", "# Evidence forwarding\n")),
+        ("evidence_enforcement", lambda w: setattr(w, "enforced", False)),
+        (
+            "policy_runtime_environment",
+            lambda w: w.set_env("runtime", "PERIAGENT_REPO_IDS", REPO),
+        ),
+        ("policy_capabilities", lambda w: w.capabilities.update(ids=[REPO])),
+        (
+            "policy_capabilities",
+            lambda w: w.capabilities.update(evidence_pass=False),
+        ),
+        (
+            "policy_capabilities",
+            lambda w: w.capabilities.update(version="0.12.0-draft"),
+        ),
+        (
+            "policy_capabilities",
+            lambda w: w.capabilities.update(version="0.99.0"),
+        ),
+    ],
+    ids=[
+        "keys",
+        "forwarding",
+        "enforcement",
+        "runtime-list",
+        "capabilities-list",
+        "no-pass",
+        "old-contract",
+        "unknown-contract",
+    ],
+)
+def test_a_mixed_state_without_a_list_fails(tmp_path, check, change):
+    world = World().without_list()
+    change(world)
+    code, output = _run(world, None)
+    assert code == 1, output
+    assert _status(output)[check] == "FAIL", output
+
+
 # --- the operator policy file --------------------------------------------------
 
 
@@ -949,23 +1054,17 @@ def test_accepted_policy_files(tmp_path, text):
 @pytest.mark.parametrize(
     "text",
     [
-        "",
-        f"OTHER={CANARY}\n",
-        "PERIAGENT_REPO_IDS=\n",
-        f"#PERIAGENT_REPO_IDS={REPO}\n",
         f"PERIAGENT_REPO_IDS={REPO},{SECOND}\nPERIAGENT_REPO_IDS={REPO}\n",
         f"PERIAGENT_REPO_IDS={REPO},{SECOND} # {CANARY}\n",
         f"PERIAGENT_REPO_IDS={CANARY}\n",
+        f"PERIAGENT_REPO_IDS=*,{REPO}\n",
         f"PERIAGENT_REPO_IDS={REPO},{SECOND}\nPERIAGENT_MEALIE_REPO_ID={REPO}\n",
     ],
     ids=[
-        "empty-file",
-        "unassigned",
-        "empty-value",
-        "commented",
         "twice",
         "inline-comment",
         "junk",
+        "star-and-id",
         "mealie",
     ],
 )
@@ -1058,7 +1157,12 @@ def test_only_reading_commands_are_issued(tmp_path, stage):
 
 
 @pytest.mark.parametrize(
-    "argv", [[], ["--stage", "integrated"], ["--stage", "both", "--policy-file", "x"]]
+    "argv",
+    [
+        [],
+        ["--stage", "integrated", "--x"],
+        ["--stage", "both", "--policy-file", "x"],
+    ],
 )
 def test_a_wrong_command_line_exits_two(argv):
     with pytest.raises(SystemExit) as caught:
@@ -1206,6 +1310,7 @@ def _capabilities(server, token=RUNTIME_TOKEN, **env):
 def _body(ids=(REPO,), per_request: Any = True, **over):
     return json.dumps(
         {
+            "contract_version": "0.12.0-draft",
             "permitted_repo_ids": list(ids),
             "features": {"per_request_repository": per_request},
             **over,
@@ -1221,12 +1326,21 @@ def test_the_capabilities_probe_reads_only_the_two_members():
         ).read_text(encoding="utf-8")
     )
     definition = consumer["definitions"]["Capabilities"]
-    assert set(definition["properties"]) == {"permitted_repo_ids", "features"}
+    assert set(definition["properties"]) == {
+        "contract_version",
+        "permitted_repo_ids",
+        "features",
+    }
     assert Draft202012Validator(definition).is_valid(json.loads(body))
     with _Server(body=body) as server:
         # A proxy in the environment must not receive the token.
         found = _capabilities(server, HTTP_PROXY="http://127.0.0.1:1")
-    assert found == {"ids": [REPO, SECOND], "per_request": True}
+    assert found == {
+        "ids": [REPO, SECOND],
+        "version": "0.12.0-draft",
+        "per_request": True,
+        "evidence_pass": False,
+    }
     assert server.seen == [("/v1/capabilities", f"Bearer {RUNTIME_TOKEN}")]
 
 
@@ -1271,7 +1385,12 @@ def test_the_documented_command_behaves_like_the_probe():
                 "HTTP_PROXY": "http://127.0.0.1:1",
             },
         )
-    assert found == {"ids": [REPO], "per_request": True}
+    assert found == {
+        "ids": [REPO],
+        "version": "0.12.0-draft",
+        "per_request": True,
+        "evidence_pass": False,
+    }
 
 
 def test_the_capabilities_probe_never_follows_a_redirect():
@@ -1289,7 +1408,8 @@ def test_the_capabilities_probe_never_follows_a_redirect():
         (503, CANARY.encode(), "refused"),
         (204, b"", "refused"),
         (200, CANARY.encode(), "unreadable"),
-        (200, b"{}", "unreadable"),
+        (200, b"{}", "contract"),
+        (200, b'{"contract_version": "0.12.0-draft"}', "unreadable"),
         (200, _body(ids=[CANARY]), "bad-shape"),
         (200, _body(ids=[REPO] * 101), "bad-shape"),
         (200, b" " * (256 * 1024) + b"{", "too-large"),
@@ -1300,6 +1420,7 @@ def test_the_capabilities_probe_never_follows_a_redirect():
         "503",
         "204",
         "not-json",
+        "no-version",
         "members-missing",
         "not-ids",
         "101-ids",
@@ -1322,3 +1443,18 @@ def test_the_capabilities_probe_does_not_quote_a_bad_token():
 def test_truthy_is_not_true_for_per_request_repository():
     with _Server(body=_body(per_request="yes")) as server:
         assert _capabilities(server)["per_request"] is False
+
+
+@pytest.mark.parametrize(
+    "status, body, refused",
+    [
+        (403, b'{"error_code": "EVIDENCE_PASS_REFUSED"}', True),
+        (403, b'{"error_code": "OTHER"}', False),
+        (404, b'{"detail": "Not Found"}', False),
+        (200, b"{}", False),
+    ],
+    ids=["refused", "another-403", "no-route", "served"],
+)
+def test_the_enforcement_probe(status, body, refused):
+    with _Server(status, body) as server:
+        assert _probe(P.ENFORCEMENT_PROBE, server.url) == {"refused": refused}

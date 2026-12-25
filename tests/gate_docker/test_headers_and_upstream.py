@@ -36,6 +36,7 @@ def test_credentials_and_request_headers_reach_the_upstream_unchanged(lab, clien
         "Authorization": "Bearer synthetic-opaque-credential",
         "X-Foundry-Pin": pin,
         "Idempotency-Key": "idem-0001",
+        "X-Foundry-Evidence-Pass": "synthetic-pass.value",
         "Content-Type": "application/json; charset=utf-8",
         "Accept": "application/json",
         "X-Mock-Mode": "",

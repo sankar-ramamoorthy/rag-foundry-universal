@@ -315,6 +315,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/product/repos/{repo_id}/relationships": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Relationships
+         * @description The recorded direct edges around one exact anchor, in stored orientation.
+         */
+        get: operations["relationships_v1_product_repos__repo_id__relationships_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/product/repos/{repo_id}/source": {
         parameters: {
             query?: never;
@@ -324,6 +344,46 @@ export interface paths {
         };
         /** Source */
         get: operations["source_v1_product_repos__repo_id__source_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/product/repos/{repo_id}/symbols": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Symbols
+         * @description Indexed code symbols matching an exact name, with where each is.
+         */
+        get: operations["symbols_v1_product_repos__repo_id__symbols_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/product/repos/{repo_id}/trace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Trace
+         * @description A bounded first-discovery tree of recorded edges around one exact anchor.
+         */
+        get: operations["trace_v1_product_repos__repo_id__trace_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -549,6 +609,58 @@ export interface components {
             /** Start Line */
             start_line: number | null;
         };
+        /**
+         * EdgeEvidence
+         * @description Only fields the index recorded for this edge, from a fixed per-type
+         *     allow-list. A field that was not recorded is ABSENT (never null, never a
+         *     zero): there is no way to tell from the response what was not recorded
+         *     except by its absence.
+         */
+        EdgeEvidence: {
+            /** Base Count */
+            base_count?: number | null;
+            /**
+             * Bases
+             * @description INHERITS: base expressions as written, at most 64.
+             */
+            bases?: string[] | null;
+            /** Bases Truncated */
+            bases_truncated?: boolean | null;
+            /**
+             * Call Site Count
+             * @description CALL: the exact number of recorded call sites.
+             */
+            call_site_count?: number | null;
+            /**
+             * Call Sites
+             * @description CALL: one-based lines of the recorded call sites in the CALLER's file, in recorded order, repeats kept, at most 64.
+             */
+            call_sites?: number[] | null;
+            /**
+             * Call Sites Truncated
+             * @description CALL: true when call_site_count exceeds the list returned.
+             */
+            call_sites_truncated?: boolean | null;
+            /**
+             * Confidence
+             * @description CALL, INHERITS: the confidence of the aggregate edge as the index stored it. Neither a per-site probability nor a runtime frequency.
+             */
+            confidence?: number | null;
+            /** Import Count */
+            import_count?: number | null;
+            /**
+             * Imports
+             * @description IMPORTS: imported names with aliases, at most 64.
+             */
+            imports?: components["schemas"]["ImportedName"][] | null;
+            /** Imports Truncated */
+            imports_truncated?: boolean | null;
+            /**
+             * Method Name
+             * @description OVERRIDES.
+             */
+            method_name?: string | null;
+        };
         /** Effective */
         Effective: {
             /** Ceilings Version */
@@ -693,6 +805,13 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** ImportedName */
+        ImportedName: {
+            /** Alias */
+            alias?: string | null;
+            /** Name */
+            name: string;
         };
         /** InvestigateRequest */
         InvestigateRequest: {
@@ -1156,6 +1275,38 @@ export interface components {
             /** Test Dirs */
             test_dirs: string[];
         };
+        /** ProductRelationships */
+        ProductRelationships: {
+            anchor: components["schemas"]["RelationshipAnchor"];
+            /** Commit Sha */
+            commit_sha?: string | null;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "outgoing" | "incoming";
+            /** Edges */
+            edges: components["schemas"]["RelationshipEdge"][];
+            envelope: components["schemas"]["EvidenceEnvelope"];
+            /** Generation Id */
+            generation_id: string;
+            /**
+             * Limited Visibility
+             * @description True when at least one edge was left out because an endpoint is not available to this operation. Carries no count and no identity.
+             */
+            limited_visibility: boolean;
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Relation Types */
+            relation_types: string[];
+            /** Repo Id */
+            repo_id: string;
+            /**
+             * Total Edges
+             * @description Exact size of the whole filtered, visible edge set.
+             */
+            total_edges: number;
+        };
         /**
          * ProductRepo
          * @description The only repository fields a browser sees. No paths, no URLs.
@@ -1232,6 +1383,75 @@ export interface components {
             /** Total Lines */
             total_lines?: number | null;
         };
+        /** ProductSymbols */
+        ProductSymbols: {
+            /**
+             * Candidate Count
+             * @description Exact size of the whole filtered set.
+             */
+            candidate_count: number;
+            /** Candidates */
+            candidates: components["schemas"]["SymbolCandidate"][];
+            /** Commit Sha */
+            commit_sha?: string | null;
+            envelope: components["schemas"]["EvidenceEnvelope"];
+            /** Generation Id */
+            generation_id: string;
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Path */
+            path?: string | null;
+            /** Query */
+            query: string;
+            /** Repo Id */
+            repo_id: string;
+            /**
+             * Resolution
+             * @description Over the ENTIRE filtered set, independent of the page size: none, unique, or ambiguous (two or more).
+             * @enum {string}
+             */
+            resolution: "none" | "unique" | "ambiguous";
+        };
+        /** ProductTrace */
+        ProductTrace: {
+            /** Commit Sha */
+            commit_sha?: string | null;
+            /**
+             * Depth Limited
+             * @description True only when an unexplored matching edge was cut off by max_depth.
+             */
+            depth_limited: boolean;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "outgoing" | "incoming";
+            envelope: components["schemas"]["EvidenceEnvelope"];
+            /** Gaps */
+            gaps: components["schemas"]["TraceGap"][];
+            /** Gaps Truncated */
+            gaps_truncated: boolean;
+            /** Generation Id */
+            generation_id: string;
+            /** Hops */
+            hops: components["schemas"]["TraceHop"][];
+            /**
+             * Limited Visibility
+             * @description True when at least one edge was left out because an endpoint is not available to this operation. Carries no count and no identity.
+             */
+            limited_visibility: boolean;
+            limits: components["schemas"]["TraceLimits"];
+            /** Relation Types */
+            relation_types: string[];
+            /** Repo Id */
+            repo_id: string;
+            start: components["schemas"]["RelationshipAnchor"];
+            /**
+             * Truncated
+             * @description True only when max_nodes stopped the walk before an unvisited indexed node.
+             */
+            truncated: boolean;
+        };
         /** Rates */
         Rates: {
             /** Input Per Million */
@@ -1271,6 +1491,57 @@ export interface components {
             reason: string;
             /** Statement */
             statement: string;
+        };
+        /** RelationshipAnchor */
+        RelationshipAnchor: {
+            /** Canonical Id */
+            canonical_id: string;
+            /** Path */
+            path: string;
+            /**
+             * Symbol Path
+             * @description Null for a file node.
+             */
+            symbol_path?: string | null;
+        };
+        /** RelationshipEdge */
+        RelationshipEdge: {
+            evidence: components["schemas"]["EdgeEvidence"];
+            /** From Id */
+            from_id: string;
+            /**
+             * From Path
+             * @description Null for a placeholder.
+             */
+            from_path?: string | null;
+            /**
+             * Relation Type
+             * @enum {string}
+             */
+            relation_type: "CALL" | "DEFINES" | "IMPORTS" | "INHERITS" | "OVERRIDES";
+            /**
+             * Stored Record Count
+             * @description 1, or more when the export stored this triple more than once.
+             */
+            stored_record_count: number;
+            /**
+             * Symbolic Label
+             * @description The stored label of an unresolved target; null otherwise.
+             */
+            symbolic_label?: string | null;
+            /**
+             * Target Resolution
+             * @description Of to_id. indexed_target: a node of this generation. unresolved_name: a name the index could not bind (a builtin, a third-party name, an ambiguous in-repo name or an unresolved receiver; the index does not say which). unresolved_import_root: an import names this root package and it did not resolve to an indexed module. None of these asserts an external dependency.
+             * @enum {string}
+             */
+            target_resolution: "indexed_target" | "unresolved_name" | "unresolved_import_root";
+            /** To Id */
+            to_id: string;
+            /**
+             * To Path
+             * @description Null for a placeholder.
+             */
+            to_path?: string | null;
         };
         /** ReportedTokens */
         ReportedTokens: {
@@ -1335,6 +1606,52 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** SymbolCandidate */
+        SymbolCandidate: {
+            /** Canonical Id */
+            canonical_id: string;
+            /**
+             * Kind
+             * @description Null unless established from the declaration inventory.
+             */
+            kind?: string | null;
+            /** Kind Basis */
+            kind_basis?: "declaration_inventory" | null;
+            location: components["schemas"]["SymbolLocation"];
+            /** Path */
+            path: string;
+            /** Symbol Path */
+            symbol_path: string;
+        };
+        /** SymbolLocation */
+        SymbolLocation: {
+            /** Basis */
+            basis?: ("stored_span" | "declaration_inventory") | null;
+            /**
+             * Declaration Check
+             * @enum {string}
+             */
+            declaration_check: "one_occurrence" | "multiple_occurrences" | "not_in_inventory" | "scan_incomplete" | "not_checked" | "inventory_unavailable" | "range_mismatch";
+            /** End Line */
+            end_line?: number | null;
+            /** Inventory Coverage */
+            inventory_coverage?: ("partial" | "verified_empty" | "unavailable") | null;
+            /** Occurrence Count */
+            occurrence_count?: number | null;
+            /**
+             * Occurrence Count Kind
+             * @description exact: the total in a complete scan of the recorded declarations. at_least: occurrences observed in a scan that stopped before the inventory ended, so the total may be higher. Null with no count.
+             */
+            occurrence_count_kind?: ("exact" | "at_least") | null;
+            /** Start Line */
+            start_line?: number | null;
+            /**
+             * Status
+             * @description verified_range: a complete scan of the file's recorded declarations found one occurrence of this name (unique among the RECORDED declarations when coverage is partial). range_unconfirmed: the range stored for the node, which may be one of several same-named definitions. multiple_occurrences: two or more were found, no single range (the count is a lower bound when occurrence_count_kind is at_least). unavailable: no range could be given; a kind may still be present when a complete scan found one occurrence.
+             * @enum {string}
+             */
+            status: "verified_range" | "range_unconfirmed" | "multiple_occurrences" | "unavailable";
+        };
         /** Target */
         Target: {
             /** Connection */
@@ -1346,6 +1663,68 @@ export interface components {
             kind: "ollama" | "hosted";
             /** Model */
             model: string;
+        };
+        /** TraceEdge */
+        TraceEdge: {
+            evidence: components["schemas"]["EdgeEvidence"];
+            /** From Id */
+            from_id: string;
+            /**
+             * Relation Type
+             * @enum {string}
+             */
+            relation_type: "CALL" | "DEFINES" | "IMPORTS" | "INHERITS" | "OVERRIDES";
+            /** To Id */
+            to_id: string;
+        };
+        /** TraceGap */
+        TraceGap: {
+            /** Call Site Count */
+            call_site_count?: number | null;
+            /** Call Sites */
+            call_sites?: number[] | null;
+            /** Call Sites Truncated */
+            call_sites_truncated?: boolean | null;
+            /** Parent Id */
+            parent_id: string;
+            /**
+             * Reason
+             * @description The index could not bind this name to an indexed node. It does not say the name is external or where it is defined.
+             * @enum {string}
+             */
+            reason: "unresolved_name" | "unresolved_import_root";
+            /**
+             * Relation Type
+             * @enum {string}
+             */
+            relation_type: "CALL" | "DEFINES" | "IMPORTS" | "INHERITS" | "OVERRIDES";
+            /** Symbolic Label */
+            symbolic_label?: string | null;
+        };
+        /** TraceHop */
+        TraceHop: {
+            /**
+             * Depth
+             * @description Edges from the start, at least 1.
+             */
+            depth: number;
+            /** @description The first edge that reached this node, in stored orientation. */
+            edge: components["schemas"]["TraceEdge"];
+            node: components["schemas"]["RelationshipAnchor"];
+            /**
+             * Parent Id
+             * @description The node this one was first reached from (a start or a hop).
+             */
+            parent_id: string;
+        };
+        /** TraceLimits */
+        TraceLimits: {
+            /** Max Depth */
+            max_depth: number;
+            /** Max Gaps */
+            max_gaps: number;
+            /** Max Nodes */
+            max_nodes: number;
         };
         /** Usage */
         Usage: {
@@ -2684,6 +3063,98 @@ export interface operations {
             };
         };
     };
+    relationships_v1_product_repos__repo_id__relationships_get: {
+        parameters: {
+            query: {
+                generation_id: string;
+                canonical_id: string;
+                direction?: string;
+                relation_types?: string[] | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path: {
+                repo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductRelationships"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Requested Range Not Satisfiable */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+        };
+    };
     source_v1_product_repos__repo_id__source_get: {
         parameters: {
             query: {
@@ -2707,6 +3178,189 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProductSource"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Requested Range Not Satisfiable */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+        };
+    };
+    symbols_v1_product_repos__repo_id__symbols_get: {
+        parameters: {
+            query: {
+                generation_id: string;
+                query: string;
+                path?: string | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path: {
+                repo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductSymbols"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Requested Range Not Satisfiable */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+        };
+    };
+    trace_v1_product_repos__repo_id__trace_get: {
+        parameters: {
+            query: {
+                generation_id: string;
+                canonical_id: string;
+                direction?: string;
+                relation_types?: string[] | null;
+                max_depth?: number;
+                max_nodes?: number;
+            };
+            header?: never;
+            path: {
+                repo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductTrace"];
                 };
             };
             /** @description Bad Request */

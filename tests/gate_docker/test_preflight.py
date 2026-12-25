@@ -25,6 +25,18 @@ SHA = "c" * 40
 POLICY = f"{REPO},{SECOND}"
 REVISION = f"org.opencontainers.image.revision={SHA}"
 CANARY = "CANARY9f3a"
+# Stands in for the orchestrator's refusal of an evidence read with no pass.
+REFUSING = """
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class Refuse(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = b'{"error_code": "EVIDENCE_PASS_REFUSED"}'
+        self.send_response(403)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+HTTPServer(("0.0.0.0", 8000), Refuse).serve_forever()
+"""
 RUNTIME_TOKEN = f"synthetic-runtime-{CANARY}"
 CALLER_TOKEN = (f"caller{CANARY}" + "t" * 43)[:43]
 ADMIN_SECRET = (f"admin{CANARY}" + "a" * 43)[:43]
@@ -94,13 +106,16 @@ class Deployment:
 
     def _service(self, short, service, alias, extra):
         args = []
+        command = ["sleep", "3600"]
+        if service == "rag_orchestrator":
+            command = ["python", "-B", "-c", REFUSING]
         for label in [*compose_labels(self.project, service), REVISION]:
             args += ["--label", label]
         return self.lab._create(
             short,
             self.lab.rag,
             [*args, *extra, PYTHON_IMAGE],
-            ["sleep", "3600"],
+            command,
             alias,
         )
 
@@ -175,6 +190,7 @@ class Deployment:
     ):
         self.lab.remove("runtime")
         capabilities = {
+            "contract_version": "0.12.0-draft",
             "permitted_repo_ids": list(permitted),
             "features": {"per_request_repository": True},
         }

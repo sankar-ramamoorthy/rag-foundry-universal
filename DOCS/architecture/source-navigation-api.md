@@ -41,7 +41,10 @@ Deployment and already-ingested live HTTP verification remain operator-owned.
 `**` segment matches zero or more path segments. Other characters, including
 brackets and SQL wildcard characters, are literal. For example `**/*.py` includes
 root-level Python files; `*.py` includes only root-level files. Matching and
-ordering use PostgreSQL `C` collation, retaining case and Unicode as stored.
+ordering use PostgreSQL `C` collation, retaining Unicode as stored. Pattern
+matching ignores case (#559): `**/readme.md` and `**/README.md` return the same
+files, files that differ only by case are all returned, and each result keeps its
+stored capitalization. Reading still needs the exact stored path.
 
 Paths/patterns are at most 1,024 characters. Reject absolute/drive paths, NUL,
 backslashes and empty/dot/traversal segments. No basename resolution is implied:
@@ -94,6 +97,7 @@ as a `file_not_stored` gap. No value is ever included.
 |---|---|
 | `credential_detected` | screening found a likely credential; nothing is stored |
 | `secret_file_name` | the name indicates secrets, so it is not opened: env files, keys and keystores, names containing `secret` or `credential`, YAML under `secrets/` or `credentials/` |
+| `type_not_readable` | a listed file whose type is not readable, such as `LICENSE`; its text was never stored |
 | `too_large` | over the per-file artifact limit |
 | `not_text` | not UTF-8 text |
 | `unreadable` | could not be read |

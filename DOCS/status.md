@@ -26,6 +26,69 @@ This is where ADR/issue/PR-numbered detail belongs — `README.md` links
 here rather than embedding it, so the README stays a stable reference
 document.
 
+## Investigate repository eligibility (2026-12-25, deployed)
+
+Phase 6 A, [#551](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/551).
+With no repository list, every ready repository can be investigated, each run
+limited by a signed pass to its repository and generation
+([spec 030](/specs/030-investigate-all-repositories/spec.md),
+[ADR-062](/DOCS/adr/ADR-062-investigate-repository-eligibility.md)). The owner
+deployed it on 2026-12-25 and removed the list
+([evidence](/specs/030-investigate-all-repositories/t070-results.md): both
+preflight stages passed).
+T080 remains: end the 0.12.0-draft transition and require the pass with a list
+too. A deleted repository's run asks the user to retry
+([#601](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/601)).
+The guarantee is per pass
+([#598](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/598)).
+
+## Read-only MCP pilot (2026-12-23)
+
+Phase 6 A (AG1), [#571](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/571)
+under [#570](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/570),
+[spec 027](/specs/027-mcp-pilot-tools/spec.md),
+[ADR-061](/DOCS/adr/ADR-061-mcp-adapter-architecture-and-evidence-boundary.md) (accepted).
+`mcp_server/` is a separate local stdio package with five read-only tools over the
+supported product API 0.11.0: `open_repository`, `orient_repository`, `find_files`,
+`list_declarations`, `read_source`. It is an external product API client, adds no
+Foundry endpoint and calls no model. Verified by offline unit, contract and integration
+tests (a fake Foundry whose every response is validated against the published OpenAPI schemas; its own CI job), and by a run against an isolated local Foundry holding a synthetic repository (T043).
+See the [completion report](/DOCS/test_results/2026-12-23-571-mcp-pilot-completion.md).
+**Real clients (2026-12-23):** Claude Code 2.1.357 and Codex 0.179.0 each discovered all five tools
+without a model (T040, discovery only; [report](/DOCS/test_results/2026-12-23-571-t040-discovery.md)).
+Both clients then called all five tools on the same HTTPX generation in separate
+authorized T041 runs. [Claude Code 2.1.357](/DOCS/test_results/2026-12-23-571-t041-claude-code-httpx-timeout.md)
+and [Codex CLI 0.180.0](/DOCS/test_results/2026-12-23-571-t041-codex-httpx-timeout.md)
+each returned citations verified against the pinned checkout. This satisfies
+SC-001 for these clients. T042 remains deferred. MCP-2 and the MCP-4 benefit
+evaluation remain outstanding (protocol section 7A frozen, 7B deferred).
+
+**MCP-2 (structural navigation): S0 to S3 merged (#587, #588); closeout and HTTPX rows done.**
+[#578](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/578),
+[spec 028](/specs/028-mcp-structural-navigation/spec.md) (spec, research and decisions,
+plan, proposed product API and tool contracts, acceptance matrix). Characterization of
+graph traversal stays in [#572](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/572).
+S0 (foundations on synthetic fixtures) was conditionally approved and its two review
+findings are fixed; S1 (the `symbols` route and `find_symbols`, product API 0.12.0) is
+accepted after independent verification; S2 (the `relationships` route and
+`get_relationships`, product API 0.13.0, with the #572 characterization note) is
+accepted and its four review findings are fixed; S3 (the `trace` route and
+`trace_symbol`, product API 0.14.0) is merged. The closeout (T050, T051) drove all
+eight tools through the real stdio adapter against an isolated local stack holding a
+synthetic repository: 29 of 29 checks across two generations, stale handling, every
+cited call-site line verified against the source. The HTTPX rows (T052, model-free,
+read-only, on the deployed host) followed: 7 of 8 reproduce and the eighth differed
+only because the quickstart's expected line numbers were wrong (corrected). Not done
+and not authorised: real-client checks on the structural tools, any hosted model, any
+benefit claim (that is MCP-4). Evidence:
+[S0 characterization, measurements and limits](/DOCS/test_results/2026-12-23-578-s0-foundations.md),
+[S1 route, tool, event-loop and deadline measurements](/DOCS/test_results/2026-12-23-578-s1-symbols.md),
+[#572 edge characterization](/DOCS/test_results/2026-12-23-572-trace-edge-characterization.md),
+[S2 relationships](/DOCS/test_results/2026-12-23-578-s2-relationships.md),
+[S3 trace](/DOCS/test_results/2026-12-23-578-s3-trace.md),
+[closeout run](/DOCS/test_results/2026-12-24-578-s4-closeout.md),
+[HTTPX rows](/DOCS/test_results/2026-12-24-578-t052-httpx-rows.md).
+
 ## Readable configuration and manifest files (2026-12-21)
 
 Phase 6 [#547](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/547),
@@ -217,6 +280,14 @@ verification are recorded in the
 Repository-wide Pyright still has existing failures; local focused checks and
 the baseline comparison are disclosed there. No staged publication, historical
 graph API, ready zero-node publication, vector-filter change or quality claim.
+
+## Phase 6 tooling debt
+
+The [December 22 Pyright measurements](/DOCS/test_results/2026-12-22-pyright-baseline.md) explain
+why local Python commits can fail despite green CI. The [baseline investigation
+#567](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/567)
+is deferred alongside [local and CI enforcement #520](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/520).
+The hook and dependencies are unchanged.
 
 ## README maintenance and validation records
 

@@ -74,12 +74,15 @@ def is_configuration_path(path: str) -> bool:
     name, suffix = _name_and_suffix(path)
     if suffix.lower() in CODE_SUFFIXES | DOCUMENTATION_SUFFIXES:
         return False
+    # Case-insensitive (#559): `dockerfile` and `Dockerfile` are the same file
+    # on most systems and in most repositories.
+    lowered = name.lower()
     return (
         name in CONFIGURATION_NAMES
         or suffix.lower() in (".yml", ".yaml", ".dockerfile")
-        or name == "Dockerfile"
-        or name.startswith("Dockerfile.")
-        or _REQUIREMENTS_RE.fullmatch(name) is not None
+        or lowered == "dockerfile"
+        or lowered.startswith("dockerfile.")
+        or _REQUIREMENTS_RE.fullmatch(lowered) is not None
     )
 
 

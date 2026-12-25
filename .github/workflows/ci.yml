@@ -51,6 +51,20 @@ jobs:
       - name: Production build
         run: npm run build
 
+  mcp-server:
+    # Spec 027 / ADR-061 (#571): the read-only MCP adapter is its own package with
+    # its own lockfile (mcp==2.4.1). Offline tests only: a fake Foundry over
+    # httpx.MockTransport, the SDK's in-memory client, and one stdio subprocess.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: mcp_server tests
+        working-directory: mcp_server
+        run: |
+          uv sync --locked
+          uv run --locked pytest tests -q
+
   unit-tests:
     runs-on: ubuntu-latest
     steps:

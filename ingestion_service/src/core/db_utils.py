@@ -12,7 +12,7 @@ from typing import Optional, List, Dict
 from uuid import UUID
 import logging
 
-from sqlalchemy import func, text, select
+from sqlalchemy import Text, cast, func, text, select
 from time import monotonic
 from copy import deepcopy
 
@@ -623,6 +623,79 @@ def get_repo_generation_snapshot(repo_id: str) -> Dict:
         return result
 
 
+def get_graph_size_for_repo(
+    repo_id: str,
+    expected_generation_id: Optional[str] = None,
+) -> Dict:
+    """Spec 028 (#578), D2: what a graph export would materialise, without
+    exporting it, read in one snapshot together with the generation identity.
+
+    Used by the orchestrator on a cache miss only, so an oversized graph is
+    refused before it is loaded. Raises GraphGenerationConflict when the caller
+    names a generation that is not the repository's current ready one, so the
+    size reported is always the size of the generation the caller asked about.
+    Counts nodes of the owning generation and the repository's relationships
+    exactly as the export selects them; `relationship_metadata_bytes` and
+    `node_identity_bytes` account for volume that counts alone hide.
+    """
+    deadline = monotonic() + get_settings().GRAPH_EXPORT_TIMEOUT_SECONDS
+    with read_snapshot(SessionLocal) as session:
+        _remaining_export_time(session, deadline)
+        generation = _read_generation(session, repo_id, deadline)
+        result = {
+            "repo_id": repo_id,
+            "ingestion_id": generation["ingestion_id"],
+            "generation_status": generation["generation_status"],
+            "node_count": 0,
+            "relationship_count": 0,
+            "node_identity_bytes": 0,
+            "relationship_metadata_bytes": 0,
+        }
+        if generation["generation_status"] != "ready":
+            return result
+        owner = generation["ingestion_id"]
+        if expected_generation_id is not None and expected_generation_id != owner:
+            raise GraphGenerationConflict(repo_id, expected_generation_id, owner)
+        _remaining_export_time(session, deadline)
+        nodes = session.execute(
+            select(
+                func.count(),
+                func.coalesce(
+                    func.sum(
+                        func.octet_length(DocumentNode.canonical_id)
+                        + func.octet_length(
+                            func.coalesce(DocumentNode.relative_path, "")
+                        )
+                        + func.octet_length(func.coalesce(DocumentNode.title, ""))
+                    ),
+                    0,
+                ),
+            ).where(DocumentNode.repo_id == repo_id, DocumentNode.ingestion_id == owner)
+        ).one()
+        _remaining_export_time(session, deadline)
+        rels = session.execute(
+            select(
+                func.count(),
+                func.coalesce(
+                    func.sum(
+                        func.octet_length(
+                            cast(DocumentRelationship.relationship_metadata, Text)
+                        )
+                    ),
+                    0,
+                ),
+            ).where(DocumentRelationship.repo_id == repo_id)
+        ).one()
+        result.update(
+            node_count=int(nodes[0]),
+            node_identity_bytes=int(nodes[1]),
+            relationship_count=int(rels[0]),
+            relationship_metadata_bytes=int(rels[1]),
+        )
+        _remaining_export_time(session, deadline)
+        return result
+
+
 def get_full_graph_for_repo(
     repo_id: str,
     expected_generation_id: Optional[str] = None,
@@ -654,6 +727,8 @@ def get_full_graph_for_repo(
                 DocumentNode.title,
                 DocumentNode.doc_type,
                 DocumentNode.provenance,
+                DocumentNode.start_line,
+                DocumentNode.end_line,
             ).where(DocumentNode.repo_id == repo_id, DocumentNode.ingestion_id == owner)
         ).all()
         if not nodes:
@@ -670,6 +745,11 @@ def get_full_graph_for_repo(
                 "title": node.title or "",
                 "doc_type": node.doc_type or "",
                 "provenance": deepcopy(node.provenance),
+                # Spec 028 (#578): the verified inclusive range stored at
+                # ingestion (issue #412), NULL when unverified or written
+                # before #412. Additive; consumers that ignore it are unchanged.
+                "start_line": node.start_line,
+                "end_line": node.end_line,
             }
         _remaining_export_time(session, deadline)
         relationships = session.execute(

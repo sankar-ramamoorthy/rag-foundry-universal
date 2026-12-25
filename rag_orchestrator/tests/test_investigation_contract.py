@@ -41,7 +41,9 @@ def _invalid(name, body):
 
 
 def test_the_request_the_adapter_sends_matches_foundrys_definition():
-    request, key = checker.adapter_request()
+    request, headers = checker.adapter_request()
+    key = headers["idempotency-key"]
+    assert re.fullmatch(r"[!-~]{1,1024}", headers[checker.PASS_HEADER])
     assert not _invalid("SubmitRequest", request)
     assert re.fullmatch(r"[!-~]{1,128}", key)
 
@@ -96,7 +98,10 @@ def _stand_in():
     for method, served in CONSUMER["routes"]:
         paths.setdefault(declared.get(served, served), {})[method] = {}
     paths["/v1/investigations"]["post"] = {
-        "parameters": [{"name": "Idempotency-Key", "schema": {"type": "string"}}]
+        "parameters": [
+            {"name": name, "in": "header", "schema": {"type": "string"}}
+            for name in ("Idempotency-Key", checker.PASS_HEADER)
+        ]
     }
     schemas = copy.deepcopy(CONSUMER["definitions"])
     schemas["StopReason"] = {"enum": list(CONSUMER["stop_reasons"])}
@@ -148,6 +153,11 @@ def _drop_permitted_list(spec):
     ]
 
 
+def _drop_pass_header(spec):
+    post = spec["paths"]["/v1/investigations"]["post"]
+    post["parameters"] = post["parameters"][:1]
+
+
 def _drop_member(spec):
     del spec["components"]["schemas"]["Citation"]["properties"]["path"]
 
@@ -180,6 +190,7 @@ def _drop_gateway_value(spec):
         _drop_cancel_route,
         _drop_capabilities_route,
         _drop_permitted_list,
+        _drop_pass_header,
         _drop_member,
         _loosen_required,
         _require_more,
@@ -194,16 +205,33 @@ def test_the_check_fails_on_contract_drift(tmp_path, drift):
     assert _check(tmp_path, spec) == 1
 
 
-# --- the pin: 0.12.0-draft only, no active erratum ----------------------------
+# --- the pins: 0.13.0-draft, and 0.12.0-draft for the transition ------------
 
 
-def test_the_consumer_is_pinned_to_the_accepted_contract_with_no_erratum():
-    pinned = CONSUMER["pinned"]
-    assert pinned["version"] == "0.12.0-draft"
+def test_the_consumer_is_pinned_to_the_accepted_contracts_with_no_erratum():
+    pinned, transition = CONSUMER["pinned"], CONSUMER["transition"]
+    assert pinned["version"] == "0.13.0-draft"
     assert pinned["sha256"] == (
+        "e6ad35319bfb56fc692fd88662cf2fc3e7b106f1cd73b1452aff1ce0c1392ca5"
+    )
+    assert transition["version"] == "0.12.0-draft"
+    assert transition["sha256"] == (
         "57fce3a657f66f9d28df071befb5ead48e070a32023570a32df2f4e85bb39205"
     )
-    assert pinned["errata"] == []
+    assert pinned["errata"] == transition["errata"] == []
+
+
+def test_the_check_accepts_the_transition_file_without_the_pass(tmp_path):
+    spec = _stand_in()
+    spec["info"]["version"] = CONSUMER["transition"]["version"]
+    _drop_pass_header(spec)
+    features = spec["components"]["schemas"]["Capabilities"]["properties"]["features"]
+    del features["properties"]["evidence_pass"]
+    path = tmp_path / "openapi.json"
+    path.write_text(json.dumps(spec), encoding="utf-8")
+    consumer = copy.deepcopy(CONSUMER)
+    consumer["transition"]["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    assert checker.main([str(path)], consumer) == 0
 
 
 def test_the_erratum_mechanism_is_kept_for_a_future_contract(tmp_path):

@@ -2,7 +2,8 @@
 """
 HTTP adapter from Foundry to the separate investigation service (issue #439).
 
-Written against the service's contract version 0.12.0-draft. The contract file
+Written against the service's contract version 0.13.0-draft (0.12.0-draft is
+still accepted during spec 030's transition). The contract file
 is not part of this repository; tests/contracts/investigation_consumer.json is
 Foundry's own statement of what is sent and read, and pins the file's SHA-256
 for scripts/check_investigation_contract.py (spec 023).
@@ -33,6 +34,7 @@ import httpx
 from pydantic import BaseModel, Field, ValidationError
 
 from src.core.config import get_settings
+from src.core import evidence_pass
 from src.core.investigation_options import Execution, RuntimeCapabilities
 from src.core.investigation import (
     BackendBusy,
@@ -429,6 +431,14 @@ class HttpInvestigationBackend:
     ) -> str:
         if not selection and not self._alias:
             raise BackendRefused("Choose a connection and model for this run.")
+        # A fresh key per user action: a retry by Foundry is never a replay.
+        headers = {"Idempotency-Key": str(uuid4())}
+        secret = get_settings().INVESTIGATE_RUN_SECRET
+        if secret:
+            # Spec 030: what this run may read. In a header only, never the body.
+            headers[evidence_pass.HEADER] = evidence_pass.create(
+                secret, repo_id, generation_id
+            )
         response = await self._request(
             "POST",
             "/v1/investigations",
@@ -442,8 +452,7 @@ class HttpInvestigationBackend:
                 # `stale_generation` before any model call if it differs.
                 "expected_generation_id": generation_id,
             },
-            # A fresh key per user action: a retry by Foundry is never a replay.
-            headers={"Idempotency-Key": str(uuid4())},
+            headers=headers,
         )
         if response.status_code not in (200, 202):
             self._fail(response)

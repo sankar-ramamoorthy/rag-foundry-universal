@@ -29,6 +29,10 @@ class GraphNode(BaseModel):
     # consume the in-memory graph this API backs, which had no provenance
     # reachability at all before this field. None for a pre-B1 row.
     provenance: Optional[dict] = None
+    # Spec 028 (#578): verified inclusive source range stored at ingestion
+    # (issue #412); None when unverified or written before #412.
+    start_line: Optional[int] = None
+    end_line: Optional[int] = None
 
 
 class CanonicalLookupResponse(BaseModel):
@@ -47,6 +51,19 @@ class FullGraphResponse(BaseModel):
     # or "unknown" (repo_id has no ingestion_requests row at all). Callers
     # must not treat an empty "building" response as "repo has no nodes".
     generation_status: Literal["ready", "building", "failed", "unknown"]
+
+
+class GraphSizeResponse(BaseModel):
+    """Spec 028 (#578), D2: the size of a generation's graph export, read in one
+    snapshot with its identity. Counts are of what the export would contain."""
+
+    repo_id: str
+    ingestion_id: Optional[str]
+    generation_status: Literal["ready", "building", "failed", "unknown"]
+    node_count: int
+    relationship_count: int
+    node_identity_bytes: int
+    relationship_metadata_bytes: int
 
 
 # New models for document relationships endpoint
@@ -150,6 +167,28 @@ async def post_nodes_by_canonical_ids(repo_id: str, payload: CanonicalLookupRequ
 # -------------------------------
 # GET /graph/repos/{repo_id}
 # -------------------------------
+
+@router.get("/repos/{repo_id}/size", response_model=GraphSizeResponse)
+def get_graph_size(
+    repo_id: str,
+    expected_generation_id: Optional[UUID] = None,
+):
+    """Size of the graph export for the repository's ready generation, without
+    exporting it (spec 028, D2). 409 when `expected_generation_id` is not the
+    current ready generation, so the size always describes the generation the
+    caller named. Plain `def`: synchronous database work runs in the thread pool."""
+    try:
+        size = db_utils.get_graph_size_for_repo(
+            repo_id,
+            str(expected_generation_id) if expected_generation_id else None,
+        )
+    except db_utils.GraphGenerationConflict as exc:
+        raise HTTPException(409, exc.detail) from exc
+    except (TimeoutError, OperationalError) as exc:
+        logger.warning("Graph size unavailable for %s", repo_id, exc_info=True)
+        raise HTTPException(503, "Graph size temporarily unavailable") from exc
+    return GraphSizeResponse(**size)
+
 
 @router.get("/repos/{repo_id}", response_model=FullGraphResponse)
 def get_full_graph(

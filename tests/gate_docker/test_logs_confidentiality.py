@@ -21,6 +21,7 @@ PATH = "PATHCANARY_88e0"
 HEADER = "HEADERCANARY_1f3c"
 SOURCE = "CANARY_SOURCE_9f3a"  # returned by the mock evidence service
 IDEM = "IDEMCANARY_02d9"
+EVIDENCE_PASS = "PASSCANARY_6b7d"
 
 ENTRYPOINT = re.compile(r"^(/docker-entrypoint\.sh: |[\w.-]+\.(sh|envsh): )")
 ACCESS = re.compile(
@@ -76,7 +77,7 @@ def exercised(lab):
             8080,
             "GET",
             f"/v1/repos/{REPO}/source/read?path={QUERY}.py",
-            {"X-Canary": HEADER},
+            {"X-Canary": HEADER, "X-Foundry-Evidence-Pass": EVIDENCE_PASS},
         ),
         job(3, GATE, 8080, "GET", f"/v1/repos/{REPO}/source/files?pattern={QUERY}", {}),
         job(4, GATE, 8080, "GET", f"/v1/repos/{REPO}/orient?generation_id={QUERY}", {}),
@@ -206,7 +207,20 @@ def test_exercise_produced_every_kind_of_outcome(lab, exercised):
 
 @pytest.mark.parametrize(
     "canary",
-    [REPO, RUN, QUERY, BODY, PIN, PATH, HEADER, SOURCE, IDEM, "Bearer", "synthetic-"],
+    [
+        REPO,
+        RUN,
+        QUERY,
+        BODY,
+        PIN,
+        PATH,
+        HEADER,
+        SOURCE,
+        IDEM,
+        EVIDENCE_PASS,
+        "Bearer",
+        "synthetic-",
+    ],
 )
 def test_no_canary_appears_in_any_log_or_stream(lab, exercised, canary):
     for short, text in everything_logged(lab).items():
