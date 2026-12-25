@@ -6,6 +6,10 @@ Routine content edits are tracked by `git log`, not here; this file is
 for changes that affect how the knowledge base itself is organized or
 governed.
 
+## 2026-12-25
+
+Accepted [ADR-063](/DOCS/adr/ADR-063-mcp-approval-lifecycle.md), the MCP approval lifecycle (#604, spec 031). Documentation only.
+
 ## 2026-12-21
 
 Accepted an amendment to the [ADR-055 source navigation supplement](/DOCS/adr/ADR-055-source-navigation-supplement.md) that makes repository Markdown readable (#430, spec 024). Not yet implemented. Documentation only.
