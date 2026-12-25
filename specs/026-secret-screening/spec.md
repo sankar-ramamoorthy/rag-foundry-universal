@@ -4,7 +4,8 @@
 
 **Created**: 2026-12-21
 
-**Status**: Draft, awaiting owner acceptance
+**Status**: Draft, awaiting owner acceptance. Revised 2026-12-25 (screening
+record and repository URLs: User Story 4, FR-014 to FR-016, SC-006, SC-007).
 
 **Tracking Issue**: #548
 
@@ -90,6 +91,18 @@ the generation's gap report and the documentation.
 2. **Given** the documentation, **When** an owner reads it, **Then** it states
    what is detected, what is not, and what to do after a miss.
 
+### User Story 4 - Know that a generation was screened (Priority: P2)
+
+A later decision about approvals can rest on recorded evidence, not on the date
+of a deployment (owner ruling D5 of 2026-12-25, #604).
+
+**Acceptance Scenarios**:
+
+1. **Given** a generation ingested with screening, **When** its record is read,
+   **Then** it names the screening version that covered every path it used.
+2. **Given** a generation ingested before screening, or one for which screening
+   did not complete, **Then** it is reported as not screened, never as screened.
+
 ### Edge Cases
 
 - A withheld source file contributes no symbols. Calls to it from other files
@@ -112,6 +125,10 @@ the generation's gap report and the documentation.
 
 ## Non-Goals
 
+- Removing or relaxing per-generation MCP approval. That needs this spec released
+  and verified, and a separate architectural decision that also covers changed
+  ingestion behaviour and disclosure risk (ADR-063, proposed in #604).
+  Screening passing does not show that content is safe to disclose.
 - Redaction of values. A later issue; this spec withholds whole files.
 - An allow-list for known false positives. A later issue.
 - Cleanup of data already stored (owner decision, 2026-12-21).
@@ -133,7 +150,10 @@ the generation's gap report and the documentation.
 
 **Known conflicts**: ADR-041 persists text directly on the node. Screening runs
 before that write, so no change to where text is kept. Whether the reuse
-decision (ADR-039) needs a new version identifier is a planning question.
+decision (ADR-039) needs a new version identifier is a planning question. The
+repository identifier is derived from the source address, so removing a
+credential from it could change the identity of an existing repository; planning
+must settle that without breaking canonical identity (ADR-031).
 
 ## Requirements
 
@@ -183,6 +203,17 @@ Reporting:
   find every credential, that test fixtures and placeholders are withheld, and
   how to remove stored text after a miss.
 
+Record and source addresses:
+
+- **FR-014**: Each repository generation MUST record the screening version that
+  covered all of its stored material, including reused material. Absence of the
+  record means not screened.
+- **FR-015**: The record MUST be readable through a supported read-only route.
+  This spec gives it no effect on any approval or eligibility.
+- **FR-016**: A credential embedded in a repository source address MUST NOT be
+  stored or logged, including in failure messages. Today the address is logged
+  and saved with the ingestion record as given.
+
 Release:
 
 - **FR-013**: Screening of all three paths, the reuse rule and the reporting
@@ -216,6 +247,14 @@ Release:
   withheld, the owner decides before this spec is considered met.
 - **SC-005**: Ingestion of a repository with withheld files completes, and an
   uploaded document refused for a credential leaves no partial records.
+
+- **SC-006**: Every generation created after release reports a screening
+  version, and every earlier one reports not screened.
+- **SC-007**: A planted credential in a repository source address appears in no
+  database row, API response or log, for a successful and a failed clone.
+
+"Verified" for the purposes of D5 means SC-001 to SC-007 met on the released
+version, with the evidence artifact below.
 
 ## Evaluation Evidence
 
