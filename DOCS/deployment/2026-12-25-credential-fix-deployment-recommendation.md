@@ -103,3 +103,13 @@ ID stays as a separate repository.
 
 It does not remove credentials already in the database, backups or logs (#609).
 It is not secret screening of file content (#548).
+
+It does not retire historical repository IDs. They and their MCP approvals stay
+accessible until the operator deletes the old records, and `still_current: true`
+for such an approval means only that its generation is the latest under that ID.
+It does not mean the ID is still the one that receives new content.
+
+## Later cleanup
+
+The GitPython package in the two images above is an unnecessary dependency
+expansion, recorded in #619. It does not hold back this deployment.

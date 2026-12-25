@@ -19,6 +19,10 @@ reads no database, calls no model, and adds no Foundry endpoint.
 | `get_relationships` | `/relationships` | the recorded direct typed edges around one exact entity (spec 028); needs `structural_metadata_approved` |
 | `trace_symbol` | `/trace` | a bounded first-discovery tree of recorded edges from one exact entity (spec 028); needs `structural_metadata_approved` |
 
+`still_current` is generation currency within the approved repository ID. It does
+not say whether that ID has been superseded by another repository record; see the
+[repository identity change](../DOCS/deployment/repository-address-identity-change.md).
+
 `find_symbols` is the first structural tool ([spec 028](../specs/028-mcp-structural-navigation/spec.md),
 issue #578). `resolution` (none, unique, ambiguous) and `candidate_count` describe the
 WHOLE match set whatever `limit` is; each candidate says what is known about its
