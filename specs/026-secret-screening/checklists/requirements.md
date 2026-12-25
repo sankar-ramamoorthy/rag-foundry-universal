@@ -55,4 +55,4 @@
 | URL credentials: prevention and assessment of existing records | FR-016; #608; runbook |
 | Independent of spec 031 Phase 0; D5 needs a later decision | Non-Goals |
 
-- [ ] Owner accepts spec 026
+- [x] Owner accepts spec 026 (2026-12-25)

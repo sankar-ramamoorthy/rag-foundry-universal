@@ -4,8 +4,8 @@
 
 **Created**: 2026-12-21
 
-**Status**: Draft, awaiting owner acceptance. Revised 2026-12-25 after the
-owner's review. No implementation is authorised.
+**Status**: Accepted by the owner 2026-12-25. Implementation planning follows in
+`plan.md`. Nothing is implemented, and no deployment is authorised.
 
 **Tracking Issue**: #548 (related: #608 repository address credentials, #609 historical data remediation)
 
@@ -130,7 +130,7 @@ of a deployment (owner ruling D5 of 2026-12-25, #604).
 
 - Removing or relaxing per-generation MCP approval. That needs this spec released
   and verified, and a separate architectural decision that also covers changed
-  ingestion behaviour and disclosure risk (ADR-063, proposed in #604).
+  ingestion behaviour and disclosure risk (ADR-063, #604).
   Screening passing does not show that content is safe to disclose.
 - Redaction of values. A later issue; this spec withholds whole files.
 - An allow-list for known false positives. A later issue.
