@@ -309,16 +309,15 @@ focus, not historical completion or issue membership in the workstreams.
 
   Dependencies reconciled: MCP-4 should measure the product after Phase 0, not
   pay the old approval cost. MCP-3 stays deferred. #592 and #594 (gate reads)
-  stay unscheduled. T080 (spec 030, #551), #598 and #601 are Investigate
-  follow-ups that neither block nor depend on this work. #208 stays deferred as
-  a whole, but is a strategic dependency of items 4 and any remote use.
+  stay unscheduled. T080 (spec 030, #551) is independent, as are #598 and #601.
+  Investigation-quality findings of 2026-12-25 are a separate workstream and are
+  not part of this one. #208 stays deferred as a whole, but is a strategic
+  dependency of item 4 and of any remote use. Spec 026 and spec 031 are
+  independent for Phase 0. Related issues: #608 (credentials in repository
+  addresses), #609 (historical data remediation), #607 (intermittent test).
 
-  *Proposed milestone:* **Agent Access and Usability**: #604, #605, #548 and the
-  later phase issues. #570 stays the tracker. Constitution VI says this
-  repository does not use milestones, so adopting it needs this amendment to VI
-  (version 1.2.0): replace "this repo does not use the GitHub Milestones feature"
-  with "a GitHub milestone may group issues for a product objective; it does not
-  replace the roadmap reference".
+  This objective is organised here and through issues (#604 and its phases, under
+  #570); it uses no GitHub milestone.
 - **AG2 — Bug-localization benchmark.** Held-out, reproducible issue scenarios (bug report/failing test, known root cause, expected symbol/file, realistic distractors, source revision); compare the same agent with/without RAG-FOUNDRY-UNIVERSAL.
 - **AG3 — Bounded retrieval repair and sufficiency.** Extends **#200** (owned by R, above — AG3 consumes it, does not own it) from structural endpoints to ordinary queries: at most one or a few bounded, targeted follow-ups, never unconstrained recursion. **#207** (deferred below) is reserved for adaptive multi-step investigation only after this measurably fails.
 - **AG4 — Patch-impact analysis** (later, evidence-gated). Given a proposed diff: conservative structural impact plus unknowns; the calling agent still edits and runs tests.

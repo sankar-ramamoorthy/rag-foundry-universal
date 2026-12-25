@@ -241,8 +241,15 @@ No retrieval, ranking, chunking, embedding, prompt or generation behaviour chang
 - The product API stays unauthenticated and single-user (ADR-059 access review); nothing here extends that.
 - Slices are delivered and merged in the order in `plan.md`; the owner merges.
 
-## Proposed amendment (spec 031, #604; not in force until its Phase 0 ships)
+## Proposed amendment (spec 031, #604)
 
-FR-080: `structural_metadata_approved` becomes the `structure` capability of an
-approval (spec 031 FR-030 to FR-032). Legacy files keep the field and its
-meaning.
+In force only when the complete Phase 0 release of spec 031 ships.
+
+- **FR-080**: `structural_metadata_approved` becomes the `structure` capability of
+  an approval. The rule stands: without it the three tools refuse, with `denied`,
+  before any request, and the five MCP-1 tools, including file-scoped
+  `list_declarations`, keep working. Legacy files keep the field and its meaning.
+- **FR-081 to FR-093**: unchanged, including graph limitations, budgets and the
+  failure vocabulary.
+- **Tool count**: nine with `list_approved_repositories`. SC-007 and the recorded
+  eight-tool run describe this spec's release and stand.
