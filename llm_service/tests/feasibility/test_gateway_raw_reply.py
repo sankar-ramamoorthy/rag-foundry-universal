@@ -174,6 +174,11 @@ class Stub(ThreadingHTTPServer):
         self.requests = []
         self.client_gone = threading.Event()
 
+    def server_close(self):
+        # The system can give this port to a listener that is not a mock.
+        offline_guard.MOCK_PORTS.discard(self.server_address[1])
+        super().server_close()
+
     @property
     def url(self):
         return f"http://127.0.0.1:{self.server_address[1]}"
@@ -233,6 +238,13 @@ class StubHandler(BaseHTTPRequestHandler):
             self.wfile.write(payload)
         except OSError:
             pass
+
+
+def test_a_closed_mock_port_is_refused_again():
+    server = Stub()
+    port = server.server_address[1]
+    server.server_close()
+    assert port not in offline_guard.MOCK_PORTS
 
 
 @pytest.fixture
