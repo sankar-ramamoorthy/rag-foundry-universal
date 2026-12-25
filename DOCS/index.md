@@ -242,6 +242,10 @@ Ollama context length), plus a replay tool.
 [Remediating secrets already stored by ingestion](/DOCS/deployment/secret-remediation-runbook.md)
 is a proposed, unexecuted operator runbook (#609).
 
+[Repository identity change for addresses that hold a credential](/DOCS/deployment/repository-address-identity-change.md)
+(#608) says which repository IDs move, and what that means for existing records,
+MCP approvals and remediation.
+
 `DOCS/releases/` holds production release records. The four API services now
 report `prod-2026-11-17-1447pm` / `e958052`; the
 [Windows Source Navigation API verification](/DOCS/releases/2026-11-17-prod-1447pm-source-navigation-verification.md)
