@@ -2,7 +2,7 @@
 title: "ADR-062: Investigate repository eligibility follows readiness, with a per-run evidence pass"
 date: 2026-12-24
 type: adr
-status: proposed
+status: accepted
 tags: [adr, investigate, authorization, gate, phase-6]
 related:
   - "[Spec 030](/specs/030-investigate-all-repositories/spec.md)"
@@ -12,8 +12,9 @@ related:
 
 # ADR-062: Investigate repository eligibility follows readiness, with a per-run evidence pass
 
-**Status: Proposed.** The requirements were decided by the owner on 2026-12-24;
-the mechanism awaits approval. Roadmap: Phase 6 A.
+**Status: Accepted by the owner (2026-12-24).** The per-pass limit is accepted for
+a single user and is to be reviewed before multiple users or concurrent runs
+(#598). Roadmap: Phase 6 A.
 
 ## Context
 

@@ -2,9 +2,10 @@
 
 **Spec**: 030
 
-**Status**: DRAFT, revision 2, 2026-12-24. **Specification only.** Implementation
-and deployment wait for the owner's approval of this design. Spec 023 is not
-edited by it.
+**Status**: design approved by the owner, 2026-12-24, including D5, D6 and D7.
+Implementation is authorised; deployment is not. The PA-10 contract is pinned only
+when the owner sends its committed hash. Spec 023 is amended in the
+implementation change.
 
 **Tracking issue**: [#551](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/551)
 
@@ -129,6 +130,9 @@ happens to see end. The signed pass with a short life is proposed.
 
 ## What is not protected
 
+**Review point**: the first item (D7) is accepted for a single user and must be
+reviewed again before multiple users or concurrent runs (#598).
+
 - **Passes are not tied to an investigation.** Foundry cannot tell which run
   inside the runtime is asking. A faulty or compromised runtime that holds passes
   for several runs (concurrent, recently ended, or from refused submissions) can
@@ -193,13 +197,13 @@ happens to see end. The signed pass with a short life is proposed.
   agreement as today. A mixed state fails. An unaccepted contract version fails.
   `PERIAGENT_MEALIE_REPO_ID` stays unset.
 
-## Decisions still open
+## Decisions taken at approval
 
-| # | Question | Recommendation |
+| # | Question | Decision |
 | --- | --- | --- |
-| D5 | With a list configured, require the pass now or only after the transition? Requiring it now stops a `0.12.0-draft` runtime, which cannot send one | After: compatible during the transition, then required in every mode (T080) |
-| D6 | Pass lifetime 360 s | Accept; it follows the runtime's longest run |
-| D7 | Decision 2 as "per pass", given that Foundry cannot separate runs inside the runtime | Accept the stated limit |
+| D5 | With a list, require the pass now or after the transition? | After: compatible during the transition, then required in every mode (T080) |
+| D6 | Pass lifetime | 360 s |
+| D7 | Decision 2 is guaranteed per pass, not per investigation | Accepted for a single user; review again before multiple users or concurrent runs (#598). The owner expects problems later and a future design with some kind of tokens |
 
 ## Acceptance criteria
 

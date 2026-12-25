@@ -1,6 +1,6 @@
 # Tasks: spec 030 (#551)
 
-- [ ] T001 Owner approves the design; answers D5 to D7; accepts or changes ADR-062
+- [x] T001 Owner approved the design, D5 to D7 and ADR-062 (2026-12-24)
 - [ ] T002 PA-10 takes up R1 to R6; read and pin its final contract
 - [ ] T010 Pass module and unit tests (FR-010 to FR-012)
 - [ ] T011 Pass-enforcing routes (FR-020, FR-022, FR-023; AC-03 to AC-05)

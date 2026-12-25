@@ -129,7 +129,7 @@ experiment (#276). Accepting it authorizes no implementation by itself.
 
 [ADR-061: MCP adapter architecture and evidence boundary](/DOCS/adr/ADR-061-mcp-adapter-architecture-and-evidence-boundary.md) is accepted for the read-only MCP pilot (spec 027, #571); the package is `mcp_server/`.
 
-[ADR-062: repository eligibility and per-run evidence pass](/DOCS/adr/ADR-062-investigate-repository-eligibility.md) is proposed (spec 030, #551).
+[ADR-062: repository eligibility and per-run evidence pass](/DOCS/adr/ADR-062-investigate-repository-eligibility.md) is accepted (spec 030, #551).
 
 [ADR-060: gateway authentication, approved connections, signed pins and runtime settings](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md)
 is accepted for the tool-capable gateway (#516). Slice 1, the control plane, is merged

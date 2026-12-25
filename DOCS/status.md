@@ -31,8 +31,8 @@ document.
 Phase 6 A, [#551](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/551).
 A newly ingested repository still needs a list edit and container recreation
 before it can be investigated. [Spec 030](/specs/030-investigate-all-repositories/spec.md)
-and [ADR-062](/DOCS/adr/ADR-062-investigate-repository-eligibility.md) (proposed)
-are under review; nothing is implemented.
+and [ADR-062](/DOCS/adr/ADR-062-investigate-repository-eligibility.md) (accepted)
+are approved; not yet implemented or deployed.
 
 ## Read-only MCP pilot (2026-12-23)
 
