@@ -1,5 +1,5 @@
 ---
-title: "ADR-062: Investigate repository eligibility follows Foundry readiness"
+title: "ADR-062: Investigate repository eligibility follows readiness, with a per-run evidence pass"
 date: 2026-12-24
 type: adr
 status: proposed
@@ -10,43 +10,47 @@ related:
   - "[Issue #551](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/551)"
 ---
 
-# ADR-062: Investigate repository eligibility follows Foundry readiness
+# ADR-062: Investigate repository eligibility follows readiness, with a per-run evidence pass
 
-**Status: Proposed.** The default was decided by the owner on 2026-12-24; this
-record and its consequences await review. Roadmap: Phase 6 A.
+**Status: Proposed.** The requirements were decided by the owner on 2026-12-24;
+the mechanism awaits approval. Roadmap: Phase 6 A.
 
 ## Context
 
 Spec 023 FR-052 restricts the investigation gate to a static list of repository
-IDs, empty meaning none. The runtime holds the same list. Every new ingestion
-needs a file edit and two container recreations before it can be investigated.
-#551 required keeping default-deny or recording a decision to change it.
+IDs, empty meaning none, and the runtime holds the same list. Every new ingestion
+needs edits and container recreation (#551). The owner requires that every ready
+repository be eligible, and that before the list is removed Foundry itself limit
+each investigation to its repository and generation without trusting the runtime.
 
 ## Decision
 
-1. A repository with a current ready generation is eligible for Investigate.
-   Foundry decides this at product submission; its evidence routes serve only
-   ready generations.
-2. The gate admits any canonical repository ID on its evidence reads by default.
-3. A deployment may still configure a list, enforced by gate, runtime and product.
-4. The gate keeps every other rule.
+1. A repository with a current ready generation is eligible.
+2. At submission Foundry issues a signed pass for one repository and generation,
+   valid 360 seconds.
+3. With no list, every evidence read the gate admits is served only by
+   orchestrator routes that require the pass and recheck the current generation.
+4. A deployment may still configure a list.
 
 ## Consequences
 
-- No per-repository configuration.
-- The gate is no longer a second, independent limit on which repository the
-  runtime can read unless a list is set. Repository IDs are derived from source
-  URLs and are not secrets. A faulty runtime could read any ready repository
-  through the four evidence reads; content is not yet screened for secrets (#548).
-- An empty list changes meaning from "none" to "all".
-- Spec 023 FR-046 and FR-052 and spec 029 FR-011 are superseded on list
-  membership when no list is configured.
+- No per-repository configuration, and no new setting or stored state.
+- Foundry, not a deployment list, decides what each read may touch.
+- A pass is not revoked by cancel or completion, and Foundry cannot tell which
+  run inside the runtime presents it. The limit is per pass.
+- The runtime must carry the pass, so its contract changes again.
+- With no list, an empty value means "all, with a pass" instead of "none".
+- During the transition a configured list works without the pass.
+- Supersedes spec 023 FR-052 and spec 029 FR-011 where no list is configured.
 
 ## Alternatives considered
 
-- **An operator action in the page that edits the list.** Still per-repository
-  authorization, which the owner rejected, and needs gate reload machinery.
-- **The gate asks Foundry about each request.** Keeps an independent check but
-  adds a call and a failure mode to every read, against spec 023 FR-052; the
-  evidence routes already refuse non-ready repositories, so it would add no
-  restriction under the default.
+- **Drop the list and rely on the runtime to stay in scope.** Rejected by the
+  owner: it trusts the runtime.
+- **Stored, revocable pass.** Needs a table and migration or volatile state, and
+  Foundry often does not learn that a run ended.
+- **The gate verifies the pass.** It would have to hold a secret and could not
+  bind the check to the generation in the same request.
+- **A marker header set by the gate on existing routes.** An orchestrator that
+  ignored it would serve the read; a separate route family fails closed.
+- **Editing the list from the page.** Still per-repository authorization.

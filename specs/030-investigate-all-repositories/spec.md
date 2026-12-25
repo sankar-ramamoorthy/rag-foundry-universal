@@ -2,8 +2,9 @@
 
 **Spec**: 030
 
-**Status**: DRAFT for review, 2026-12-24. **Specification only.** No implementation or
-deployment is authorised by this document, and spec 023 is not edited by it.
+**Status**: DRAFT, revision 2, 2026-12-24. **Specification only.** Implementation
+and deployment wait for the owner's approval of this design. Spec 023 is not
+edited by it.
 
 **Tracking issue**: [#551](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/551)
 
@@ -12,194 +13,223 @@ deployment is authorised by this document, and spec 023 is not edited by it.
 **Plan and tasks**: [plan.md](plan.md), [tasks.md](tasks.md). **Decision record**:
 [ADR-062](/DOCS/adr/ADR-062-investigate-repository-eligibility.md) (proposed).
 
-## Owner decision (2026-12-24)
+## Owner decisions (2026-12-24)
 
-Every successfully ingested, ready repository is automatically eligible for
-Investigate. A user does not edit a file, register a repository ID, authorize a
-repository or recreate a container. An explicit restriction stays available to a
-deployment that wants one. Foundry remains the product authorization authority.
+1. Every ready repository is eligible for Investigate with no manual step.
+2. Each investigation may read only its admitted repository and generation,
+   enforced by Foundry without trusting the runtime. This must work before the
+   repository list can be removed.
+3. Foundry accepts both contract versions for a transition. An empty list means
+   all repositories, only where decision 2 is enforced. A policy file with no
+   list, an empty list or `*` passes preflight.
 
-The product workflow is: **ingest, repository ready, select a model, investigate.**
+An explicit list stays available to a deployment that wants one.
 
 ## Cross-project input
 
-The investigation runtime's side is its own specification, PA-10, on branch
-`pa10-all-repositories` of the runtime repository. The owner asked for it to be
-reviewed for this work. It was read there, read-only, on 2026-12-24; the LAB
-repository was not read.
+The runtime's side is its specification PA-10, in the runtime repository. It was
+read there, read-only, on 2026-12-24, staged and not committed. **It will change,
+and Foundry pins nothing from it yet.** As read, its next contract (drafted as
+`0.13.0-draft`) makes `Capabilities.permitted_repo_ids` optional (absent means
+every repository) and has no per-run pass. The section
+"What the runtime must do" is what Foundry asks PA-10 to match.
 
-| File, as staged and **not yet committed** | SHA-256 as read |
-| --- | --- |
-| `specs/002-all-repositories/spec.md` (status "approved by the owner") | `a8853267061e2b751bc69941187d2b65a8ef77fb77d6f41c2b6c93371a66d8b4` |
-| `contracts/openapi-0.13.0-draft.json` | `1c817e569a2ea2874c7a07a98c29fed1ce556af985f505ff8d302f95807c2a6a` |
+## Eligibility
 
-The PA-10 specification is approved. Its runtime code is staged work in progress
-and was **not** verified by running it. Nothing below relies on it being finished.
-
-Interface facts taken from it:
-
-1. Contract `0.13.0-draft` differs from `0.12.0-draft` in one rule:
-   `Capabilities.permitted_repo_ids` is no longer required. Absent means every
-   repository; present keeps its earlier meaning (at least one entry). The other
-   differences are version strings and descriptions.
-2. The runtime is unrestricted when `PERIAGENT_REPO_IDS` is unset, empty or `*`
-   and `PERIAGENT_MEALIE_REPO_ID` is unset. A UUID list still restricts it.
-3. Unrestricted, it accepts any canonical lowercase UUID and still binds each run
-   to that one repository and a generation.
-4. A repository Foundry cannot serve ends the run at the initial orient, before
-   any model call.
-
-## Problem
-
-A newly ingested repository cannot be investigated until its ID is added to a
-policy file and the gate and runtime are recreated. The page disables the model
-dropdowns, so it looks as if no model is available.
-
-## Where eligibility is enforced afterwards
-
-| Layer | Today | After |
-| --- | --- | --- |
-| Product submission (`POST .../investigations`) | current generation must be ready; listed, when a selection is sent | current generation must be ready; listed only when a list is configured |
-| Gate, evidence reads | listed repositories only; empty list denies all | any canonical repository ID by default; a configured list still restricts |
-| Legacy evidence routes behind the gate | serve only a ready generation | unchanged |
-| Runtime | listed only | any canonical UUID by default, bound per run |
-| Foundry result checks | repository and generation of every reference | unchanged |
-
-## Requirements
-
-### Eligibility
-
-- **FR-001** A repository is eligible for a **new** investigation when Foundry
-  has a current ready generation for it and no configured restriction excludes
-  it. Eligibility needs no other registration.
-- **FR-002** A nonexistent, deleted, building or failed repository MUST be refused
-  at product submission before the runtime is contacted.
+- **FR-001** A repository with a current ready generation is eligible unless a
+  configured list excludes it. No other registration.
+- **FR-002** A nonexistent, deleted, building or failed repository is refused at
+  product submission before the runtime is contacted.
 - **FR-003** Eligibility, readiness, model availability and runtime connectivity
-  MUST be reported as different things. A runtime or gateway failure MUST NOT be
-  shown as a repository being ineligible, and the reverse.
+  are reported as different things.
 
-### Gate
+## The per-run evidence pass
 
-- **FR-010** `GATE_PERMITTED_REPO_IDS` unset, empty or exactly `*` MUST admit
-  evidence reads for every canonical lowercase hyphenated repository UUID, and
-  only for that form.
-- **FR-011** A non-empty list MUST restrict exactly as today (1 to 100 unique
-  canonical UUIDs). Any other value, including `*` mixed with IDs, MUST prevent
-  start without echoing the value.
-- **FR-012** Unchanged: the route and method allowlist, raw-path matching,
-  listener and peer rules, network isolation, no published port, no request-time
-  eligibility call, header handling, log fields, body limits and timeouts. The
-  gateway and runtime routes MUST decide exactly as before.
+### Form
 
-### Orchestrator and product API
+- **FR-010** At each submission to the runtime, the orchestrator creates a pass
+  for the submitted repository and generation, after checking that generation is
+  current.
+- **FR-011** The pass is `base64url(payload).base64url(mac)`. The payload is
+  `{version, repo_id, generation_id, expires_at}`. The MAC is full
+  HMAC-SHA256 under a key derived from `INVESTIGATE_RUN_SECRET` with its own
+  domain label, so a run ID and a pass are never interchangeable. No new
+  setting and no stored state.
+- **FR-012** It expires **360 seconds** after creation: the runtime's longest
+  run (300 s) plus its worker and start margins (decision D6).
 
-- **FR-020** The adapter MUST accept `0.13.0-draft`. Under it an absent
-  `permitted_repo_ids` means unrestricted; an explicit null or an empty list is
-  malformed.
-- **FR-021** Recommended, decision D1: during the transition the adapter also
-  accepts `0.12.0-draft`, under which the field stays required. Any other version
-  is refused.
-- **FR-022** A configured restriction MUST still be applied before submission
-  (spec 023 FR-035, now conditional on a list being present).
-- **FR-023** The product API schema does not change:
-  `InvestigationOptions.permitted_repo_ids` is already optional. Its null value
-  means "no restriction configured", and the adapter MUST NOT produce null from a
-  malformed or unreadable capabilities answer.
+### Where it is enforced
 
-### Page
+- **FR-020** The orchestrator adds one route family,
+  `/v1/investigation-evidence/repos/{repo_id}/...`, for exactly `orient`,
+  `source/files`, `source/read` and `locate`: the four the runtime uses. Every
+  request there needs a valid pass. The existing routes are unchanged for other
+  consumers.
+- **FR-021** With no list, the gate forwards each admitted evidence read to that
+  family, keeping the repository, operation and query bytes. The runtime's own
+  request paths do not change, and it cannot ask for the new family or the old
+  one by name. An orchestrator without the family answers 404, so a mismatched
+  release fails closed.
+- **FR-022** On each request the orchestrator, in order: verifies the MAC and
+  expiry; requires the path's repository to equal the pass's; refuses a
+  `generation_id` other than the pass's; requires the pass's generation to be the
+  repository's current ready generation; reads at that generation; and for
+  `orient`, which takes no generation, refuses a response whose `ingestion_id`
+  differs.
+- **FR-023** Refusals use the `{error_code, message}` shape:
 
-- **FR-030** With no restriction, the page MUST treat the selected ready
-  repository as eligible and MUST NOT disable the connection or model controls on
-  repository grounds.
-- **FR-031** With a restriction that excludes the repository, the page MUST say
-  that this deployment restricts Investigate to certain repositories and that the
-  operator changes the list (#551).
+| Condition | Answer |
+| --- | --- |
+| Pass missing, malformed, forged, expired, for another repository, or the query names another generation | 403 `EVIDENCE_PASS_REFUSED`, one body for all causes |
+| The repository now has a different ready generation | 409 `GENERATION_MISMATCH` |
+| Deleted, building or failed | 404 `GENERATION_UNAVAILABLE` |
 
-### Preflight and deployment
+- **FR-024** A route the gate admits for a repository in future, including spec
+  029's `declarations`, must require the pass before it can be enabled with no
+  list. Nothing is built for it now.
 
-- **FR-040** Preflight MUST support both modes and report which one it checked.
-  Unrestricted: the gate's environment and generated keys, the runtime's
-  environment and its capabilities all say so. Restricted: exact agreement as
-  today. A mixed state MUST fail.
-- **FR-041** `--policy-file` becomes optional: without it the expected mode is
-  unrestricted (decision D3).
-- **FR-042** Preflight MUST fail when the runtime reports a contract version the
-  deployed Foundry does not accept.
-- **FR-043** `PERIAGENT_MEALIE_REPO_ID` MUST still be unset or empty.
+### Confidentiality
 
-## Guarantees kept, and the one that is given up
+- **FR-030** The pass travels only in the `X-Foundry-Evidence-Pass` header. Never
+  in a URL, request body, product response, run ID, log, error message or stored
+  record. The gate's log format already holds no header.
+- **FR-031** Foundry never places it in anything sent to a model. Tests use a
+  canary pass and search gate and orchestrator logs, product responses, the
+  runtime's run records and the requests a mock model received.
 
-Kept: per-run repository and generation binding (runtime) and Foundry's check of
-every returned reference and citation; signed run IDs; the gate's route, method,
-peer and network rules; model access only through the pinned gateway; budgets and
-ceilings; bounded adapter reads.
+### Lifecycle
 
-**Given up by default:** the gate no longer limits *which* repository the runtime
-may read. Today a faulty or compromised runtime reaches only listed repositories.
-Unrestricted, it can read, through the four evidence reads, any ready repository
-whose ID it knows or derives. Repository IDs are derived from the source URL
-(UUIDv5), so they are not secrets. Content is not yet screened for secrets (#548).
-The owner's decision accepts this; a list restores the earlier boundary.
+| Event | What happens to a pass |
+| --- | --- |
+| Reuse | Reusable for any number of reads of its repository and generation until expiry |
+| Run completes or fails | Not revoked; valid until expiry, for the same scope |
+| Cancel | Not revoked. Foundry has no product cancel route yet; cancelling in the runtime does not end the pass |
+| Expiry | Every read refused; a run still going ends `foundry_unavailable` |
+| Repository deleted | Refused on the next read |
+| Generation changes (re-ingestion) | Refused on the next read; the run ends `stale_generation` |
+| Re-ingestion in progress or failed | Refused |
+| Concurrent runs | Each has its own pass; neither revokes the other |
+| Refused submission (for example another run is active) | The runtime has already received a pass; it stays valid until expiry |
+| Orchestrator restart | Passes stay valid |
+| Runtime restart | Its passes are lost; it already does not resume runs |
+| Secret rotation | All passes invalid |
 
-## Concerns with PA-10, for the owner
+### Signed or stored
 
-1. **Deploy-together.** PA-10 says the runtime, gate and orchestrator must be
-   deployed together because the orchestrator accepts one version. Accepting both
-   versions for a transition (D1) removes that: Foundry can go first and nothing
-   breaks. It departs from spec 023's "no dual-contract support" (2026-12-15).
-2. **No deny-all.** An empty list used to deny every evidence read and now allows
-   every one. A deployment relying on empty to block reads would be opened by the
-   upgrade. No `none` value is proposed; not starting the investigation profile
-   turns Investigate off.
-3. **The contract is not committed.** Foundry cannot pin its hash until it is.
-4. **Rollback.** A `0.12.0-draft` runtime refuses to start without a list, and the
-   old gate reads an empty list as deny-all. The policy file must be kept until
-   rollback is no longer wanted.
-5. **Wording.** PA-10 marks the optional restriction "proposed"; the owner's
-   statement for this work requires it. This spec treats it as required.
+| | Signed (proposed) | Stored and revocable |
+| --- | --- | --- |
+| State | None | A table owned by the ingestion service (only it may access the database), with a migration and a lookup per read; or orchestrator memory, lost on restart |
+| Deletion, generation change | Refused, by the per-read check | Same |
+| End on cancel | No | Possible, once a product cancel route exists |
+| End on completion | No | Only when Foundry learns of it: from browser polling, which may never happen, or from the runtime, which is not trusted |
+| Failure modes | Secret mismatch | Also store availability and cleanup |
 
-## Related limits, not changed here
+Revocation would shorten, not remove, the window, and only for runs Foundry
+happens to see end. The signed pass with a short life is proposed.
 
-- Spec 029 (structural reads, not implemented) uses the same list and says an
-  empty list means zero reads (its FR-011). This spec supersedes that sentence.
-- A repository ingested before ORIENT (#197) is ready but answers `orient` with
-  409, so a run ends before any model call; re-ingestion fixes it. The three
-  repositories in the running deployment on 2026-12-24 all answered 200.
-- Deleting a repository does not remove earlier run records or their recorded
-  excerpts from the runtime's state; a holder of the signed run ID can still read
-  them through Foundry.
-- No per-user authorization (#438).
+## What is not protected
 
-## Decisions requested
+- **Passes are not tied to an investigation.** Foundry cannot tell which run
+  inside the runtime is asking. A faulty or compromised runtime that holds passes
+  for several runs (concurrent, recently ended, or from refused submissions) can
+  use any of them, each only for its own repository and generation. So decision 2
+  holds **per pass**. It cannot hold per run against a runtime that is not
+  trusted to keep its runs apart. For this to matter the passes must overlap
+  within 360 seconds.
+- Evidence already read stays with the runtime, in memory and in its run records.
+  Foundry cannot stop it being shown to a model in a later run.
+- Foundry checks the repository and generation a result claims, not that the
+  runtime's recorded excerpts are the true source.
+- The runtime can send what it has read to the approved model gateway.
+- Anyone who can call the product API can start a run on any ready repository
+  (#438). Foundry's existing evidence routes remain unauthenticated to the host
+  and Foundry's own network.
+- The pass crosses internal Docker networks over plain HTTP, like the service
+  token.
+- **With a list, during the transition** (decision D5): the pass is not required,
+  so the list is the only boundary, as today.
+
+## What the runtime must do (for PA-10)
+
+- **R1 Receive** header `X-Foundry-Evidence-Pass` on `POST /v1/investigations`.
+  Opaque printable ASCII, at most 1024 characters. Not part of the body, so not
+  part of the idempotency comparison; a repeat does not replace an admitted run's
+  pass.
+- **R2 Keep** it in memory only, with that run. Hand it to the worker the way the
+  gateway pin travels (standard input), not through arguments, environment or
+  disk. Never store, log, echo or return it, and never give it to a model.
+- **R3 Send** it as the same header on every `orient`, `source/files`,
+  `source/read` and `locate` request of that run, and nowhere else.
+- **R4 Handle refusals** as in FR-023. `GENERATION_MISMATCH` already ends a run
+  stale; the other two codes end it `foundry_unavailable`. A refused initial
+  orient ends the run before any model call.
+- **R5 Declare** `features.evidence_pass: true` in capabilities, in the next
+  contract version.
+- **R6** A run may not outlast the pass. Raising the 300 s maximum needs a
+  coordinated change.
+
+## Gate, adapter, page, preflight
+
+- **FR-040** `GATE_PERMITTED_REPO_IDS` unset, empty or exactly `*`: admit evidence
+  reads for any canonical lowercase repository UUID and forward them to the
+  pass-enforcing family. A non-empty list restricts as today (1 to 100 unique
+  canonical UUIDs). Anything else prevents start, without echoing the value.
+- **FR-041** Unchanged: route and method allowlist, raw-target matching, listener
+  and peer rules, network isolation, no published port, header pass-through, log
+  fields, limits and timeouts. Gateway and runtime routes behave as before.
+- **FR-050** The adapter accepts `0.12.0-draft` (list required) and the next PA-10
+  version. Under the new one an absent list means unrestricted and requires
+  `features.evidence_pass`; an explicit null or empty list is malformed. Any
+  other version is refused. A configured list is still applied before submission.
+- **FR-060** With no list, the page treats the ready repository as eligible. With
+  a list that excludes it, the page says this deployment restricts Investigate to
+  certain repositories and that the operator changes the list.
+- **FR-070** Preflight treats a policy file with no `PERIAGENT_REPO_IDS`, an empty
+  one or `*` as unrestricted, and the file itself becomes optional. A repeated
+  assignment or an invalid value still fails.
+- **FR-071** Unrestricted, preflight requires: gate environment, keys and
+  forwarding target in that mode; the orchestrator refusing a request without a
+  pass; a runtime with no list that declares `evidence_pass`. Restricted, exact
+  agreement as today. A mixed state fails. An unaccepted contract version fails.
+  `PERIAGENT_MEALIE_REPO_ID` stays unset.
+
+## Decisions still open
 
 | # | Question | Recommendation |
 | --- | --- | --- |
-| D1 | Accept both `0.12.0-draft` and `0.13.0-draft` for a transition? | Yes; remove 0.12 in a follow-up once the runtime is on 0.13 |
-| D2 | Gate: unset and empty mean every repository, with no deny-all value? | Yes, it is the decided default; say so in the release note |
-| D3 | Preflight policy file optional? | Yes |
-| D4 | Accept the lost gate boundary described above, ADR-062? | It follows from the owner decision; confirm it in those terms |
+| D5 | With a list configured, require the pass now or only after the transition? Requiring it now stops a `0.12.0-draft` runtime, which cannot send one | After: compatible during the transition, then required in every mode (T080) |
+| D6 | Pass lifetime 360 s | Accept; it follows the runtime's longest run |
+| D7 | Decision 2 as "per pass", given that Foundry cannot separate runs inside the runtime | Accept the stated limit |
 
 ## Acceptance criteria
 
-End to end, on an isolated deployment with the default setting, observable through
-HTTP responses, the page and preflight.
+On an isolated deployment with a mock model, through HTTP, the page and preflight.
 
 | ID | Statement |
 | --- | --- |
-| AC-01 | A repository ingested after every service started is investigated from the page: ingest, ready, select model, investigate. No file edit, no shell command, no container recreation or restart. A page reload is allowed |
-| AC-02 | Two repositories run one after the other; each result cites only its own repository and generation |
-| AC-03 | A third repository ingested while the services run is eligible with no further step |
-| AC-04 | After deletion, a submission is refused before the runtime is contacted; the gate forwards a read for it and Foundry serves no content; the list no longer offers it |
-| AC-05 | An unknown canonical UUID is refused at submission; sent directly to the runtime it ends before any model call |
-| AC-06 | A building or failed repository is refused at submission and is not offered |
-| AC-07 | After re-ingestion the same repository ID is eligible at the new generation; a submission pinned to the old one answers `stale`; findings of an old finished run are withheld as today |
-| AC-08 | After restarting the gate, orchestrator and runtime, AC-01 and AC-02 still hold with nothing re-registered, and finished runs stay readable |
-| AC-09 | With a list set, an unlisted repository is refused by the page with the FR-031 message, by the product API, by the gate with zero upstream deliveries, and by the runtime |
-| AC-10 | The existing route, method, variant, peer, listener, network and log tests pass in both modes; the gateway and runtime routes decide identically in both |
-| AC-11 | With the runtime stopped, and separately with no model available, the page names that failure and not repository eligibility |
-| AC-12 | Preflight passes in each consistent mode and fails for each mixed state and for a contract-version mismatch |
-| AC-13 | Model access, budgets and ceilings behave as before: existing tests pass unchanged |
-| AC-14 | Coordinated order: new Foundry with a `0.12.0-draft` runtime and its list works; then a `0.13.0-draft` runtime with no list works; rolling the runtime back with the list restored works (needs D1) |
+| AC-01 | With no list, a repository ingested after every service started is investigated from the page with no file edit, shell command, recreation or restart. A page reload is allowed |
+| AC-02 | Two repositories, run one after the other, each cite only their own repository and generation; a third ingested meanwhile is eligible at once |
+| AC-03 | Through the gate, each of the four reads is refused without a pass, with a forged or expired one, with another repository's or another generation's, and succeeds with the right one |
+| AC-04 | After deletion: submission refused before the runtime is contacted, and a held pass is refused |
+| AC-05 | After re-ingestion: eligible at the new generation; a held pass answers `GENERATION_MISMATCH`; the run ends stale |
+| AC-06 | Unknown, building and failed repositories are refused at submission |
+| AC-07 | Two runs' passes each read only their own scope; a finished run's pass stops working at expiry |
+| AC-08 | The canary pass appears nowhere listed in FR-031 |
+| AC-09 | After restarting gate, orchestrator and runtime, AC-01 still holds and finished runs stay readable |
+| AC-10 | With a list, unlisted repositories are refused by page, product API, gate (zero deliveries) and runtime |
+| AC-11 | Existing route, method, variant, peer, listener, network and log tests pass in both modes; query bytes arrive unchanged; gateway and runtime routes decide identically |
+| AC-12 | Runtime stopped, or no model, names that failure and not eligibility |
+| AC-13 | Preflight passes for a file with no list, an empty list, `*`, no file, and a valid list; fails for each mixed state |
+| AC-14 | New gate with an orchestrator lacking the new family, no list: every evidence read fails |
+| AC-15 | New Foundry with a `0.12.0-draft` runtime and its list works; then the new runtime with no list works; rollback with the list restored works |
 
-AC-01 to AC-09, AC-11 and AC-14 need the finished PA-10 runtime. A live model run
-needs the owner's separate authorisation.
+AC-01 to AC-10, AC-12 and AC-15 need the finished runtime. A live model run needs
+separate authorisation.
+
+## Related limits, not changed here
+
+- Spec 029 says an empty list means zero reads (its FR-011); this supersedes it.
+- A repository ingested before ORIENT (#197) is ready but `orient` answers 409;
+  re-ingest it. The three in the running deployment on 2026-12-24 answered 200.
+- Deleting a repository leaves earlier run records and excerpts readable.
+- Content is not yet screened for secrets (#548).
