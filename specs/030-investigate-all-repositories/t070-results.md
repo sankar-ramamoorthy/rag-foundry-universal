@@ -1,7 +1,6 @@
 # T070: operator deployment (2026-12-25)
 
-The owner deployed. The read-only checks below were run on the deployment host on
-2026-12-25 at 16:16 UTC, at the owner's request.
+The owner deployed, and ran both preflight stages after removing the list.
 
 ## Deployed
 
@@ -22,14 +21,15 @@ The owner deployed. The read-only checks below were run on the deployment host o
 
 ## Preflight after removal
 
-`--stage integrated`: **passed, 23 of 23, exit 0**, `repository list: none`.
+The owner detached the runtime, ran the infrastructure stage, recreated the
+runtime (2026-12-25 16:35 UTC) and ran the integrated stage.
 
-`--stage infrastructure`: **did not pass, exit 1**. 17 checks passed; `membership`
-failed, because the stage requires that no runtime is attached and the runtime was
-left running. Detaching it changes the deployment, so it was not done. The network
-was inspected instead: it holds the gate and PeriAgent only. No passing
-infrastructure run after the removal is on record. The plan asks for a preflight
-pass; the runbook asks for both stages, so this is a gap against the runbook.
+| Stage | Result |
+| --- | --- |
+| `infrastructure`, no runtime attached | 18 of 18 checks passed, exit 3 (this stage's passing result) |
+| `integrated`, runtime attached | **passed, 23 of 23, exit 0** |
+
+Both reported `repository list: none`.
 
 ## Live use with no list
 

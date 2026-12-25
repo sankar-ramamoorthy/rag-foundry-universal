@@ -17,8 +17,8 @@ T002: PeriAgent `53886d6`, contract 0.13.0-draft, pinned on 2026-12-24;
 0.12.0-draft stays pinned as the transition file until T080.
 
 T070: deployed by the owner on 2026-12-25, see
-[t070-results.md](t070-results.md). The integrated preflight passed; no
-infrastructure-stage pass after the list removal is on record.
+[t070-results.md](t070-results.md). Both preflight stages passed after the list
+removal.
 
 T012: the canaries that need the real runtime (its records and the model's
 requests) belong to T060.

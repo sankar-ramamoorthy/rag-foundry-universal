@@ -34,8 +34,8 @@ limited by a signed pass to its repository and generation
 ([spec 030](/specs/030-investigate-all-repositories/spec.md),
 [ADR-062](/DOCS/adr/ADR-062-investigate-repository-eligibility.md)). The owner
 deployed it on 2026-12-25 and removed the list
-([evidence](/specs/030-investigate-all-repositories/t070-results.md): integrated
-preflight passed; no infrastructure-stage pass after removal is on record).
+([evidence](/specs/030-investigate-all-repositories/t070-results.md): both
+preflight stages passed).
 T080 remains: end the 0.12.0-draft transition and require the pass with a list
 too. A deleted repository's run asks the user to retry
 ([#601](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/601)).
