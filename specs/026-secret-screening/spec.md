@@ -221,17 +221,6 @@ Reporting:
   find every credential, that test fixtures and placeholders are withheld, and
   how to remove stored text after a miss.
 
-Record and source addresses:
-
-- **FR-014**: Each repository generation MUST record the screening version that
-  covered all of its stored material, including reused material. Absence of the
-  record means not screened.
-- **FR-015**: The record MUST be readable through a supported read-only route.
-  This spec gives it no effect on any approval or eligibility.
-- **FR-016**: A credential embedded in a repository source address MUST NOT be
-  stored or logged, including in failure messages. Today the address is logged
-  and saved with the ingestion record as given.
-
 Content identity, versions and reuse:
 
 - **FR-019**: A screening **policy version** (the rules) and **implementation
@@ -289,8 +278,10 @@ Repository addresses (#608):
 
 Release:
 
-- **FR-013**: Screening of all three paths, the reuse rule, the record, address
-  handling and the reporting MUST be released together.
+- **FR-013**: Screening of all three paths, the reuse rule, the record and the
+  reporting MUST be released together. Address handling (FR-016, FR-023,
+  FR-024) closes an existing exposure (#608) and MAY be released ahead of them
+  (amendment proposed 2026-12-25; in force when the owner merges it).
 
 ### Key Entities
 
