@@ -9,7 +9,7 @@
 - [x] T030 Adapter versions and page (FR-050, FR-060)
 - [x] T040 Preflight (FR-070, FR-071; AC-13)
 - [x] T050 Docs, spec 023 dated notes, status
-- [ ] T060 Isolated integration run (AC-01 to AC-15)
+- [x] T060 Isolated integration run (AC-01 to AC-15)
 - [ ] T070 Operator deployment (owner only)
 - [ ] T080 After the transition: drop 0.12.0-draft and require the pass with a list too
 
@@ -18,3 +18,7 @@ T002: PeriAgent `53886d6`, contract 0.13.0-draft, pinned on 2026-12-24;
 
 T012: the canaries that need the real runtime (its records and the model's
 requests) belong to T060.
+
+T060: run on 2026-12-24 with runtime `b0a1c4a` and a mock model, see
+[t060-results.md](t060-results.md). Parts of AC-11 and AC-13 rest on the CI
+tests, not on this run.

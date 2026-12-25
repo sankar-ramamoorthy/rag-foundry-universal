@@ -1,0 +1,10 @@
+services:
+  periagent:
+    container_name: t060-runtime
+    restart: "no"
+networks:
+  foundry-investigation:
+    name: t060-investigation
+volumes:
+  foundry-gateway-token:
+    name: t060-gateway-token

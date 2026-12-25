@@ -1,0 +1,92 @@
+# Test equipment for run.sh: separate names, internal networks, no published port.
+services:
+  postgres:
+    container_name: t060-db
+    restart: "no"
+    ports: !reset []
+    volumes: !override
+      - db:/var/lib/postgresql/data
+  ingestion_service:
+    container_name: t060-ingestion
+    ports: !reset []
+    image: t060-ingestion:synced
+    environment:
+      UV_OFFLINE: "1"
+      UV_NO_SYNC: "1"
+    volumes: !override
+      - ${T060_WORK}/fixtures:/fixtures:ro
+  vector_store_service:
+    container_name: t060-vector
+    ports: !reset []
+    image: t060-vector:synced
+    environment:
+      UV_OFFLINE: "1"
+      UV_NO_SYNC: "1"
+    volumes: !reset []
+  llm_service:
+    container_name: t060-llm
+    ports: !reset []
+    image: t060-llm:synced
+    environment:
+      MODELS_CONFIG_PATH: /test/models.yaml
+    volumes: !override
+      - foundry-gateway-token:/gateway-token
+      - ${T060_HARNESS}/models.yaml:/test/models.yaml:ro
+  rag_orchestrator:
+    container_name: t060-orchestrator
+    ports: !reset []
+    image: ${T060_ORCH_IMAGE:-t060-orchestrator:synced}
+    environment:
+      UV_OFFLINE: "1"
+      UV_NO_SYNC: "1"
+    volumes: !reset []
+  frontend:
+    container_name: t060-frontend
+    ports: !reset []
+    image: t060-frontend:synced
+  gradio:
+    container_name: t060-gradio
+    ports: !reset []
+    profiles: ["unused"]
+  investigation_gate:
+    container_name: t060-gate
+    image: t060-gate:synced
+    environment:
+      ORCHESTRATOR_URL: ${T060_UPSTREAM:-http://tap:8000}
+  mock:
+    image: python:3.12-alpine
+    container_name: t060-mock
+    command: ["python", "-u", "/mock/mock.py"]
+    volumes:
+      - ${T060_HARNESS}:/mock:ro
+      - ${T060_WORK}/out:/data
+    networks:
+      ragnet:
+        aliases: [host.docker.internal]
+  tap:
+    image: python:3.12-alpine
+    container_name: t060-tap
+    command: ["python", "-u", "/mock/tap.py"]
+    volumes:
+      - ${T060_HARNESS}:/mock:ro
+      - ${T060_WORK}/out:/data
+    networks: [ragnet]
+  driver:
+    image: python:3.12-alpine
+    container_name: t060-driver
+    command: ["sleep", "infinity"]
+    networks: [ragnet]
+  probe:
+    image: python:3.12-alpine
+    container_name: t060-probe
+    command: ["sleep", "infinity"]
+    networks: [foundry-investigation]
+networks:
+  ragnet:
+    internal: true
+  foundry-investigation:
+    name: t060-investigation
+volumes:
+  db: {}
+  foundry-gateway-token:
+    name: t060-gateway-token
