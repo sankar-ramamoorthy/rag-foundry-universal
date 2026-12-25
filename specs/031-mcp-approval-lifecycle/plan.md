@@ -1,7 +1,8 @@
 # Implementation Plan: MCP Approval Lifecycle
 
 **Spec**: [spec.md](spec.md) | **Issue**: #604 | **Status**: accepted
-2026-12-25. The Phase 0a task list follows in `tasks.md`.
+2026-12-25. Phase 0a tasks: [tasks.md](tasks.md); store schema:
+[data-model.md](data-model.md).
 
 ## Phases and gates
 
@@ -14,6 +15,9 @@
 | 1 | approval inside the session | #605 GO, own spec | human-answer evidence per client |
 | 2 | approval management in the Foundry UI | own spec and ADR; authentication for approval writes (#208) | own criteria |
 | 3 | follow new generations, opt-in | spec 026 released and verified, and a separate ADR | own criteria |
+
+Until 0c the store is used only when `--store` is passed, so that merging 0a or
+0b changes nothing for the pilot, which runs from a source checkout.
 
 0a, 0b and 0c are separate pull requests. **Nothing is released until all three
 are done and the whole Phase 0 experience is verified.** Phase 0 does not depend

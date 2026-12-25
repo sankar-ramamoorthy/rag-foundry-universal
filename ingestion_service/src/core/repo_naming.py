@@ -13,6 +13,8 @@ import re
 from pathlib import PureWindowsPath
 from typing import Any, Dict, Optional, Tuple
 
+from src.core.repo_address import UnreadableAddress, strip_credentials
+
 
 def _parse_git_url(url: str) -> Tuple[Optional[str], Optional[str]]:
     """
@@ -44,6 +46,16 @@ def _parse_git_url(url: str) -> Tuple[Optional[str], Optional[str]]:
     return owner, name
 
 
+def _displayable(address: Optional[str]) -> Optional[str]:
+    """A stored address may predate #608 and still hold a credential."""
+    if not address:
+        return address
+    try:
+        return strip_credentials(address)
+    except UnreadableAddress:
+        return None
+
+
 def derive_repo_identity(metadata: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """
     Map ingestion metadata to display identity.
@@ -53,8 +65,8 @@ def derive_repo_identity(metadata: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     be derived — callers fall back to UUID-derived labels.
     """
     metadata = metadata or {}
-    git_url = metadata.get("git_url")
-    local_path = metadata.get("local_path")
+    git_url = _displayable(metadata.get("git_url"))
+    local_path = _displayable(metadata.get("local_path"))
     branch = metadata.get("branch")
 
     if git_url:

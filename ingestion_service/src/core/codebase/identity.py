@@ -9,6 +9,8 @@ Follows ADR-031: Canonical Identity Model.
 from __future__ import annotations
 
 import uuid
+
+from src.core.repo_address import strip_credentials
 def build_canonical_id(
     relative_path: str,
     symbol_path: str | None = None
@@ -52,7 +54,17 @@ def build_global_id(
 def build_repo_id(repo_url: str) -> str:
     """
     Deterministic repository identity.
-    Same repo URL always generates same UUID.
+    Same repo URL always generates same UUID. A credential in the address
+    is not part of the identity (#608).
+    """
+    return repo_id_as_given(strip_credentials(repo_url))
+
+
+def repo_id_as_given(repo_url: str) -> str:
+    """The identifier of exactly this address.
+
+    Before #608 this was the identifier even when the address held a
+    credential; it is used only to find records left from then.
     """
     normalized = repo_url.strip().lower().rstrip("/")
     if normalized.endswith(".git"):
