@@ -117,8 +117,8 @@ model.
 
 ## What to expect from the real service
 
-These come from the service's contract (0.12.0-draft, the sole version Foundry
-reads; see [spec 023](/specs/023-periagent-investigate-v1/spec.md)). Most have
+These come from the service's contract (0.13.0-draft; 0.12.0-draft is also read
+during [spec 030](/specs/030-investigate-all-repositories/spec.md)'s transition; see [spec 023](/specs/023-periagent-investigate-v1/spec.md)). Most have
 not been checked against a run:
 
 - **One active run at a time.** A second submission while one is running is

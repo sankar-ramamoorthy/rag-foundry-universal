@@ -3,8 +3,9 @@
 **Spec**: 030
 
 **Status**: design approved by the owner, 2026-12-24, including D5, D6 and D7.
-Implementation is authorised; deployment is not. The PA-10 contract is pinned only
-when the owner sends its committed hash. Spec 023 is amended in the
+Implementation is authorised; deployment is not. PA-10's contract 0.13.0-draft
+(SHA-256 `e6ad35319bfb56fc692fd88662cf2fc3e7b106f1cd73b1452aff1ce0c1392ca5`,
+PeriAgent `53886d6`) is pinned. Spec 023 is amended in the
 implementation change.
 
 **Tracking issue**: [#551](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/551)

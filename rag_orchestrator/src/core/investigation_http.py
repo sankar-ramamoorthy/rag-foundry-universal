@@ -2,7 +2,8 @@
 """
 HTTP adapter from Foundry to the separate investigation service (issue #439).
 
-Written against the service's contract version 0.12.0-draft. The contract file
+Written against the service's contract version 0.13.0-draft (0.12.0-draft is
+still accepted during spec 030's transition). The contract file
 is not part of this repository; tests/contracts/investigation_consumer.json is
 Foundry's own statement of what is sent and read, and pins the file's SHA-256
 for scripts/check_investigation_contract.py (spec 023).
