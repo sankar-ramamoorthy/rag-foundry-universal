@@ -289,6 +289,10 @@ binding: [[proposals/sdd-spec-kit-adoption]],
 
 ## Evidence / Test Results
 
+The [exact-search fallback evidence](/DOCS/test_results/2026-12-25-176-exact-search-fallback.md)
+(#176) shows recovery of underfilled searches and where its 5 s limit stops
+holding.
+
 The [November 12 retrieval-mechanism diagnostics](/DOCS/test_results/2026-11-12-retrieval-mechanism-diagnostics.md)
 compare vector, lexical, filtered and fused discovery on the existing LightRAG
 and self-repository failure corpora, verify structural navigation, and study

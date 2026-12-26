@@ -152,7 +152,9 @@ Written first, in `vector_store_service/tests/`:
 3. Rows of another repository or generation are never returned by the fallback.
 4. A search that returns `k` rows runs one query and gives today's result.
 5. A timed-out fallback returns the index results.
-6. `test_ann_index_usage.py` unchanged.
+6. The existing tests in `test_ann_index_usage.py` unchanged. The new database
+   tests are appended after them: CI runs database tests file by file, and rows
+   written in an earlier step would change the conditions those tests meet.
 
 Before merge, under `DOCS/test_results/`: the eight replays on each pgvector
 version, the churn recall runs and the latency table, repeated on the change.
@@ -170,12 +172,13 @@ was not part of the approval.
 - [x] Reproduce with exact-search eligible-row counts and actual pgvector version.
 - [x] Compare before and after isolated VACUUM; the original failing test is
       retained.
-- [ ] Deterministic regression owned by the vector service. Keep benchmark
+- [x] Deterministic regression owned by the vector service. Keep benchmark
       databases separate for performance, without hiding this lifecycle case.
-- [ ] Implement the chosen mechanism. No global blocking VACUUM in a delete route
-      and no unbounded scan.
-- [ ] Verify recall and latency after large delete and re-ingestion, preserving
-      unrelated corpora and service and database ownership.
+- [x] Implement the chosen mechanism. No global blocking VACUUM in a delete route
+      and no unbounded scan: the exact query runs under a statement limit.
+- [x] Verify recall and latency after large delete and re-ingestion, preserving
+      unrelated corpora and service and database ownership
+      ([report](/DOCS/test_results/2026-12-25-176-exact-search-fallback.md)).
 - [ ] Separate implementation PR, green CI, evidence and target-host check.
 
 Coordinate with #166 (delete and generation), #167 (retrieval correctness), #170
