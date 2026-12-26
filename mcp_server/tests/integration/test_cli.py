@@ -2,6 +2,7 @@
 FR-091; SC-S8)."""
 
 import json
+import os
 import subprocess
 import sys
 
@@ -77,7 +78,12 @@ def test_a_real_process_refuses_piped_confirmation(tmp_path):
         input="httpx-dev\n",
         capture_output=True,
         text=True,
-        env={"PATH": "", "FOUNDRY_MCP_CONFIRM": "httpx-dev"},
+        # Windows cannot load its socket library without SystemRoot.
+        env={
+            "PATH": "",
+            "FOUNDRY_MCP_CONFIRM": "httpx-dev",
+            **{k: os.environ[k] for k in ("SystemRoot",) if k in os.environ},
+        },
         timeout=60,
     )
     assert done.returncode == 1 and "interactive terminal" in done.stdout
