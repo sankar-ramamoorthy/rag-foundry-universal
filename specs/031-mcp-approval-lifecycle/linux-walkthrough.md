@@ -1,8 +1,9 @@
 # Linux walkthrough (Phase 0 release gate)
 
-Run against your own running Foundry, at commit `256f363e33124253688470f66cec50067140638c`.
-No deployment is needed: the model-free walkthrough passed 25 of 25 against services
-built from that commit and from `77ab11c` (2026-12-26).
+The commit being accepted and released is `1085e97ca68f64c2921d2fe2a0bdf63faad5f47f`.
+Deploy it first, then run this against your own running Foundry. On 2026-12-26 the
+install command below passed the model-free walkthrough 25 of 25 against isolated
+services built from the same commit.
 
 Steps 5, 7, 8, 9, 10 and 13 use a client session that drives a model, so what it
 reads leaves this machine. Use public repositories, not private code.
@@ -16,8 +17,8 @@ You need two repositories ingested and ready, called A and B below.
 2. Install, from any folder:
 
    ```
-   uv tool install --with-requirements https://raw.githubusercontent.com/sankar-ramamoorthy/rag-foundry-universal/256f363e33124253688470f66cec50067140638c/mcp_server/requirements.lock.txt \
-     "foundry-mcp @ git+https://github.com/sankar-ramamoorthy/rag-foundry-universal@256f363e33124253688470f66cec50067140638c#subdirectory=mcp_server"
+   uv tool install --with-requirements https://raw.githubusercontent.com/sankar-ramamoorthy/rag-foundry-universal/1085e97ca68f64c2921d2fe2a0bdf63faad5f47f/mcp_server/requirements.lock.txt \
+     "foundry-mcp @ git+https://github.com/sankar-ramamoorthy/rag-foundry-universal@1085e97ca68f64c2921d2fe2a0bdf63faad5f47f#subdirectory=mcp_server"
    ```
 
    If `foundry-mcp` is not found afterwards: `uv tool update-shell`, then a new
@@ -47,3 +48,16 @@ work out for yourself.
 
 At your next release, run `foundry-mcp doctor` and read a file again with nothing
 else changed (SC-U8).
+
+## Accept and tag
+
+After this walkthrough and the [Windows walkthrough](windows-walkthrough.md) pass,
+tag the commit you installed, not the head of `main`:
+
+```
+git tag -a foundry-mcp-v0.2.0 1085e97ca68f64c2921d2fe2a0bdf63faad5f47f -m "foundry-mcp 0.2.0"
+git push origin foundry-mcp-v0.2.0
+```
+
+If either exposes a defect, the fix makes a new commit. That commit becomes the one
+accepted and tagged, and the affected steps are run again from it.
