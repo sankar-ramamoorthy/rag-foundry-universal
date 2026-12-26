@@ -25,6 +25,14 @@
 #   --deploy         Full refresh: build, `up -d`, post-deploy provenance/
 #                     mount/health verification, optional smoke check, and a
 #                     release-record file (see --record-dir below).
+#   --migrate        Optional. Allow a pending database migration (#191). With
+#                     --deploy: stop the application services, back up the
+#                     database, check the backup, `alembic upgrade head`, check
+#                     the head, then deploy. Without --migrate, a database that
+#                     is not at the ref's migration head stops the run before
+#                     anything is built.
+#   --backup-dir DIR Optional. Where --migrate writes the database backup.
+#                     Defaults to <repo-parent>/dbbackup.
 #   --repo-id ID     Optional. Repo ID to check corpus persistence and run
 #                     the RAG smoke query against. Defaults to this repo's
 #                     own self-ingested repo_id (the one used for every
@@ -57,7 +65,7 @@
 #
 # This script deliberately never:
 #   - runs `docker compose down -v`
-#   - runs database migrations
+#   - runs database migrations unless --migrate is given, or downgrades them
 #   - triggers repo re-ingestion
 #   - creates or pushes a git tag
 #   - chooses which ref to deploy (the operator always passes --ref)
@@ -98,6 +106,20 @@ HEALTH_ENDPOINTS=(
 HEALTH_TIMEOUT_SECONDS=180
 HEALTH_POLL_INTERVAL_SECONDS=5
 
+# Schema gate (#191). The tool is stdlib-only and runs on the host; a copy is
+# taken with the script's own, so a ref without it can still be checked.
+SCHEMA_TOOL="${PROD_REFRESH_SCHEMA_TOOL:-$REPO_ROOT/shared/schema_version.py}"
+MIGRATE=0
+BACKUP_DIR=""
+SCHEMA_STATE=""
+SCHEMA_CURRENT=""
+SCHEMA_EXPECTED=""
+SCHEMA_PENDING=""
+SCHEMA_CHECK="not run"
+MIGRATION_RESULT="none"
+BACKUP_RESULT="none"
+MIGRATED_FROM=""
+
 REQUIRE_LINUX=0
 LINUX_ENABLED=0
 NO_MODEL=0
@@ -136,7 +158,7 @@ log()  { printf '[prod-refresh] %s\n' "$*"; }
 fail() { printf '[prod-refresh] FAIL: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  sed -n '2,65p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,73p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
@@ -147,6 +169,8 @@ parse_args() {
       --release) RELEASE_LABEL="$2"; shift 2 ;;
       --check) MODE="check"; shift ;;
       --deploy) MODE="deploy"; shift ;;
+      --migrate) MIGRATE=1; shift ;;
+      --backup-dir) BACKUP_DIR="$2"; shift 2 ;;
       --linux) REQUIRE_LINUX=1; shift ;;
       --no-model) NO_MODEL=1; shift ;;
       --repo-id) REPO_ID="$2"; shift 2 ;;
@@ -161,6 +185,7 @@ parse_args() {
   [[ -n "$RELEASE_LABEL" ]] || fail "--release is required"
   [[ -n "$MODE" ]] || fail "one of --check or --deploy is required"
   [[ -n "$RECORD_DIR" ]] || RECORD_DIR="$(dirname "$REPO_ROOT")/rag-foundry-release-records"
+  [[ -n "$BACKUP_DIR" ]] || BACKUP_DIR="$(dirname "$REPO_ROOT")/dbbackup"
 }
 
 # Operator-owned, outside the checkout. Never source or eval the file.
@@ -223,7 +248,7 @@ compose() {
 on_exit() {
   local exit_code=$?
   if [[ "${PROD_REFRESH_REEXEC:-0}" == "1" ]]; then
-    rm -f "${BASH_SOURCE[0]}"
+    rm -f "${BASH_SOURCE[0]}" "${PROD_REFRESH_SCHEMA_TOOL:-}"
   fi
   if [[ "$DEPLOY_STARTED" == "1" ]]; then
     write_release_summary "$exit_code"
@@ -244,6 +269,12 @@ reexec_from_tmp_if_needed() {
   tmp="$(mktemp /tmp/prod-refresh.XXXXXX.sh)"
   cp "${BASH_SOURCE[0]}" "$tmp"
   chmod +x "$tmp"
+  if [[ -f "$SCHEMA_TOOL" ]]; then
+    local tool
+    tool="$(mktemp /tmp/schema_version.XXXXXX.py)"
+    cp "$SCHEMA_TOOL" "$tool"
+    export PROD_REFRESH_SCHEMA_TOOL="$tool"
+  fi
   log "re-executing from $tmp so a git checkout can't rewrite the running script underneath us"
   export PROD_REFRESH_REEXEC=1
   export PROD_REFRESH_REPO_ROOT="$REPO_ROOT"
@@ -281,6 +312,10 @@ capture_pre_deploy_state() {
     fi
     log "  $name: previous image=${PREV_IMAGE_ID[$name]} revision=${PREV_REVISION[$name]}"
   done
+  # What is running is the rollback point, even if the checkout moved since.
+  if [[ "${PREV_REVISION[ingestion-service]:-}" =~ ^[0-9a-f]{40}$ ]]; then
+    PREV_GIT_SHA="${PREV_REVISION[ingestion-service]}"
+  fi
 }
 
 # --- Steps 2-4: fetch, resolve, checkout the exact ref ----------------------
@@ -380,6 +415,128 @@ render_and_check_config() {
   fi
   log "no service volume targets /app, and the persistent Postgres mount is present"
   CONFIG_CHECK="pass"
+}
+
+# --- Schema gate and migration (#191) ----------------------------------------
+# The database must be at the migration head of the ref being deployed. Checked
+# after checkout and before the build, so a refusal leaves images and containers
+# as they were. One operator at a time is assumed: nothing here locks out a
+# migration run by hand at the same moment.
+database_sql() {
+  compose exec -T postgres psql -U ingestion_user -d ingestion_db \
+    -v ON_ERROR_STOP=1 -tAc "$1"
+}
+
+# The applied head; nothing for a database never migrated.
+database_head() {
+  local table
+  table="$(database_sql "SELECT to_regclass('ingestion_service.alembic_version')")" \
+    || return 1
+  [[ -n "$table" ]] || return 0
+  database_sql "SELECT string_agg(version_num, ',' ORDER BY version_num) FROM ingestion_service.alembic_version"
+}
+
+read_schema_state() {
+  local out
+  SCHEMA_CURRENT="$(database_head)" || fail "cannot read the database's migration head"
+  out="$(python3 -I "$SCHEMA_TOOL" "$REPO_ROOT/migrations/versions" "$SCHEMA_CURRENT")" \
+    || fail "cannot compare the database with the migrations of $GIT_SHA"
+  {
+    read -r SCHEMA_EXPECTED
+    read -r SCHEMA_STATE
+    read -r SCHEMA_PENDING || SCHEMA_PENDING=""
+  } <<<"$out"
+}
+
+check_schema() {
+  if [[ -z "$(compose ps -q --status running postgres)" ]]; then
+    if [[ "$MODE" != "deploy" || "$MIGRATE" != 1 ]]; then
+      SCHEMA_CHECK="FAILED: postgres not running"
+      fail "cannot check the database schema: the postgres service is not running. Start it, or use --deploy --migrate"
+    fi
+    compose up -d --wait postgres || fail "could not start the postgres service"
+  fi
+  read_schema_state
+  local at="${SCHEMA_CURRENT:-no migration}"
+  case "$SCHEMA_STATE" in
+    current)
+      SCHEMA_CHECK="pass (at $SCHEMA_EXPECTED)"
+      log "database schema is at $SCHEMA_EXPECTED, as $GIT_SHA needs"
+      ;;
+    behind)
+      SCHEMA_CHECK="migration pending: $SCHEMA_PENDING"
+      [[ "$MIGRATE" == 1 ]] || fail "the database is at $at; $GIT_SHA needs $SCHEMA_EXPECTED.
+Pending: $SCHEMA_PENDING
+Nothing was built or deployed. To back up, migrate and deploy, repeat the command with --deploy --migrate."
+      log "database is at $at; --deploy --migrate applies: $SCHEMA_PENDING"
+      ;;
+    *)
+      SCHEMA_CHECK="FAILED: database newer than the code"
+      fail "the database is at $at, which $GIT_SHA does not have: it is newer than the code.
+Nothing was built or deployed. Deploy a ref that has that migration, or downgrade first with the
+images now in place (back up first; a downgrade can drop data):
+  GIT_SHA=rollback BUILD_DATE=rollback docker compose ${COMPOSE_FILES[*]} run --rm --no-deps ingestion_service uv run --no-sync alembic downgrade $SCHEMA_EXPECTED"
+      ;;
+  esac
+}
+
+restart_services() {
+  [[ -z "$1" ]] && return 0
+  # Word splitting is wanted: one service name per line.
+  # shellcheck disable=SC2086
+  compose start $1 || log "WARNING: could not restart: $(echo $1)"
+}
+
+# Writes the dump beside its final name and keeps it only if it can be read.
+# It holds repository content, so only the operator may read it.
+backup_database() {
+  local dump="$1"
+  (
+    umask 077
+    mkdir -p "$(dirname "$dump")" \
+      && compose exec -T postgres pg_dump -U ingestion_user -d ingestion_db -Fc > "$dump.partial" \
+      && [[ -s "$dump.partial" ]] \
+      && compose exec -T postgres pg_restore --list < "$dump.partial" > /dev/null \
+      && mv -n "$dump.partial" "$dump"
+  ) || { rm -f "$dump.partial"; return 1; }
+}
+
+migrate_database() {
+  local stopped dump
+  MIGRATED_FROM="${SCHEMA_CURRENT:-base}"
+  stopped="$(compose ps --services --status running | grep -vx postgres || true)"
+  if [[ -n "$stopped" ]]; then
+    log "stopping the application services: $(echo $stopped)"
+    # shellcheck disable=SC2086
+    compose stop $stopped || { restart_services "$stopped"; fail "could not stop the services"; }
+  fi
+
+  dump="$BACKUP_DIR/ingestion-db-pre-$SCHEMA_EXPECTED-$(date -u +%Y%m%dT%H%M%SZ).dump"
+  log "backing up the database to $dump"
+  if ! backup_database "$dump"; then
+    MIGRATION_RESULT="not run: backup failed"
+    BACKUP_RESULT="FAILED"
+    restart_services "$stopped"
+    fail "the backup failed, so nothing was migrated. Services that were running were restarted."
+  fi
+  BACKUP_RESULT="$dump"
+
+  log "alembic upgrade head (from $MIGRATED_FROM)"
+  if ! compose run --rm --no-deps -T ingestion_service uv run --no-sync alembic upgrade head; then
+    read_schema_state
+    MIGRATION_RESULT="FAILED (database at ${SCHEMA_CURRENT:-no migration})"
+    restart_services "$stopped"
+    fail "the upgrade failed. It runs in one transaction; the database is at ${SCHEMA_CURRENT:-no migration}.
+Services that were running were restarted. Backup: $dump"
+  fi
+  read_schema_state
+  if [[ "$SCHEMA_STATE" != "current" ]]; then
+    MIGRATION_RESULT="FAILED (database at ${SCHEMA_CURRENT:-no migration})"
+    fail "after the upgrade the database is at ${SCHEMA_CURRENT:-no migration}, not $SCHEMA_EXPECTED.
+The services are left stopped. Backup: $dump"
+  fi
+  MIGRATION_RESULT="$MIGRATED_FROM -> $SCHEMA_EXPECTED"
+  log "database migrated: $MIGRATION_RESULT"
 }
 
 # --- Step 9: build ------------------------------------------------------------
@@ -626,6 +783,12 @@ write_release_summary() {
   log "writing release record to $out_path (outside the repo checkout -- see --record-dir)"
   mkdir -p "$RECORD_DIR"
 
+  local restore="**FILL IN**" downgrade=""
+  if [[ "$MIGRATED_FROM" != "" && "$MIGRATION_RESULT" == *"->"* ]]; then
+    restore="not if the downgrade below is used; otherwise restore the backup"
+    downgrade="- Before deploying the rollback SHA, with this release's images: \`GIT_SHA=rollback BUILD_DATE=rollback docker compose ${COMPOSE_FILES[*]} run --rm --no-deps ingestion_service uv run --no-sync alembic downgrade $MIGRATED_FROM\` (a downgrade can drop data)"
+  fi
+
   local name pre_deploy_rows=""
   for name in "${CONTAINERS[@]}"; do
     pre_deploy_rows+="| ${name} | ${PREV_IMAGE_ID[$name]:-none} | ${PREV_REVISION[$name]:-none} |
@@ -673,8 +836,8 @@ ${pre_deploy_rows}
 
 ## Release classification
 
-- DB migration: **FILL IN**
-- DB backup: **FILL IN**
+- DB migration: ${MIGRATION_RESULT}
+- DB backup: ${BACKUP_RESULT}
 - Repo re-ingestion: **FILL IN**
 - Graph rebuild: **FILL IN**
 - Vector re-embedding: **FILL IN**
@@ -686,6 +849,7 @@ ${pre_deploy_rows}
 ## Deployment validation (script-verified; reflects what actually happened, not an assumption)
 
 - Rendered Compose config + Postgres mount checked: ${CONFIG_CHECK}
+- Database schema at the ref's migration head: ${SCHEMA_CHECK}
 - Postgres image: ${POSTGRES_IMAGE:-not resolved}
 - Build completed: ${BUILD_CHECK}
 - Built-image OCI revision labels match ${GIT_SHA}: ${BUILT_LABELS_CHECK}
@@ -705,7 +869,8 @@ ${pre_deploy_rows}
 
 - Rollback SHA/tag: ${PREV_GIT_SHA}
 - Rollback command tested: no
-- DB restore required for rollback: **FILL IN**
+- DB restore required for rollback: ${restore}
+${downgrade}
 - Notes: **FILL IN**
 SUMMARY
   log "release record written -- fill in the FILL IN fields before considering this release fully recorded"
@@ -722,6 +887,7 @@ main() {
   render_and_check_config
   check_postgres_image
   check_client_network
+  check_schema
   build_images
   verify_built_image_labels
 
@@ -734,6 +900,9 @@ main() {
   # a later step fails -- since the checks that matter most for "is this a
   # safe deploy" (build, image provenance) have already passed.
   DEPLOY_STARTED=1
+  if [[ "$SCHEMA_STATE" == "behind" ]]; then
+    migrate_database
+  fi
   deploy
   if [[ "$LINUX_ENABLED" == 1 ]]; then
     verify_clients "$(get_project_name)"

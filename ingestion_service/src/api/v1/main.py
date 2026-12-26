@@ -8,6 +8,7 @@ from src.core.database_session import get_engine
 from src.core.ingestion_ownership import attempt_is_live, reconcile_ingestions
 from src.core.ingestion_jobs import recovery_loop
 from shared.runtime_provenance import install_version_route
+from shared.schema_version import require_current
 
 from src.api.health import router as health_router
 from src.api.v1 import router as v1_router
@@ -15,6 +16,8 @@ from src.api.errors import register_error_handlers
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # #191: nothing is read or written against a schema this build does not match.
+    await asyncio.to_thread(require_current, get_engine())
     await asyncio.to_thread(reconcile_ingestions, get_engine())
     # #548: private workspaces; leftovers of dead runs are removed now.
     await asyncio.to_thread(

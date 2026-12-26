@@ -36,6 +36,16 @@ adapter: approval store, commands, `install`, and nine tools
 been switched over; the release is accepted only after verification against a real
 Foundry and a walkthrough on Windows.
 
+## Migration-aware deployment (2026-12-26, implemented, not deployed)
+
+[#191](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/191),
+[ADR-064](/DOCS/adr/ADR-064-migration-aware-deployment.md). The ingestion and
+vector services start only on the migration head their build carries.
+`prod-refresh.sh` checks the database before building and, with `--migrate`,
+backs it up, migrates and deploys. The first release carrying this must be run
+from its own checkout
+([release guide](/DOCS/deployment/production-docker-compose.md)).
+
 ## Investigate repository eligibility (2026-12-25, deployed)
 
 Phase 6 A, [#551](https://github.com/sankar-ramamoorthy/rag-foundry-universal/issues/551).

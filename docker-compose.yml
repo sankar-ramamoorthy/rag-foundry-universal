@@ -39,6 +39,8 @@ services:
     volumes:
       - ./ingestion_service/src:/app/ingestion_service/src
       - ./shared:/app/shared
+      # #191: the schema gate compares these with the database.
+      - ./migrations:/app/migrations:ro
     #  - ./ingestion_service:/app/ingestion_service
     #  - ./shared:/app/shared
     env_file:
@@ -78,6 +80,8 @@ services:
     volumes:
       - ./vector_store_service:/app/vector_store_service
       - ./shared:/app/shared
+      # #191: the schema gate compares these with the database.
+      - ./migrations:/app/migrations:ro
     env_file:
       - ./.env
     environment:

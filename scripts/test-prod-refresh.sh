@@ -53,6 +53,7 @@ expect_success() {
 
 # --- argument parsing -------------------------------------------------------
 # Use a fresh shell for each invocation as successive releases do.
+export FIXTURE_DIR
 export TEST_ROOT="$FIXTURE_DIR/release"
 mkdir "$TEST_ROOT"
 settings="$TEST_ROOT.linux.env"
@@ -323,6 +324,149 @@ expect_success "Postgres image matching the .env pin is accepted" bash -c "$pg_c
 expect_fail "floating Postgres image is refused when .env pins a tag" bash -c "$pg_case"'
   fake_image="pgvector/pgvector:pg15"
   check_postgres_image
+' _ "$TARGET"
+
+# --- schema gate and migration (#191) ---------------------------------------
+# A whole main() run with everything replaced except the gate, the migration
+# step and the backup. The fake `compose` keeps the database's head in a file
+# and records every call, so order can be checked.
+export SCHEMA_ROOT
+SCHEMA_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+export HEAD_REV PREV_REV
+HEAD_REV="$(python3 -I "$SCHEMA_ROOT/shared/schema_version.py" "$SCHEMA_ROOT/migrations/versions" | head -1)"
+PREV_REV=20261202_occurrence_blocks
+
+schema_case='
+  source "$1"
+  REPO_ROOT="$SCHEMA_ROOT"
+  work="$(mktemp -d "$FIXTURE_DIR/schema.XXXXXX")"
+  calls="$work/calls"; : > "$calls"
+  printf "%s" "${db_head-$PREV_REV}" > "$work/head"
+  for step in require_clean_tree capture_pre_deploy_state configure_linux \
+      render_and_check_config check_postgres_image check_client_network \
+      verify_built_image_labels verify_running_image_labels \
+      verify_no_running_source_mounts health_check_all verify_corpus_present \
+      run_smoke_query set_release_metadata; do
+    eval "$step() { :; }"
+  done
+  resolve_and_checkout_ref() { GIT_SHA=abc123; }
+  build_images() { echo build >> "$calls"; }
+  deploy() { echo up >> "$calls"; }
+  compose() {
+    case "$*" in
+      "ps -q --status running postgres") [[ -n "${postgres_down:-}" ]] || echo id ;;
+      "up -d --wait postgres") echo up-postgres >> "$calls"; postgres_down="" ;;
+      *to_regclass*) if [[ -s "$work/head" ]]; then echo ingestion_service.alembic_version; fi ;;
+      *string_agg*) cat "$work/head" ;;
+      "ps --services --status running") printf "postgres\ningestion_service\nrag_orchestrator\n" ;;
+      stop*|start*) echo "$*" >> "$calls" ;;
+      *pg_dump*) echo backup >> "$calls"; [[ -z "${dump_fails:-}" ]] && echo DUMP ;;
+      *pg_restore*) echo verify >> "$calls"; cat > /dev/null; [[ -z "${verify_fails:-}" ]] ;;
+      *"alembic upgrade head") echo upgrade >> "$calls"
+        [[ -z "${upgrade_fails:-}" ]] && printf "%s" "$HEAD_REV" > "$work/head" ;;
+      *) echo "unexpected: $*" >> "$calls"; return 1 ;;
+    esac
+  }
+  run() {
+    status=0
+    ( main --ref abc --release r --backup-dir "$work/backups" --record-dir "$work/records" "$@" ) \
+      > "$work/out" 2>&1 || status=$?
+  }
+  made() { paste -sd"|" "$calls"; }
+  said() { grep -qF -- "$1" "$work/out"; }
+  no_dump() { [[ -z "$(ls "$work/backups" 2>/dev/null)" ]]; }
+'
+stopped="stop ingestion_service rag_orchestrator"
+started="start ingestion_service rag_orchestrator"
+export stopped started
+
+expect_success "schema: a matching database builds and deploys, migrating nothing" \
+  bash -c "$schema_case"'
+  printf "%s" "$HEAD_REV" > "$work/head"
+  run --deploy
+  [[ $status == 0 && $(made) == "build|up" ]]
+' _ "$TARGET"
+
+expect_success "schema: a database behind stops --deploy before build and up" \
+  bash -c "$schema_case"'
+  run --deploy
+  [[ $status != 0 && $(made) == "" ]]
+  [[ $status != 0 ]] && said "$PREV_REV" && said "$HEAD_REV" && said "--deploy --migrate"
+' _ "$TARGET"
+
+expect_success "schema: a database behind stops --check before build" \
+  bash -c "$schema_case"'
+  run --check
+  [[ $status != 0 && $(made) == "" ]]
+' _ "$TARGET"
+
+expect_success "schema: --check --migrate builds and changes nothing" \
+  bash -c "$schema_case"'
+  run --check --migrate
+  [[ $status == 0 && $(made) == "build" ]]
+' _ "$TARGET"
+
+expect_success "schema: a database newer than the code is refused, even with --migrate" \
+  bash -c "$schema_case"'
+  printf "%s" 99999999_newer > "$work/head"
+  run --deploy --migrate
+  [[ $status != 0 && $(made) == "" ]] && said "newer than the code" && said "alembic downgrade $HEAD_REV"
+' _ "$TARGET"
+
+expect_success "schema: --migrate stops, backs up, verifies, upgrades, then deploys" \
+  bash -c "$schema_case"'
+  run --deploy --migrate
+  [[ $status == 0 ]]
+  [[ $(made) == "build|$stopped|backup|verify|upgrade|up" ]]
+  dump=("$work"/backups/*.dump)
+  [[ $(cat "${dump[0]}") == DUMP && $(stat -c %a "${dump[0]}") == 600 ]]
+' _ "$TARGET"
+
+expect_success "schema: a failed backup migrates nothing and restarts the services" \
+  bash -c "$schema_case"'
+  dump_fails=1
+  run --deploy --migrate
+  [[ $status != 0 && $(made) == "build|$stopped|backup|$started" ]] && no_dump
+' _ "$TARGET"
+
+expect_success "schema: an unreadable backup migrates nothing" \
+  bash -c "$schema_case"'
+  verify_fails=1
+  run --deploy --migrate
+  [[ $status != 0 && $(made) == "build|$stopped|backup|verify|$started" ]] && no_dump
+' _ "$TARGET"
+
+expect_success "schema: a failed upgrade restarts the services and keeps the backup" \
+  bash -c "$schema_case"'
+  upgrade_fails=1
+  run --deploy --migrate
+  [[ $status != 0 && $(made) == "build|$stopped|backup|verify|upgrade|$started" ]]
+  [[ $status != 0 ]] && ! no_dump && said "one transaction"
+' _ "$TARGET"
+
+expect_success "schema: a never-migrated database is behind" \
+  bash -c "$schema_case"'
+  : > "$work/head"
+  run --deploy
+  [[ $status != 0 ]] && said "no migration"
+' _ "$TARGET"
+
+expect_success "schema: without a running postgres, --check fails closed" \
+  bash -c "$schema_case"'
+  postgres_down=1
+  run --check
+  [[ $status != 0 && $(made) == "" ]] && said "not running"
+' _ "$TARGET"
+
+expect_success "schema: the release record states the migration, backup and way back" \
+  bash -c "$schema_case"'
+  MIGRATE=1 MODE=deploy GIT_SHA=abc123 BUILD_DATE=now REF=abc RELEASE_LABEL=r
+  BACKUP_DIR="$work/backups" RECORD_DIR="$work/records"
+  { check_schema; migrate_database; write_release_summary 0; } > "$work/out" 2>&1
+  record=("$work"/records/*-r.md)
+  grep -qF "DB migration: $PREV_REV -> $HEAD_REV" "${record[0]}"
+  grep -qF "DB backup: $work/backups/ingestion-db-pre-$HEAD_REV" "${record[0]}" &&
+    grep -qF "alembic downgrade $PREV_REV" "${record[0]}"
 ' _ "$TARGET"
 
 echo
