@@ -61,7 +61,7 @@ as `changeme`, **are** withheld.
 - A credential in a table cell or CSV column, named only by the column header or
   the neighbouring cell. Check spreadsheets yourself (#629).
 - In code, a quoted value inside a string that is itself assigned, such as
-  `q = "... password = 'value'"`.
+  `q = "... password = '...'"`.
 - Under a token, key or secret name: a sentence of five or more words, and in
   prose a plain word followed by more words.
 - A password written as a route that names its subject, such as
