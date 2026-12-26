@@ -56,8 +56,8 @@ relative to the repository root. `ING` means `ingestion_service`.
 
 ## Stage 6: evidence (SC-004; FR-013)
 
-- [ ] T027 Ingest both pinned commits with screening on in disposable containers; inspect and class every withheld file
-- [ ] T028 With the rules frozen, run `judge.py` and `degradation.py` for both arms and time ingestion and workspace size
+- [X] T027 Ingest both pinned commits with screening on in disposable containers; inspect and class every withheld file
+- [X] T028 With the rules frozen, run `judge.py` and `degradation.py` for both arms and time ingestion and workspace size
 - [ ] T029 Report under `DOCS/test_results/`; owner judges the losses before release
 
 ## Dependencies
