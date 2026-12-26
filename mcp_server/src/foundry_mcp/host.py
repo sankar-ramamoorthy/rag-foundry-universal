@@ -111,6 +111,25 @@ def read_private(path: Path) -> bytes:
         return handle.read()
 
 
+def append_private(path: Path, data: bytes) -> None:
+    """Add ``data`` to an owner-only file and flush it. A final line cut short by
+    an earlier failure is ended first, so it cannot join the new one."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    flags = os.O_RDWR | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags | getattr(os, "O_NONBLOCK", 0), 0o600)
+    with os.fdopen(fd, "a+b", closefd=True) as handle:
+        info = os.fstat(handle.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise UnsafeStore
+        if info.st_size:
+            handle.seek(info.st_size - 1)
+            if handle.read(1) != b"\n":
+                data = b"\n" + data
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
 def atomic_write(path: Path, data: bytes) -> None:
     """Replace the store in one rename: a reader sees the old or the new content."""
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)

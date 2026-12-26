@@ -45,6 +45,7 @@ _RESPONSE_SCHEMAS = {
     "symbols": "ProductSymbols",
     "relationships": "ProductRelationships",
     "trace": "ProductTrace",
+    "repos": "ProductRepoList",
 }
 
 
@@ -339,6 +340,9 @@ class FakeFoundry:
     validate: bool = True  # check every served body against the artifact
     repo_id: str = REPO_ID
     others: dict[str, FakeFoundry] = field(default_factory=dict)
+    name: str = "httpx"
+    branch: str | None = "main"
+    gaps: list[dict[str, Any]] = field(default_factory=list)
 
     def add_repository(
         self,
@@ -418,6 +422,8 @@ class FakeFoundry:
 
     def answer(self, route: str, path: str, q: dict[str, str]) -> httpx.Response:
         """The route of whichever served repository the path names."""
+        if path == "/v1/product/repos":
+            return self.repository_list()
         owner = next(
             (
                 other
@@ -427,6 +433,26 @@ class FakeFoundry:
             self,
         )
         return owner.route(route, path, q)
+
+    def repository_list(self) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "repos": [
+                    {
+                        "repo_id": repo.repo_id,
+                        "name": repo.name,
+                        "display_name": repo.name,
+                        "source_type": "git",
+                        "branch": repo.branch,
+                        "ingested_at": "2026-12-20T10:00:00Z",
+                        "file_count": len(repo.files),
+                        "node_count": 100,
+                    }
+                    for repo in (self, *self.others.values())
+                ]
+            },
+        )
 
     def route(self, route: str, path: str, q: dict[str, str]) -> httpx.Response:
         if f"/v1/product/repos/{self.repo_id}/" not in path:
@@ -459,7 +485,7 @@ class FakeFoundry:
                     "manifests": [],
                     "docs_dirs": [],
                     "test_dirs": [],
-                    "gaps": [],
+                    "gaps": self.gaps,
                     "heuristic_fields": ["services"],
                     "envelope": self.envelope(gen),
                 },

@@ -1,5 +1,7 @@
 """Entry point (stdio): ``foundry-mcp --approval PATH``, or
-``foundry-mcp --store PATH [--alias NAME]...`` (spec 031; not yet released)."""
+``foundry-mcp --store PATH [--alias NAME]...`` (spec 031; not yet released).
+A command (``approve``, ``revoke``, ...) as the first argument manages the
+store instead of serving."""
 
 from __future__ import annotations
 
@@ -8,6 +10,7 @@ import os
 import sys
 from pathlib import Path
 
+from . import cli
 from .config import APPROVAL_ENV, ConfigError, load_approval
 from .server import build_server, build_store_server, configure_logging
 
@@ -18,6 +21,9 @@ def _refuse(reason: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] in cli.COMMANDS:
+        return cli.main(argv)
     parser = argparse.ArgumentParser(
         prog="foundry-mcp",
         description="Read-only MCP adapter over the Foundry product API.",

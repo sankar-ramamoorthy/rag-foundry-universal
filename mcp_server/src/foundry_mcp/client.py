@@ -42,7 +42,16 @@ class ProductClient:
         self, repo_id: str, route: str, params: dict[str, Any] | None = None
     ) -> dict[str, Any]:
         """GET one product route; return the parsed object or raise ToolFailure."""
-        url = f"{PRODUCT_PREFIX}/{repo_id}/{route}"
+        return await self._get(f"{PRODUCT_PREFIX}/{repo_id}/{route}", params)
+
+    async def list_repositories(self) -> dict[str, Any]:
+        """The repository list. For the command line only (spec 031 FR-070): no
+        tool may call it, or it would name unapproved repositories (FR-040)."""
+        return await self._get(PRODUCT_PREFIX, None)
+
+    async def _get(
+        self, url: str, params: dict[str, Any] | None
+    ) -> dict[str, Any]:
         query = {k: v for k, v in (params or {}).items() if v is not None}
         try:
             async with self._http.stream("GET", url, params=query) as response:

@@ -253,6 +253,57 @@ def _keeping_aliases(new: Entry, old: Entry) -> Entry:
     return replace(new, former_aliases=tuple(kept))
 
 
+def load_for_write(path: Path) -> Store | None:
+    """The store a writer starts from, or None when there is none yet. Call it
+    only while holding the writer lock."""
+    try:
+        return _decode(_read_bytes(path))
+    except FileNotFoundError:
+        return None
+
+
+def next_store(
+    current: Store | None,
+    entry: Entry,
+    *,
+    expected: Entry | None,
+    change_id: str,
+    origin: str,
+) -> tuple[bytes, Store, tuple[Entry, ...]]:
+    """The store after adding or replacing the entry of ``entry.repo_id``: what
+    to write, what a reader will see, and the other entries it revokes.
+
+    ``expected`` is the entry the change was decided on, or None if there was
+    none. ``origin`` is the Foundry the entry was approved against; a different
+    one revokes every other entry (FR-015).
+    """
+    entries = list(current.entries) if current else []
+    existing = next((e for e in entries if e.repo_id == entry.repo_id), None)
+    if existing != expected:
+        raise ChangeAbandoned
+    origin = _origin(origin)
+    revoked: tuple[Entry, ...] = ()
+    if current and current.foundry_origin != origin:
+        revoked = tuple(
+            replace(e, state="revoked", revoked_at=entry.approved_at)
+            for e in entries
+            if e.state == "active" and e.repo_id != entry.repo_id
+        )
+        by_repository = {e.repo_id: e for e in revoked}
+        entries = [by_repository.get(e.repo_id, e) for e in entries]
+    if existing is None:
+        entries.append(entry)
+    else:
+        position = next(
+            i for i, e in enumerate(entries) if e.repo_id == entry.repo_id
+        )
+        entries[position] = _keeping_aliases(entry, existing)
+    revision = (current.revision if current else 0) + 1
+    data = _serialise(Store(revision, change_id, origin, tuple(entries)))
+    written = parse_store(data)  # never write what a reader would refuse
+    return json.dumps(data, indent=2).encode("utf-8"), written, revoked
+
+
 def put_entry(
     path: Path,
     entry: Entry,
@@ -262,38 +313,15 @@ def put_entry(
     origin: str,
     lock_timeout: float = LOCK_TIMEOUT_SECONDS,
 ) -> Store:
-    """Add or replace the entry of ``entry.repo_id``, under the writer lock.
-
-    ``expected`` is the entry the change was decided on, or None if there was
-    none. ``origin`` is the Foundry the entry was approved against; a different
-    one revokes every other entry (FR-015).
-    """
+    """``next_store`` written under the writer lock, without an audit record.
+    Commands use ``changes.commit``."""
     with host.lock(path, lock_timeout):
-        try:
-            current = _decode(_read_bytes(path))
-        except FileNotFoundError:
-            current = None
-        entries = list(current.entries) if current else []
-        existing = next((e for e in entries if e.repo_id == entry.repo_id), None)
-        if existing != expected:
-            raise ChangeAbandoned
-        origin = _origin(origin)
-        if current and current.foundry_origin != origin:
-            entries = [
-                replace(e, state="revoked", revoked_at=entry.approved_at)
-                if e.state == "active"
-                else e
-                for e in entries
-            ]
-        if existing is None:
-            entries.append(entry)
-        else:
-            position = next(
-                i for i, e in enumerate(entries) if e.repo_id == entry.repo_id
-            )
-            entries[position] = _keeping_aliases(entry, existing)
-        revision = (current.revision if current else 0) + 1
-        data = _serialise(Store(revision, change_id, origin, tuple(entries)))
-        written = parse_store(data)  # never write what a reader would refuse
-        host.atomic_write(path, json.dumps(data, indent=2).encode("utf-8"))
+        content, written, _ = next_store(
+            load_for_write(path),
+            entry,
+            expected=expected,
+            change_id=change_id,
+            origin=origin,
+        )
+        host.atomic_write(path, content)
         return written
