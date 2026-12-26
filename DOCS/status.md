@@ -26,12 +26,15 @@ This is where ADR/issue/PR-numbered detail belongs — `README.md` links
 here rather than embedding it, so the README stays a stable reference
 document.
 
-## MCP approval lifecycle (2026-12-25, accepted, not implemented)
+## MCP approval lifecycle (2026-12-26, implemented, not released)
 
-The approval process of the MCP pilot is being redesigned to remove routine file
-editing and restarts ([spec 031](/specs/031-mcp-approval-lifecycle/spec.md),
-[ADR-063](/DOCS/adr/ADR-063-mcp-approval-lifecycle.md), #604). Specification only:
-the pilot behaves as before.
+The approval process of the MCP pilot is redesigned to remove routine file editing
+and restarts ([spec 031](/specs/031-mcp-approval-lifecycle/spec.md),
+[ADR-063](/DOCS/adr/ADR-063-mcp-approval-lifecycle.md), #604). Phase 0 is in the
+adapter: approval store, commands, `install`, and nine tools
+([how to use it](/mcp_server/README.md)). No release tag exists and no client has
+been switched over; the release is accepted only after verification against a real
+Foundry and a walkthrough on Windows.
 
 ## Investigate repository eligibility (2026-12-25, deployed)
 

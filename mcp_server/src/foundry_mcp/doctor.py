@@ -7,7 +7,7 @@ from __future__ import annotations
 import argparse
 from typing import TYPE_CHECKING
 
-from . import __version__, audit, host, lookup
+from . import __version__, audit, clients, host, install, lookup
 from .config import ConfigError, load_approval
 from .scope import effective_scope
 from .store import Entry, Store, StoreError, read_store
@@ -100,16 +100,55 @@ def _check_foundry(report: _Report, ctx: Context, store: Store, entries) -> None
         _check_entry(report, ctx, store.foundry_origin, entry)
 
 
+def _check_clients(report: _Report, ctx: Context, path, store: Store | None):
+    """The registrations `install` made, and what each client can use."""
+    registered = clients.registered(path)
+    if not registered:
+        report.note("clients", "none registered: run `foundry-mcp install`")
+        return
+    # Aliases differ between registrations, so only the store is compared.
+    expected = install.server_command(str(path.resolve()), [])
+    for client in registered:
+        found = ctx.run(client.get())
+        if found.code != 0 or " ".join(expected) not in _command_line(found.output):
+            report.problem(
+                client.title,
+                "its registration is missing or different: `foundry-mcp install`",
+            )
+            continue
+        report.ok(client.title, "registered")
+        for entry in store.entries if store else ():
+            unbound = entry.clients is None or client.reported in entry.clients
+            if entry.state == "active" and not unbound:
+                report.note(
+                    f"approval '{entry.alias}'",
+                    f"not for {client.title}; to add it, approve again with "
+                    "every --client that should have it",
+                )
+
+
+def _command_line(output: str) -> str:
+    fields = {}
+    for line in output.splitlines():
+        name, separator, value = line.strip().partition(":")
+        if separator:
+            fields[name.lower()] = value.strip()
+    return f"{fields.get('command', '')} {fields.get('args', '')}"
+
+
 def run(ctx: Context, args: argparse.Namespace) -> int:
     report = _Report(ctx)
     path = host.store_path(args.store)
     report.ok("adapter", f"version {__version__}")
     store = None
-    try:
-        store = read_store(path)
-        report.ok("store", f"{path}, revision {store.revision}")
-    except StoreError as exc:
-        report.problem("store", f"{path}: {exc}; every call is refused")
+    if not path.exists():
+        report.note("store", f"{path}: nothing approved yet: `foundry-mcp approve`")
+    else:
+        try:
+            store = read_store(path)
+            report.ok("store", f"{path}, revision {store.revision}")
+        except StoreError as exc:
+            report.problem("store", f"{path}: {exc}; every call is refused")
     _check_log(report, path, store)
     if args.approval:
         _check_legacy(report, args.approval)
@@ -117,9 +156,10 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         entries = store.entries
         if args.alias or args.client:
             restriction = frozenset(args.alias) if args.alias else None
-            entries = effective_scope(store, restriction, args.client)
+            name = clients.reported_name(args.client) if args.client else None
+            entries = effective_scope(store, restriction, name)
             report.note("view", f"{len(entries)} approval(s) in this scope")
         _check_foundry(report, ctx, store, entries)
     report.note("product API version", "not determined; answers are checked by form")
-    report.note("client registrations", "not checked until `install` exists")
+    _check_clients(report, ctx, path, store)
     return 1 if report.problems else 0

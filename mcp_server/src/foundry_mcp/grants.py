@@ -24,6 +24,9 @@ class Request:
     structure: bool | None = None  # None: leave as it is
     clients: tuple[str, ...] | None = None
     any_client: bool = False
+    # Used only where there is nothing to keep (FR-044; owner ruling 2026-12-26).
+    default_destination: str | None = None
+    default_clients: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -45,9 +48,11 @@ def _clients(request: Request, active: Entry | None) -> tuple[str, ...] | None:
         return tuple(sorted({name.strip() for name in request.clients}))
     if active:
         return active.clients
+    if request.default_clients:
+        return request.default_clients
     raise Refused(
         "say which clients may use this approval: --client NAME (may be "
-        "repeated) or --any-client"
+        "repeated) or --any-client, or run `foundry-mcp install` first"
     )
 
 
@@ -74,6 +79,7 @@ def _entry(store: Store | None, request: Request, existing: Entry | None, now: s
     destination = (
         request.destination
         or (existing.disclosure_destination if existing else None)
+        or request.default_destination
         or ""
     ).strip()
     if not destination:
