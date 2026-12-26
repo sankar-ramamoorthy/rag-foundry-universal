@@ -185,3 +185,28 @@ independent evidence. Policy version 2. Configuration files are unchanged.
 - **Found while testing:** in code, a quoted value inside a string that is
   itself assigned was never detected. It is listed with the known misses.
 
+## R12. Tables and the three remaining false positives (2026-12-26)
+
+Also developed after seeing results on the two pinned repositories
+(development-informed). Policy version 3.
+
+- **Tables (#629).** The converter turns CSV, XLSX, DOCX and HTML tables into
+  Markdown pipe tables (checked with docling 2.77.0 on made-up files, including
+  a semicolon-separated CSV), so one rule over pipe tables in the prose profile
+  covers them. The first row with more than a title in it names the columns. A
+  label is at most three plain words. Passwords take any one-word value; tokens
+  and keys also need eight characters with letters and digits, because tables of
+  tokens hold ordinary words. Types, yes and no, and descriptions of several
+  words are not values.
+- **Enumeration member.** `PASSWORD: "password"` only when at least two
+  adjacent members for other things are also named after their own values.
+  Alone, or beside one such member, it is a working default.
+- **Interpolated query value.** `?token={data['name']}` is an expression.
+- **Built value.** `"bad-" + NAME` under a token or key name, where the literal
+  is letters and separators. Never under a password name.
+
+**The lost Mealie question (M4)** is not a detector error. It needs
+`db_providers.py` and `settings.py`, each withheld for one line that sets a
+working default password (`"mealie"` for Postgres, `"MyPassword"` for the first
+administrator). The specification withholds both.
+

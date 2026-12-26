@@ -45,6 +45,9 @@ screened copies and temporary files while a run is in progress.
 - A literal value given to a name that means password, secret, token or API key,
   including defaults and fallbacks in code, command-line flags, and `name: value`
   or `name=value` in text.
+- A literal value in a Markdown table cell under a column named for a password or
+  secret, or beside a cell that names it. Uploaded CSV and spreadsheet files, and
+  tables in Word and HTML documents, are converted to such tables first.
 - Files that are never opened because their name says they hold secrets.
 
 Reading a value from somewhere else (an environment variable, a function call) is
@@ -58,8 +61,13 @@ as `changeme`, **are** withheld.
 
 ## What it misses
 
-- A credential in a table cell or CSV column, named only by the column header or
-  the neighbouring cell. Check spreadsheets yourself (#629).
+- In a table: a value made of several words; a token or key that is shorter than
+  eight characters or has no digit; a value under a heading that does not name a
+  credential; and, away from the first column, a plain-word value named only by
+  the cell beside it.
+- A table that reaches screening as loose lines: a PDF read by the fallback
+  reader when conversion fails, and text recognised in an image.
+- A CSV file inside a repository is not stored at all.
 - In code, a quoted value inside a string that is itself assigned, such as
   `q = "... password = '...'"`.
 - Under a token, key or secret name: a sentence of five or more words, and in

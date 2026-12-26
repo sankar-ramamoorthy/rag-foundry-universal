@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from src.core.screening.decision import screen_text
+from src.core.screening.decision import screen_document, screen_text
 
 pytestmark = pytest.mark.unit
 
@@ -138,6 +138,108 @@ RULED_PAIRS = [
     ("a.md", "password: SAML", "password: hunter2"),
 ]
 
+# The three false positives left after the rulings, each as a general form.
+_KINDS = 'TEXT: "text",\n  NUMBER: "number",\n  '
+FORM_PAIRS = [
+    (
+        "app/field-types.ts",
+        "export const kinds = {\n  " + _KINDS + 'PASSWORD: "password",\n}',
+        'export const db = {\n  PASSWORD: "password",\n}',
+    ),
+    (
+        "app/kinds.py",
+        'class Kind(Enum):\n    TEXT = "text"\n    PASSWORD = "password"\n'
+        '    COLOR = "color"\n',
+        'class Defaults:\n    TEXT = "text"\n    PASSWORD = "password"\n',
+    ),
+    (
+        "app/download.py",
+        "get(f\"/download?token={data['fileToken']}\")",
+        'get("/download?token={' + V + '")',
+    ),
+    ("app/auth.py", 'token="bad-" + CALLER', f'token="bad-{V}-" + CALLER'),
+    ("app/auth.ts", 'apiKey = "key_" + name', f'apiKey = "{V}" + name'),
+    ("app/auth.py", 'token = "bad-" + CALLER', 'password = "bad-" + CALLER'),
+]
+
+# Tables, as a spreadsheet, a CSV file or a document converts them (#629).
+def _table(*rows):
+    head, *body = [" | ".join(r) for r in rows]
+    rule = " | ".join("---" for _ in rows[0])
+    return "\n".join(f"| {line} |" for line in (head, rule, *body))
+
+
+TABLE_PAIRS = [
+    (
+        "header column",
+        _table(("user", "password"), ("svc", "<your-password>")),
+        _table(("user", "password"), ("svc", V)),
+    ),
+    (
+        "header after a title row",
+        _table(("Accounts", "", ""), ("Service", "Admin Password", "Notes"),
+               ("billing", "********", "rotate")),
+        _table(("Accounts", "", ""), ("Service", "Admin Password", "Notes"),
+               ("billing", V, "rotate")),
+    ),
+    (
+        "neighbouring cell",
+        _table(("name", "value"), ("DB_PASSWORD", "string")),
+        _table(("name", "value"), ("DB_PASSWORD", V)),
+    ),
+    (
+        "no header row",
+        _table(("billing", "api_key", "description")),
+        _table(("billing", "api_key", V)),
+    ),
+    (
+        "a plain word as a password",
+        _table(("field", "password", "notes"), ("a", "Yes", "b")),
+        _table(("field", "password", "notes"), ("a", "changeme", "b")),
+    ),
+    (
+        "a route in a cell",
+        _table(("Question", "Route", "Status"),
+               ("H-1", "POST /api/users/forgot-password", "evaluable"),
+               ("H-2", "reset-password", "evaluable")),
+        _table(("Question", "Route", "Status"), ("H-1", "DB_PASSWORD", V)),
+    ),
+    (
+        "tokens that are words",
+        _table(("token", "meaning"), ("lambda", "an anonymous function")),
+        _table(("token", "meaning"), (V, "the deploy token")),
+    ),
+    (
+        "a description of fields",
+        _table(("Parameter", "Type", "Description"),
+               ("password", "string", "The user's password"),
+               ("api_key", "Optional[str]", "Your key")),
+        _table(("Parameter", "Default"), ("password", "mealie2024")),
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    "harmless, credential",
+    [pair[1:] for pair in TABLE_PAIRS],
+    ids=[pair[0] for pair in TABLE_PAIRS],
+)
+def test_table_cells(harmless, credential):
+    assert screen_text("notes.md", harmless) is None
+    assert screen_text("notes.md", credential) == "credential_value"
+    assert screen_document(credential) == "credential_value"
+
+
+def test_a_converted_spreadsheet_is_refused():
+    """The exact form the converter gives a CSV or XLSX file."""
+    converted = (
+        "| service   | username   | password     |\n"
+        "|-----------|------------|--------------|\n"
+        f"| billing   | svc        | {V} |\n"
+    )
+    assert screen_document(converted) == "credential_value"
+
+
 ALWAYS = [
     "-----BEGIN RSA PRIVATE KEY-----",
     "ghp_" + "A1b2C3d4" * 4,
@@ -148,7 +250,7 @@ ALWAYS = [
 
 
 @pytest.mark.parametrize(
-    "path, harmless, credential", CODE_PAIRS + PROSE_PAIRS + RULED_PAIRS
+    "path, harmless, credential", CODE_PAIRS + PROSE_PAIRS + RULED_PAIRS + FORM_PAIRS
 )
 def test_paired_look_alikes(path, harmless, credential):
     assert screen_text(path, harmless + "\n") is None, harmless
