@@ -20,11 +20,18 @@ until the release is announced.
 **It cannot find every credential.** A record that says nothing was detected
 means the rules found nothing, not that the content holds no secret.
 
+## Releasing the code
+
+The release that carries this code adds a database column that the ingestion
+service reads **whether or not screening is on**. Back up the database and run
+`alembic upgrade head` before the new ingestion service serves requests; the
+release script does not run migrations.
+
 ## Turning it on
 
 1. Set `SECRET_SCREENING_ENABLED=true` in the environment of the ingestion
    service. It is off by default.
-2. Apply migrations (`alembic upgrade head`).
+2. Restart the ingestion service.
 3. Ingest each repository again. Nothing already stored changes until then.
    Uploaded documents keep their stored text (#609).
 
@@ -41,14 +48,24 @@ screened copies and temporary files while a run is in progress.
 - Files that are never opened because their name says they hold secrets.
 
 Reading a value from somewhere else (an environment variable, a function call) is
-not a finding, nor is a placeholder such as `<your-password>`. A made-up
+not a finding, nor is a placeholder such as `<your-password>`. In code and
+prose, neither is a route that names what it is about (`/users/reset-password`),
+a sentence such as an error message, an address that only shows where a user
+name and password go (`USER:PASSWORD@`), or a mechanism identifier such as
+`LDAP`. A made-up
 credential in a test fixture, and a placeholder that would work as written, such
 as `changeme`, **are** withheld.
 
 ## What it misses
 
 - A credential in a table cell or CSV column, named only by the column header or
-  the neighbouring cell. Check spreadsheets yourself.
+  the neighbouring cell. Check spreadsheets yourself (#629).
+- In code, a quoted value inside a string that is itself assigned, such as
+  `q = "... password = '...'"`.
+- Under a token, key or secret name: a sentence of five or more words, and in
+  prose a plain word followed by more words.
+- A password written as a route that names its subject, such as
+  `/reset/password`, or as `LDAP`, `SSO` or another mechanism identifier.
 - In code, an unquoted value in a comment or docstring.
 - A value on the line after its name, and positional arguments such as
   `set_password("...")`.
@@ -63,6 +80,8 @@ as `changeme`, **are** withheld.
 - **Repository file:** the whole file is withheld. It stays listed by path with
   a reason, and imports of it still resolve to it. Its symbols, text and vectors
   do not exist, so answers cannot use it, and a call into it is unresolved.
+  A withheld Compose file also takes its services with it: declarations, the
+  endpoints they expose and the calls between them disappear.
 - **Uploaded document:** the ingestion fails with `credential_detected`. Nothing
   of it is stored.
 

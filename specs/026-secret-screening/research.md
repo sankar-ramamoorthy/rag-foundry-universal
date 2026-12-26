@@ -156,3 +156,32 @@ Known misses, to be stated in the stage 5 documentation:
 
 Known false positive: a label under a credential name in code, such as
 `password: "Password"`.
+
+## R11. Owner rulings on detection (2026-12-26)
+
+**Developed after the first screened run** of the two pinned repositories, so
+any later result on them is development-informed regression evidence, not
+independent evidence. Policy version 2. Configuration files are unchanged.
+
+- **Route paths (D1).** Under a password or secret name, a path is not a
+  credential when it starts with `/` (or follows a host), has two or more
+  segments, every segment is lower-case words, a version or a route parameter,
+  and one segment names the subject (password, secret, token, credential, auth,
+  login). This replaces the earlier pair that counted
+  `password = "/api/auth/refresh"` as a credential.
+- **Ordinary prose (D1).** A sentence (five or more words with a sentence
+  opener) under a name that does not mean a password; in prose, a type
+  expression (`Optional[str`), and, after a colon under such a name, a plain
+  word followed by two more words or a word that is itself the next label.
+  Passwords are excluded because a passphrase is a sentence.
+- **Illustrative addresses (D1).** User information made of the words for
+  themselves (`user` or `username`, and `password`, `pass`, `secret` or the
+  like), either both in capitals or with a placeholder host (`host`, an
+  `example.com` address). `user:pw@127.0.0.1` would work as written and is
+  still a credential.
+- **Mechanism identifiers (D2).** `LDAP`, `OIDC`, `SAML`, `SSO`, `OAuth`,
+  `OAuth2`, `OpenID`, `Kerberos`, `NTLM` and `REVERSE_PROXY`, in their usual
+  capitals. `ldap` stays a value: it can be a password.
+- **Found while testing:** in code, a quoted value inside a string that is
+  itself assigned was never detected. It is listed with the known misses.
+

@@ -37,7 +37,8 @@ CODE_PAIRS = [
     # ordinary URL component
     ("a.ts", 'const inviteToken = "/invites/accept/{id}";',
      f'const inviteToken = "/invites/{V}abcdefgh1234";'),
-    ("a.py", 'token = "/api/auth/refresh"', 'password = "/api/auth/refresh"'),
+    # D1 (2026-12-26): a route is a route under a password name too.
+    ("a.py", 'password = "/api/auth/refresh"', 'password = "/admin/letmein"'),
     ("a.py", 'u = "/items?token={token}"', f'u = "/items?token={V}"'),
     ("a.py", 'u = "/items?sort_key=name"', f'u = "/items?access_token={V}"'),
     ("a.py", 'u = "https://h.example/api/token"',
@@ -96,6 +97,46 @@ PROSE_PAIRS = [
     ("a.md", "The token endpoint is described in the API guide.",
      "password: correct-horse-battery"),
 ]
+# Owner rulings D1 and D2 (2026-12-26). Developed after the first screened run of
+# the two pinned repositories, so their results are not independent evidence.
+RULED_PAIRS = [
+    # route paths under password and secret names
+    ("a.ts", 'forgotPassword: "/api/users/forgot-password",',
+     'forgotPassword: "/Winter/2026",'),
+    ("a.py", 'users_password = "/api/users/password"',
+     'users_password = "/correct/horse"'),
+    ("a.py", 'client_secret = "/run/secrets/client_secret"',
+     'client_secret = "/q8Zr/xK2mSecret"'),
+    ("a.py", 'reset_password = "https://h.example/users/reset-password"',
+     f'reset_password = "/users/password/{V}"'),
+    # ordinary prose, and sentences
+    ("a.md", "- token: explicit registry entry", f"- token: {V} for staging"),
+    ("a.md", "Change the credential: it may already have leaked.",
+     "Change the password: hunter2 is in the log."),
+    ("a.md", "Caller token: Authorization: Bearer on each call.",
+     f"Caller token: {V}: rotate it soon"),
+    ("a.md", "It begins `def create(rag, api_key: Optional[str] = None):`.",
+     'It begins `create(rag, api_key="sk-local-planted")`.'),
+    ("a.py", '"no-token": "the orchestrator has no investigation service token",',
+     f'"no-token": "{V}",'),
+    # illustrative connection addresses
+    ("a.md", "postgresql://USER:PASSWORD@127.0.0.1:5432/db",
+     "postgresql://user:password@127.0.0.1:5432/db"),
+    ("a.md", "`https://user:password@host/repo` changes",
+     f"`https://user:{V}@host/repo` changes"),
+    ("a.py", 'h = "--url postgresql://USER:PASS@HOST:PORT/db"',
+     'h = "--url postgresql://USER:changeme@HOST:PORT/db"'),
+    ("a.md", "e.g. http://user:pass@host:port", "e.g. http://admin:pass@host:port"),
+    ("a.md", "https://username:password@example.com/x",
+     "https://username:password@db.internal/x"),
+    # authentication mechanism identifiers (D2)
+    ("a.py", '"password": "LDAP",', '"password": "ldap",'),
+    ("a.py", '"password": "OIDC",', '"password": "OIDC2026",'),
+    ("a.py", '"password": "REVERSE_PROXY",', '"password": "PROXY_PASS_1",'),
+    ("a.py", "op.execute(\"SET m = 'LDAP' WHERE password = 'LDAP'\")",
+     "op.execute(\"SET m = 'LDAP' WHERE password = 'Pl4nted'\")"),
+    ("a.md", "password: SAML", "password: hunter2"),
+]
 
 ALWAYS = [
     "-----BEGIN RSA PRIVATE KEY-----",
@@ -106,7 +147,9 @@ ALWAYS = [
 ]
 
 
-@pytest.mark.parametrize("path, harmless, credential", CODE_PAIRS + PROSE_PAIRS)
+@pytest.mark.parametrize(
+    "path, harmless, credential", CODE_PAIRS + PROSE_PAIRS + RULED_PAIRS
+)
 def test_paired_look_alikes(path, harmless, credential):
     assert screen_text(path, harmless + "\n") is None, harmless
     assert screen_text(path, credential + "\n"), credential
@@ -129,6 +172,22 @@ def test_recognised_formats_are_credentials_in_every_context(path, value):
 )
 def test_configuration_files_keep_spec_025_judgement(text):
     assert screen_text("docker-compose.yml", text) == "credential_value"
+
+
+@pytest.mark.parametrize(
+    "path, line",
+    [
+        # A passphrase is a sentence: the sentence rule is not for passwords.
+        ("a.py", 'password = "the correct horse battery staple"'),
+        ("a.py", 'token = "open sesame now"'),
+        # A real host and lower-case words: it would work as written.
+        ("a.md", "postgresql://user:pw@127.0.0.1:55432/postgres"),
+        # A quoted example in prose is a literal value.
+        ("a.md", 'test dummies (`password="secret"`) only'),
+    ],
+)
+def test_rulings_do_not_reach_these(path, line):
+    assert screen_text(path, line + "\n")
 
 
 def test_the_rule_name_never_carries_the_value():
