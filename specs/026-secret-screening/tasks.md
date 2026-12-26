@@ -17,11 +17,11 @@ relative to the repository root. `ING` means `ingestion_service`.
 
 ## Stage 1: screening module (FR-004 to FR-006, FR-019)
 
-- [ ] T003 [P] Planted-corpus tests per FR-004 class for the code, configuration and prose profiles in `ING/tests/screening/test_rules.py`, including names that only refer to a secret and the paired look-alikes of FR-025 (SC-012), written without copying from the pinned repositories
-- [ ] T004 [P] Tests that a failure or oversize input withholds, and that no result carries a value, in `ING/tests/screening/test_decision.py`
-- [ ] T005 [P] Test that fails when rule or decision sources change without a version change in `ING/tests/screening/test_versions.py`
-- [ ] T006 Move the spec 025 rules to `ING/src/core/screening/rules.py`, leaving `configuration_files.py` behaviour unchanged and its tests unedited
-- [ ] T007 Add the source-code and prose profiles with context judgement (research R9), `decide()` and the two version constants in `ING/src/core/screening/`
+- [X] T003 [P] Planted-corpus tests per FR-004 class for the code, configuration and prose profiles in `ING/tests/screening/test_rules.py`, including names that only refer to a secret and the paired look-alikes of FR-025 (SC-012), written without copying from the pinned repositories
+- [X] T004 [P] Tests that a failure or oversize input withholds, and that no result carries a value, in `ING/tests/screening/test_decision.py`
+- [X] T005 [P] Test that fails when rule or decision sources change without a version change in `ING/tests/screening/test_versions.py`
+- [X] T006 Move the spec 025 rules to `ING/src/core/screening/rules.py`, leaving `configuration_files.py` behaviour unchanged and its tests unedited
+- [X] T007 Add the source-code and prose profiles with context judgement (research R9), `decide()` and the two version constants in `ING/src/core/screening/`
 
 ## Stage 2: private workspaces (FR-017, FR-018; SC-009)
 
