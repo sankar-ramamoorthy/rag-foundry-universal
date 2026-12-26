@@ -76,7 +76,7 @@ jobs:
         working-directory: mcp_server
         run: |
           uv sync --locked
-          uv run --locked pytest tests/unit/test_host.py tests/unit/test_store.py -q
+          uv run --locked pytest tests/unit/test_host.py tests/unit/test_store.py tests/unit/test_audit.py tests/unit/test_changes.py -q
 
   unit-tests:
     runs-on: ubuntu-latest
