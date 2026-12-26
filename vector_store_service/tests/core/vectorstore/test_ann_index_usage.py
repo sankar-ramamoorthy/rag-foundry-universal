@@ -301,3 +301,95 @@ def test_hybrid_retrieve_filter_shape_returns_results(store):
         and r.metadata.source_metadata["repo_id"] == "repo-1"
         for r in results
     )
+
+
+# #176. Appended after the tests above on purpose: CI runs database tests file
+# by file, and anything that writes rows in an earlier step changes the dead
+# entries those tests meet, which could hide the failure they caught.
+def _chunk(vector, repo, generation, ordinal):
+    return VectorRecord(vector=vector, metadata=VectorMetadata(
+        ingestion_id=generation, chunk_id=f"{generation}-{ordinal}",
+        chunk_index=ordinal, chunk_strategy="test", chunk_text=str(ordinal),
+        source_metadata={"repo_id": repo},
+    ))
+
+
+@pytest.fixture
+def underfilling_index(monkeypatch):
+    """A store whose index path must come up short: the plan is forced onto
+    HNSW, which without iterative scan yields at most ef_search=1 candidate."""
+    dsn = os.environ.get("DATABASE_URL", "")
+    if not dsn:
+        pytest.skip("DATABASE_URL not set")
+    monkeypatch.setenv(
+        "PGOPTIONS",
+        "-c enable_seqscan=off -c enable_bitmapscan=off -c enable_sort=off",
+    )
+    store = PgVectorStore(dsn, dimension=1024)
+    store.HNSW_EF_SEARCH, store.HNSW_ITERATIVE_SCAN = 1, "off"
+    generations = []
+
+    def add(repo, generation, vectors):
+        generations.append(generation)
+        store.add(
+            _chunk(vector, repo, generation, n) for n, vector in enumerate(vectors)
+        )
+
+    yield store, add
+    for generation in generations:
+        store.delete_by_ingestion_id(generation)
+
+
+def _near(n):
+    return [1.0, n / 10000] + [0.0] * 1022
+
+
+def _far(n):
+    return [-1.0, n / 10000] + [0.0] * 1022
+
+
+def test_underfilled_search_returns_the_matching_rows_only(underfilling_index):
+    store, add = underfilling_index
+    repo, other = str(uuid.uuid4()), str(uuid.uuid4())
+    current, stale = str(uuid.uuid4()), str(uuid.uuid4())
+    # Nearer to the query than every eligible row, and all excluded.
+    add(other, str(uuid.uuid4()), [_near(n) for n in range(20)])
+    add(repo, stale, [_near(n) for n in range(20, 40)])
+    add(repo, current, [_far(n) for n in range(30)])
+
+    hits = store.similarity_search(
+        _near(0), 5, {"repo_id": repo, "ingestion_id": current},
+    )
+
+    assert hits.search_status == "underfill_recovered"
+    assert len(hits) == 5
+    assert all(str(h.metadata.ingestion_id) == current for h in hits)
+    assert all(h.metadata.source_metadata["repo_id"] == repo for h in hits)
+
+
+def test_legitimate_underfill_returns_exactly_what_matches(underfilling_index):
+    store, add = underfilling_index
+    repo, generation = str(uuid.uuid4()), str(uuid.uuid4())
+    add(str(uuid.uuid4()), str(uuid.uuid4()), [_near(n) for n in range(20)])
+    add(repo, generation, [_far(n) for n in range(3)])
+
+    hits = store.similarity_search(
+        _near(0), 5, {"repo_id": repo, "ingestion_id": generation},
+    )
+
+    assert sorted(h.metadata.chunk_index for h in hits) == [0, 1, 2]
+    assert hits.search_status in ("underfill_confirmed", "underfill_recovered")
+
+
+def test_a_real_statement_timeout_keeps_the_index_rows(underfilling_index):
+    store, add = underfilling_index
+    repo, generation = str(uuid.uuid4()), str(uuid.uuid4())
+    add(repo, generation, [_far(n) for n in range(2000)])
+    store.EXACT_FALLBACK_TIMEOUT_MS = 1
+
+    hits = store.similarity_search(
+        _near(0), 5, {"repo_id": repo, "ingestion_id": generation},
+    )
+
+    assert hits.search_status == "fallback_timeout"
+    assert len(hits) <= 1

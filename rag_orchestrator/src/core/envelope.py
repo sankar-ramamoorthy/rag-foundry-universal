@@ -29,6 +29,10 @@ GRAPH_LIMITATION = (
     "indexed static relationships at this generation, not runtime behavior"
 )
 RAG_LIMITATION = "ranked, bounded retrieval: evidence is a subset of the repository"
+SEARCH_UNFINISHED = (
+    "the exact vector search did not finish ({status}): matching content may be "
+    "missing, and an empty result does not show that nothing matches"
+)
 
 
 class EvidenceEnvelope(BaseModel):
@@ -109,6 +113,9 @@ def rag_coverage(plan: Mapping[str, Any]) -> tuple[Coverage, list[str]]:
         if completion == "budget_limited":
             return "partial", ["inventory stopped at a request budget"]
         return "unknown", [f"inventory did not complete ({completion})"]
+    if plan.get("search_incomplete"):
+        note = SEARCH_UNFINISHED.format(status=plan.get("search_status"))
+        return "unknown", [RAG_LIMITATION, note]
     return "partial", [RAG_LIMITATION]
 
 
