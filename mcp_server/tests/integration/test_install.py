@@ -115,6 +115,26 @@ def test_a_registration_that_takes_precedence_is_reported(commands):
     assert "takes precedence" in commands.output
 
 
+@pytest.mark.parametrize("scope", ["Local", "Project"])
+@pytest.mark.parametrize("flags", [(), ("--replace",)])
+def test_a_project_registration_is_left_to_its_own_remove_command(
+    tmp_path, fake, scope, flags
+):
+    """`--replace` changes user-wide registrations only, so it is not offered."""
+    tools = FakeClients("claude")
+    remove = "To remove this server, run: claude mcp remove foundry -s local"
+    tools.run = lambda argv: (
+        tools.calls.append(list(argv))
+        or clients.Result(0, f"foundry:\n  Scope: {scope} config\n\n{remove}")
+    )
+    commands = Installed(tmp_path, fake, tools)
+    assert commands.run("install", *flags) == 1
+    assert {call[2] for call in tools.calls} == {"get"}  # nothing was changed
+    assert remove in commands.output
+    assert "run foundry-mcp install again" in commands.output
+    assert "--replace" not in commands.output
+
+
 def test_install_only_what_is_there(tmp_path, fake):
     only = Installed(tmp_path, fake, FakeClients("codex"))
     assert only.run("install", "--client", "claude-code") == 1
