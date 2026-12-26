@@ -65,6 +65,19 @@ jobs:
           uv sync --locked
           uv run --locked pytest tests -q
 
+  mcp-server-windows:
+    # Spec 031 (#604): the store's paths, locking and permissions are platform
+    # code (mcp_server/src/foundry_mcp/host.py). The full Windows run is Phase 0c.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: mcp_server platform tests
+        working-directory: mcp_server
+        run: |
+          uv sync --locked
+          uv run --locked pytest tests/unit/test_host.py tests/unit/test_store.py -q
+
   unit-tests:
     runs-on: ubuntu-latest
     steps:

@@ -56,7 +56,7 @@ class ApprovalRecord:
     structural_metadata_approved: bool = False
 
 
-def _origin(value: object) -> str:
+def parse_origin(value: object) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ConfigError("foundry_origin must be a non-empty string")
     parts = urlsplit(value.strip())
@@ -109,7 +109,7 @@ def parse_approval(data: object) -> ApprovalRecord:
         commit_sha=commit.strip() if commit else None,
         disclosure_destination=data["disclosure_destination"].strip(),
         approved_at=data["approved_at"].strip(),
-        foundry_origin=_origin(data["foundry_origin"]),
+        foundry_origin=parse_origin(data["foundry_origin"]),
         structural_metadata_approved=structural,
     )
 

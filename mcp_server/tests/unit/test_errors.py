@@ -1,12 +1,20 @@
 import json
+import re
 
 import pytest
 from textblocks import texts
 
 from fake_foundry import GEN_ID, NEW_GEN_ID
-from foundry_mcp.errors import build_failure, from_product_error, to_result
+from foundry_mcp.errors import (
+    approval_revoked,
+    build_failure,
+    from_product_error,
+    to_result,
+)
 
 pytestmark = pytest.mark.unit
+
+UUID_TEXT = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
 def body(code, details=None, message="upstream words " + NEW_GEN_ID):
@@ -97,3 +105,30 @@ def test_failure_result_is_explicit_error_with_structured_content():
 
 def test_unknown_upstream_code_not_forwarded():
     assert build_failure("upstream", upstream_code="surprise")["upstream_code"] is None
+
+
+# --- spec 031: the two codes the approval store adds ---------------------------
+
+
+def test_revoked_names_only_the_alias_it_was_given():
+    f = approval_revoked("httpx-dev")
+    assert f["code"] == "approval_revoked" and f["details"] == {}
+    assert "foundry-mcp approve httpx-dev`" in f["recovery"]
+    assert not UUID_TEXT.search(json.dumps(f))
+    assert "httpx-dev" not in f["message"]
+
+
+def test_revoked_without_an_alias_names_no_repository():
+    assert "foundry-mcp approve <name>`" in approval_revoked(None)["recovery"]
+
+
+def test_an_alias_cannot_add_to_the_command():
+    f = approval_revoked("a`; rm -rf ~")
+    assert "foundry-mcp approve 'a`; rm -rf ~'`" in f["recovery"]
+
+
+def test_invalid_approvals_say_what_to_run_and_nothing_about_the_store():
+    f = build_failure("approvals_invalid")
+    assert "foundry-mcp doctor" in f["recovery"]
+    assert "foundry-mcp approve <name>" in f["recovery"]
+    assert f["upstream_code"] is None and f["details"] == {}

@@ -337,11 +337,27 @@ class FakeFoundry:
     stale_style: str = "product"  # or "ingestion"
     sleep: float = 0.0
     validate: bool = True  # check every served body against the artifact
+    repo_id: str = REPO_ID
+    others: dict[str, FakeFoundry] = field(default_factory=dict)
+
+    def add_repository(
+        self,
+        repo_id: str,
+        generation: str,
+        files: dict[str, FakeFile] | None = None,
+    ) -> FakeFoundry:
+        """Serve a further repository on the same origin. Requests to every
+        repository are recorded in this instance's ``requests``."""
+        other = FakeFoundry(repo_id=repo_id, current_generation=generation)
+        if files is not None:
+            other.files = files
+        self.others[repo_id] = other
+        return other
 
     # -- helpers -----------------------------------------------------------
     def envelope(self, generation: str = GEN_ID) -> dict[str, Any]:
         return {
-            "repo_id": REPO_ID,
+            "repo_id": self.repo_id,
             "generation_id": generation,
             "commit_sha": COMMIT,
             "coverage": "complete",
@@ -369,7 +385,7 @@ class FakeFoundry:
             details = {"current_generation_id": cur, "expected_generation_id": asked}
         else:
             details = {
-                "repo_id": REPO_ID,
+                "repo_id": self.repo_id,
                 "expected_generation_id": asked,
                 "generation_id": cur,
                 "generation_status": "ready",
@@ -392,7 +408,7 @@ class FakeFoundry:
             if callable(value):
                 return cast(httpx.Response, value(request))
             return cast(httpx.Response, value)
-        response = self.route(route, parts.path, query)
+        response = self.answer(route, parts.path, query)
         if self.validate and route in _RESPONSE_SCHEMAS:
             assert_conforms(route, response.status_code, json.loads(response.content))
         return response
@@ -400,14 +416,26 @@ class FakeFoundry:
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self.serve)
 
+    def answer(self, route: str, path: str, q: dict[str, str]) -> httpx.Response:
+        """The route of whichever served repository the path names."""
+        owner = next(
+            (
+                other
+                for other in self.others.values()
+                if f"/v1/product/repos/{other.repo_id}/" in path
+            ),
+            self,
+        )
+        return owner.route(route, path, q)
+
     def route(self, route: str, path: str, q: dict[str, str]) -> httpx.Response:
-        if f"/v1/product/repos/{REPO_ID}/" not in path:
+        if f"/v1/product/repos/{self.repo_id}/" not in path:
             return self.error(404, "not_found")
         if route == "readiness":
             return httpx.Response(
                 200,
                 json={
-                    "repo_id": REPO_ID,
+                    "repo_id": self.repo_id,
                     "generation_id": self.current_generation,
                     "commit_sha": COMMIT,
                     "status": "ready",
@@ -422,7 +450,7 @@ class FakeFoundry:
             return httpx.Response(
                 200,
                 json={
-                    "repo_id": REPO_ID,
+                    "repo_id": self.repo_id,
                     "generation_id": gen,
                     "commit_sha": COMMIT,
                     "file_counts": {"code": 9},
@@ -497,7 +525,7 @@ class FakeFoundry:
         return httpx.Response(
             200,
             json={
-                "repo_id": REPO_ID,
+                "repo_id": self.repo_id,
                 "generation_id": gen,
                 "commit_sha": COMMIT,
                 "start": {"canonical_id": anchor, "path": path, "symbol_path": symbol},
@@ -572,7 +600,7 @@ class FakeFoundry:
         return httpx.Response(
             200,
             json={
-                "repo_id": REPO_ID,
+                "repo_id": self.repo_id,
                 "generation_id": gen,
                 "commit_sha": COMMIT,
                 "anchor": {"canonical_id": anchor, "path": path, "symbol_path": symbol},
@@ -617,7 +645,7 @@ class FakeFoundry:
         return httpx.Response(
             200,
             json={
-                "repo_id": REPO_ID,
+                "repo_id": self.repo_id,
                 "generation_id": gen,
                 "commit_sha": COMMIT,
                 "query": query,
@@ -658,7 +686,7 @@ class FakeFoundry:
         return httpx.Response(
             200,
             json={
-                "repo_id": REPO_ID,
+                "repo_id": self.repo_id,
                 "generation_id": gen,
                 "commit_sha": COMMIT,
                 "files": items,
@@ -686,7 +714,7 @@ class FakeFoundry:
         return httpx.Response(
             200,
             json={
-                "repo_id": REPO_ID,
+                "repo_id": self.repo_id,
                 "generation_id": gen,
                 "commit_sha": COMMIT,
                 "path": path,
@@ -718,7 +746,7 @@ class FakeFoundry:
         return httpx.Response(
             200,
             json={
-                "repo_id": REPO_ID,
+                "repo_id": self.repo_id,
                 "generation_id": gen,
                 "commit_sha": COMMIT,
                 "path": path,
