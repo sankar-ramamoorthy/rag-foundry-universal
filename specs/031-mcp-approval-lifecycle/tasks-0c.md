@@ -78,3 +78,18 @@ mandatory before the complete Phase 0 release is accepted.
 - A walkthrough against your own Foundry, timing SC-U2 and SC-U4.
 - The [Windows walkthrough](windows-walkthrough.md).
 - The `foundry-mcp-v0.2.0` tag.
+
+## Acceptance preparation (2026-12-26, at the merged commit `256f363`)
+
+- The released install from GitHub at that commit passed the model-free
+  walkthrough 25 of 25 against real isolated services built from it, and again
+  against services built from `77ab11c` (the production checkout's commit), so
+  acceptance needs no deployment.
+- Real Claude Code 2.1.358 and Codex 0.180.0, in throwaway configuration
+  directories, with a project-local `foundry` registration like the pilot's.
+  Defect: `install` advised `--replace`, which changes user-wide registrations
+  only. It now says to remove the registration with the client's own command and
+  changes nothing. The [Linux walkthrough](linux-walkthrough.md) removes the
+  pilot first, so it works at `256f363` without this fix.
+- The [Windows walkthrough](windows-walkthrough.md) is pinned to that commit; its
+  stand-in steps were run through on Linux.
