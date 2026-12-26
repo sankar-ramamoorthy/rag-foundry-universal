@@ -4,6 +4,6 @@
 """
 
 # The rules: what counts as a credential.
-POLICY_VERSION = "1"
+POLICY_VERSION = "2"
 # The code applying them.
 IMPLEMENTATION_VERSION = "1"

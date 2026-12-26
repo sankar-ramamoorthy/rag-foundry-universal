@@ -111,6 +111,10 @@ of a deployment (owner ruling D5 of 2026-12-25, #604).
 
 - A withheld source file contributes no symbols. Calls to it from other files
   stay unresolved, and the generation reports it as a gap.
+- **Known limitation** (owner ruling D3, 2026-12-26): a withheld Compose file
+  yields no service facts, so its services and the relationships derived from
+  them (declarations, exposed endpoints, calls between services) are absent.
+  Extracting sanitized facts needs its own specification and security review.
 - A test file with a made-up password is indistinguishable from a real
   credential and is withheld.
 - In code and prose, a generic placeholder recognisable by its form, such as
@@ -188,6 +192,10 @@ Screening:
   credential-bearing query parameter are credentials in every context. Where the
   context does not settle it, the value is a credential. Configuration files
   keep spec 025's judgement.
+  *Amended 2026-12-26 (owner rulings D1 and D2):* in source code and prose, a
+  route or file path, ordinary prose and an illustrative connection address are
+  not credentials, and neither is an identifier that names an authentication
+  mechanism, such as `LDAP` or `OIDC`. Research note R11 gives the forms.
 - **FR-005**: The rules MUST be the same as spec 025's, extended for code and
   prose, so one file is judged the same way on every path.
 - **FR-006**: A file that cannot be screened MUST be withheld.

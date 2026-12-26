@@ -15,7 +15,7 @@ PACKAGE = Path(screening.__file__).parent
 
 # Change a version in versions.py, then record the new digest here.
 RECORDED = {
-    ("1", "1"): "5a408bfb57c4f222200a5d2cb9e5b10ceb8b1ec1d94d4462817ed0c51805f895"
+    ("2", "1"): "2b91809f8ddc00b9065ddfd621d8d6ecdc2a41e1f0492df625fecdbc327a1816"
 }
 
 
