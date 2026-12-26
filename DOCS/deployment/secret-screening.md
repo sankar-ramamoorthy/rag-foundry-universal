@@ -23,9 +23,10 @@ means the rules found nothing, not that the content holds no secret.
 ## Releasing the code
 
 The release that carries this code adds a database column that the ingestion
-service reads **whether or not screening is on**. Back up the database and run
-`alembic upgrade head` before the new ingestion service serves requests; the
-release script does not run migrations.
+service reads **whether or not screening is on**. Deploy it with
+`scripts/prod-refresh.sh --deploy --migrate`, which backs up the database and
+migrates it; see
+[the release guide](/DOCS/deployment/production-docker-compose.md).
 
 ## Turning it on
 
