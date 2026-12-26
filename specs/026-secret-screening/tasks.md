@@ -13,15 +13,15 @@ relative to the repository root. `ING` means `ingestion_service`.
 ## Stage 0: freeze the evaluation
 
 - [ ] T001 Commit the questions, judge and baseline in `DOCS/evaluations/548-screening/` and the protocol `DOCS/evaluations/2026-12-25-548-screening-protocol.md`
-- [ ] T002 Owner approves the frozen questions, judging rule and commits, and decides the two narrow rule cases in the protocol
+- [ ] T002 Owner reviews and approves the 17 frozen questions, judging rule and commits
 
 ## Stage 1: screening module (FR-004 to FR-006, FR-019)
 
-- [ ] T003 [P] Planted-corpus tests per FR-004 class for the code, configuration and prose profiles in `ING/tests/screening/test_rules.py`, including names that only refer to a secret
+- [ ] T003 [P] Planted-corpus tests per FR-004 class for the code, configuration and prose profiles in `ING/tests/screening/test_rules.py`, including names that only refer to a secret and the paired look-alikes of FR-025 (SC-012), written without copying from the pinned repositories
 - [ ] T004 [P] Tests that a failure or oversize input withholds, and that no result carries a value, in `ING/tests/screening/test_decision.py`
 - [ ] T005 [P] Test that fails when rule or decision sources change without a version change in `ING/tests/screening/test_versions.py`
 - [ ] T006 Move the spec 025 rules to `ING/src/core/screening/rules.py`, leaving `configuration_files.py` behaviour unchanged and its tests unedited
-- [ ] T007 Add the source-code profile, `decide()` and the two version constants in `ING/src/core/screening/`
+- [ ] T007 Add the source-code and prose profiles with context judgement (research R9), `decide()` and the two version constants in `ING/src/core/screening/`
 
 ## Stage 2: private workspaces (FR-017, FR-018; SC-009)
 
@@ -36,7 +36,7 @@ relative to the repository root. `ING` means `ingestion_service`.
 - [ ] T013 [P] [US1] Test that code naming a secret keeps the same symbols and relationships (SC-003) in `ING/tests/screening/test_unaffected_code.py`
 - [ ] T014 [US1] Build the screened copy, one read per file, in `ING/src/core/codebase/screened_tree.py`
 - [ ] T015 [US1] Give the graph builder, structural inventory, service topology and crate discovery the screened copy, and take hash and text from one read
-- [ ] T016 [US3] Path-only file node and `file_not_stored` gap for each withheld file
+- [ ] T016 [US3] Path-only file node and `file_not_stored` gap for each withheld file; calls and imports from stored files into a withheld file are reported as a consequence of withholding, not left looking external
 - [ ] T017 [US1] Allow reuse only from a generation with a completed screening record, in `_resolve_reuse_eligibility`
 - [ ] T018 [US1] With any withheld file, remove superseded vectors before completion and fail the run if that fails; first verify what a failed run leaves readable (research R5)
 - [ ] T019 [US4] Migration adding `ingestion_requests.screening_record`, and write it before completion (FR-014), in `migrations/versions/` and `ING/src/core/status_manager.py`
@@ -57,7 +57,7 @@ relative to the repository root. `ING` means `ingestion_service`.
 ## Stage 6: evidence (SC-004; FR-013)
 
 - [ ] T027 Ingest both pinned commits with screening on in disposable containers; inspect and class every withheld file
-- [ ] T028 Run `judge.py` for both arms and time ingestion and workspace size
+- [ ] T028 With the rules frozen, run `judge.py` and `degradation.py` for both arms and time ingestion and workspace size
 - [ ] T029 Report under `DOCS/test_results/`; owner judges the losses before release
 
 ## Dependencies
@@ -70,7 +70,7 @@ need both. Stage 5 needs 3 and 4. Stage 6 is last. One release after stage 6.
 | Requirement | Tasks |
 | --- | --- |
 | FR-001 to FR-003 | T011, T012, T014, T015 |
-| FR-004 to FR-006 | T003, T004, T006, T007 |
+| FR-004 to FR-006, FR-025 | T003, T004, T006, T007 |
 | FR-007, FR-008 | T011, T016 |
 | FR-009, FR-010 | T021, T022 |
 | FR-011, FR-012 | T016, T026 |
@@ -82,3 +82,4 @@ need both. Stage 5 needs 3 and 4. Stage 6 is last. One release after stage 6.
 | SC-001 to SC-006 | T012, T013, T019, T021, T027 |
 | SC-007, SC-011 | done in #610 |
 | SC-008 to SC-010 | T005, T008, T011, T012 |
+| SC-012 | T003 |

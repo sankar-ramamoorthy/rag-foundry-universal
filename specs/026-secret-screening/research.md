@@ -30,6 +30,44 @@ Findings are from reading the code on `main` at `a3ca9bf`.
   a withheld file, and parser errors can quote content); an external scanner
   (new dependency and a second rule set); entropy alone (a non-goal).
 
+## R9. Context of a match (FR-025, owner ruling of 2026-12-25)
+
+The first rule in this note treated any string literal given to a credential name
+as a credential. The owner ruled out fixing its false positives with blanket
+exemptions. Context is the matched line only: name, operator and value. Nothing
+is parsed (FR-008).
+
+Order of judgement:
+
+1. **Credential-bearing patterns** are credentials in every context: private
+   keys, recognised key and token formats (including secret webhook addresses),
+   passwords in URL user information, credential-named query parameters with a
+   value.
+2. Otherwise a named value is **not** a credential only when one of these holds:
+   - **generic placeholder**: the whole value is template syntax (`<...>`,
+     `{...}`, `{{...}}`, `%s`) or a mask (`****`, `xxxx`, `...`). A default
+     inside a variable reference is still judged as a value.
+   - **ordinary URL component**: the value is a path or address with no user
+     information and no credential-named query parameter, every path segment is
+     a plain word or a route parameter, and the name does not mean password or
+     secret. A segment that is long and mixes letters and digits is not plain.
+   - **name of a thing**: the name carries a qualifier saying it names a field,
+     column, header, parameter, cookie or key (`PK_TOKEN`, `PASSWORD_FIELD`)
+     and the value is a plain identifier. `DEFAULT_PASSWORD = "password"` has no
+     such qualifier and stays a credential.
+3. **Everything else is a credential.**
+
+What this can miss: a real secret written as a route-like path under a token or
+key name, or as a plain word under a name that reads as a field name. The planted
+corpus holds these look-alikes in pairs (SC-012), and the report states them.
+
+**Isolation**: the categories above were prompted by matches seen in the two
+pinned repositories during planning, so their results for those cases are not
+independent evidence that the rules generalise. The rules are developed only
+against the planted corpus, which is written without copying from the pinned
+repositories. Their withheld lists are not consulted until the rules are frozen.
+A rule change made after seeing screened results is reported as a separate run.
+
 ## R3. Versions
 
 - **Decision**: `POLICY_VERSION` for the rules and `IMPLEMENTATION_VERSION` for
