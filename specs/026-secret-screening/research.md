@@ -101,8 +101,11 @@ A rule change made after seeing screened results is reported as a separate run.
   and stored.
 - **Decision**: screen extracted text before any chunking; fixed reason codes
   for extraction failures.
-- **To verify in stage 4**: that Docling's configuration enables no remote
-  service, asserted by a test.
+- **Verified in stage 4** (Docling 2.77.0): `enable_remote_services`,
+  `allow_external_plugins`, `do_picture_description` and every backend's remote
+  and local fetch flags default to off. The converter now states the first
+  three, and a test asserts them. Docling still downloads its model weights on
+  first use; no document content is sent.
 
 ## R7. Workspaces
 
@@ -143,6 +146,9 @@ Known misses, to be stated in the stage 5 documentation:
 - in code, an unquoted value in a comment or docstring;
 - a value on the line after its name;
 - positional arguments, such as `set_password("...")`;
+- a credential in a table cell or a CSV column, named only by the column
+  header or the neighbouring cell (found in stage 4; matters most for
+  spreadsheets);
 - a password that reads as a variable reference (`$Word`), a type name, or a
   sentence opener followed by more words;
 - a real secret written as a route-like path under a token or key name, or as a

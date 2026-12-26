@@ -44,9 +44,9 @@ relative to the repository root. `ING` means `ingestion_service`.
 
 ## Stage 4: uploaded documents (FR-009, FR-010)
 
-- [ ] T021 [US2] Tests for text, PDF, Word and OCR input: `credential_detected`, no partial rows, no value in errors or logs, in `ING/tests/screening/test_documents.py`
-- [ ] T022 [US2] Screen extracted text before chunking and replace extraction exception text with fixed reason codes in `ING/src/api/v1/ingest.py`
-- [ ] T023 [P] [US2] Test that document conversion enables no remote service
+- [X] T021 [US2] Tests for text, PDF, Word and OCR input: `credential_detected`, no partial rows, no value in errors or logs, in `ING/tests/screening/test_documents.py`
+- [X] T022 [US2] Screen extracted text before chunking and replace extraction exception text with fixed reason codes in `ING/src/api/v1/ingest.py`
+- [X] T023 [P] [US2] Test that document conversion enables no remote service
 
 ## Stage 5: routes and documentation (FR-012, FR-015; SC-006)
 

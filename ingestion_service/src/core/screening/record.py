@@ -34,6 +34,17 @@ def failed() -> dict:
     return _record("failed")
 
 
+def document(withheld_reason: str | None = None) -> dict:
+    """One uploaded document: the single eligible input."""
+    return _record(
+        "completed_with_exclusions" if withheld_reason
+        else "completed_without_detections",
+        eligible=1,
+        screened=1,
+        withheld={withheld_reason: 1} if withheld_reason else {},
+    )
+
+
 def completed(tree, *, reused: int) -> dict:
     withheld = tree.withheld_counts()
     return _record(
