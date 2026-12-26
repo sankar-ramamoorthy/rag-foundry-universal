@@ -196,8 +196,12 @@ to T028.
 - **T001 is open, and so Windows is unverified.** The job was written but could
   not be pushed: the agent's GitHub token has no `workflow` scope. T029's
   Windows result and completion criteria 1 and 2 wait for it.
+- **Owner ruling, 2026-12-25**: the Windows verification requirement stays. Once
+  it passes, Phase 0a is completed and work proceeds toward Phase 0b.
 
 ### Choices made where the documents left room
+
+The owner accepted the missing-store code and the FR-025 reading on 2026-12-25.
 
 - **Missing store** denies with `approvals_invalid` (FR-017). Its next step
   names both `doctor` and `approve`, which covers a first run (user story 1). A
