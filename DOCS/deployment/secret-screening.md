@@ -14,8 +14,8 @@ related:
 
 Screening looks for likely credentials in repository files and uploaded
 documents before anything of them is stored. **It is implemented but not
-released:** activation is not approved while detection gaps are open, so leave it
-off until the release is announced.
+released:** activation is not approved, so leave it off until the release is
+announced.
 
 **It cannot find every credential.** A record that says nothing was detected
 means the rules found nothing, not that the content holds no secret.
@@ -42,25 +42,37 @@ screened copies and temporary files while a run is in progress.
 ## What it detects
 
 - Private key blocks, and recognised key and token formats.
-- Credentials inside URLs and connection strings.
-- A literal value given to a name that means password, secret, token or API key,
-  including defaults and fallbacks in code, command-line flags, and `name: value`
-  or `name=value` in text.
+- Credentials inside URLs and connection strings, including a generated-looking
+  token given alone as the user name of an `http` address.
+- A literal value given to a name that means password, secret, token or API key
+  (including `encryption_key`, `signing_key`, `account_key` and `pass`):
+  assignments, defaults and fallbacks in code, numeric passwords, values wrapped
+  onto the next line, setter, builder, `put` and `Map.of` calls, command-line
+  flags, and `name: value` or `name=value` in text.
+- In code, an unquoted value in a comment or Python docstring.
+- A literal given to `curl -u`, `mysql -p`, `sshpass -p` or
+  `Authorization: Bearer`.
 - A literal value in a Markdown table cell under a column named for a password or
   secret, or beside a cell that names it. Uploaded CSV and spreadsheet files, and
   tables in Word and HTML documents, are converted to such tables first.
-- Files that are never opened because their name says they hold secrets.
+- Files that are never opened because their name says they hold secrets. An
+  uploaded file is judged by its name too: a secret-looking name is refused, and
+  YAML, JSON and TOML are read as configuration.
 
-Reading a value from somewhere else (an environment variable, a function call) is
-not a finding, nor is a placeholder such as `<your-password>`. In code and
-prose, neither is a route that names what it is about (`/users/reset-password`),
-a sentence such as an error message, an address that only shows where a user
-name and password go (`USER:PASSWORD@`), or a mechanism identifier such as
-`LDAP`. A made-up
-credential in a test fixture, and a placeholder that would work as written, such
-as `changeme`, **are** withheld.
+Reading a value from somewhere else (an environment variable, a setting, a
+function call) is not a finding, nor is a placeholder such as
+`<your-password>`. In comments, commands, headers and addresses, a value that
+says what to put there (`your-api-key`, `YOUR_TOKEN`, `$PASSWORD`) is not one
+either. In code and prose, neither is a route that names what it is about
+(`/users/reset-password`), a sentence such as an error message, an address that
+only shows where a user name and password go (`USER:PASSWORD@`), or a mechanism
+identifier such as `LDAP`. A made-up credential in a test fixture, and a
+placeholder that would work as written, such as `changeme`, **are** withheld.
 
 ## What it misses
+
+Screening is practical protection against common forms, not a data loss
+prevention system. Known limits:
 
 - In a table: a value made of several words; a token or key that is shorter than
   eight characters or has no digit; a value under a heading that does not name a
@@ -75,24 +87,20 @@ as `changeme`, **are** withheld.
   prose a plain word followed by more words.
 - A password written as a route that names its subject, such as
   `/reset/password`, or as `LDAP`, `SSO` or another mechanism identifier.
-- In code, an unquoted value in a comment or docstring.
-- A value on the line after its name, and positional arguments such as
-  `set_password("...")`.
+- In a comment: a password followed by more words that has no digit or symbol; a
+  token or key written after a colon that is short or has no digit; a value that
+  reads as a variable name.
+- A second positional argument, such as `set_password(user, "...")`, a pair such
+  as `auth=("admin", "...")`, and commands written as a list of arguments.
+- Comments other than `#` in Python and `//` or `/* */` elsewhere.
+- In prose, after `pass:`, a plain word, or a value followed by more words.
 - A password that reads as a variable reference, a type name, or a sentence
-  opener followed by more words.
+  opener followed by more words. A password stated in running text ("the
+  password is ...").
 - A real secret written as a route-like path under a token or key name, or as a
   plain word under a name that reads as a field name.
-- In a command or header: `curl -u user:password`, `mysql -pVALUE`,
-  `sshpass -p`, `Authorization: Bearer`.
-- A token as the user name of a URL, and `AccountKey=` in text.
-- In code, a numeric password, and the names `encryption_key`, `signing_key`,
-  `account_key` and a bare `pass`.
-- In an uploaded YAML or JSON file, a `name`/`value` pair or a value on the line
-  after its name, which a repository file would be withheld for.
+- A short or digit-free token as an address's user name or in a bearer header.
 - A credential in a form the rules do not know.
-
-The [gap assessment](/DOCS/test_results/2026-12-26-548-detection-gap-assessment.md)
-says which of these should be closed before release.
 
 ## What happens to a finding
 

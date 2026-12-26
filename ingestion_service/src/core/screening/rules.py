@@ -52,6 +52,11 @@ _URL_PASSWORD = re.compile(
     r"(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,32}://"
     r"[^/\s:@'\"]{0,256}:([^\s/@'\"]{1,1024})@"
 )
+# A token given as the user name of an address. Without a password only a value
+# that looks generated counts: `git@` and `user@` are names.
+_URL_TOKEN = re.compile(
+    r"(?<![A-Za-z0-9+.-])(?:git\+)?https?://(?P<user>[A-Za-z0-9._~%+=-]{16,1024})@"
+)
 _VALUE = r"""("(?:[^"\\\n]|\\.){0,4096}"|'[^'\n]{0,4096}'|[^\s,;#}\]]{0,4096})"""
 _ASSIGNMENT = re.compile(
     r"(?<![\w.-])(?P<name>[A-Za-z_][\w.-]{0,128})(?P<quote>[\"']?)[ \t]{0,64}"
@@ -79,7 +84,9 @@ _CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 _SEPARATORS = re.compile(r"[_.\-]+")
 _PASSWORD_WORDS = ("password", "passwd", "passphrase", "pwd", "requirepass")
 _OTHER_WORDS = ("secret", "token", "apikey", "credential")
-_KEY_QUALIFIERS = frozenset({"api", "access", "secret", "private", "auth"})
+_KEY_QUALIFIERS = frozenset(
+    {"api", "access", "secret", "private", "auth", "encryption", "signing", "account"}
+)
 _EMPTY_VALUES = frozenset(
     {"", "null", "~", "none", "true", "false", "nil", "{}", "[]"}
 )
@@ -99,6 +106,8 @@ def _credential_name(name: str) -> str | None:
     parts = [part for part in parts if part]
     if not parts:
         return None
+    if parts == ["pass"]:  # alone only: `first_pass` is a step, not a secret
+        return "other"
     last = parts[-1]
     if last.endswith(_PASSWORD_WORDS):
         return "password"
@@ -132,6 +141,11 @@ def _is_literal(value: str, kind: str) -> bool:
     if value.isdigit():
         return kind == "password"
     return True
+
+
+def _is_url_token(user: str) -> bool:
+    """Whether an address's user name, given alone, looks like a token."""
+    return sum(c.isdigit() for c in user) >= 2 and any(c.isalpha() for c in user)
 
 
 def _named(name: str, value: str) -> bool:
@@ -209,11 +223,20 @@ def find_credential(path: str, text: str) -> str | None:
     return _value_rule(_resolve_references(text)) or _structured_rule(path, text)
 
 
-def _value_rule(resolved: str) -> str | None:
-    """The line rules for a literal value, on text with references resolved."""
+def _url_rule(resolved: str) -> str | None:
     for match in _URL_PASSWORD.finditer(resolved):
         if _is_literal(match.group(1), "password"):
             return "url_password"
+    for match in _URL_TOKEN.finditer(resolved):
+        if _is_url_token(match["user"]):
+            return "url_credential"
+    return None
+
+
+def _value_rule(resolved: str) -> str | None:
+    """The line rules for a literal value, on text with references resolved."""
+    if found := _url_rule(resolved):
+        return found
     for match in _ASSIGNMENT.finditer(resolved):
         # `volume:/path` and `image:tag` are single strings, not a name and a
         # value: a bare colon needs a space or a quote to separate them.

@@ -32,15 +32,23 @@ def screen_text(path: str, text: str) -> str | None:
     """Name of the rule that matched ``text`` as the file ``path``, or None."""
     suffix = "." + path.rsplit(".", 1)[-1].lower() if "." in path else ""
     if suffix in CODE_SUFFIXES:
-        return context.find_in_code(text)
+        return context.find_in_code(text, python=suffix == ".py")
     if is_configuration_path(path):
         return rules.find_credential(path, text)
     return context.find_in_prose(text)
 
 
-def screen_document(text: str) -> str | None:
-    """The same for text extracted from an uploaded document."""
-    return context.find_in_prose(text.replace("\r\n", "\n").replace("\r", "\n"))
+def screen_document(text: str, filename: str = "") -> str | None:
+    """The same for text extracted from an uploaded document: a file is judged
+    by its name as it would be in a repository (FR-005)."""
+    if filename and is_secret_file_name(filename):
+        return "secret_file_name"
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    # An uploaded JSON or TOML file is stored whatever its name, so its
+    # structure is read as a configuration file's would be.
+    if filename.lower().endswith((".json", ".toml")):
+        return rules.find_credential(filename, text) or context.find_in_prose(text)
+    return screen_text(filename, text)
 
 
 def decide(path: str, data: bytes, *, max_bytes: int = MAX_SCREENED_BYTES) -> Decision:

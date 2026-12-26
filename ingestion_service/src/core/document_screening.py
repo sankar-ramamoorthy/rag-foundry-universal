@@ -18,8 +18,9 @@ class DocumentRefused(Exception):
 
 
 class DocumentScreening:
-    def __init__(self, ingestion_id: UUID, *, enabled: bool):
+    def __init__(self, ingestion_id: UUID, *, enabled: bool, filename: str = ""):
         self.ingestion_id = ingestion_id
+        self.filename = filename
         self.enabled = enabled
 
     def start(self) -> None:
@@ -31,7 +32,7 @@ class DocumentScreening:
         if not self.enabled:
             return
         try:
-            rule = screen_document(text)
+            rule = screen_document(text, self.filename)
         except Exception:  # fail closed: unscreened text is never stored
             self._write(screening_record.failed())
             raise DocumentRefused("screening_failed") from None

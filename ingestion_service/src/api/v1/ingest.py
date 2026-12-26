@@ -139,7 +139,7 @@ def background_ingest_file(  # noqa: C901 - refactor tracked by pipeline-factory
     filename: str, content_type: str, metadata: dict
 ):
     # Off until settings are read: nothing has been extracted before then.
-    screening = DocumentScreening(ingestion_id, enabled=False)
+    screening = DocumentScreening(ingestion_id, enabled=False, filename=filename)
     try:
         # #161: setup and the first status write can fail too.
         settings = get_settings()

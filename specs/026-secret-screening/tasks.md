@@ -60,6 +60,12 @@ relative to the repository root. `ING` means `ingestion_service`.
 - [X] T028 With the rules frozen, run `judge.py` and `degradation.py` for both arms and time ingestion and workspace size
 - [X] T029 Report under `DOCS/test_results/`; owner judges the losses before release (2026-12-26: the owner accepted the observed intelligence loss and the 7% withholding rate; the [remaining detection gaps](/DOCS/test_results/2026-12-26-548-detection-gap-assessment.md) are assessed separately, and release is not approved)
 
+## Stage 7: assessed detection gaps (owner instruction of 2026-12-26)
+
+- [X] T030 [US1] Paired look-alikes for gaps B1 to B6 of the [assessment](/DOCS/test_results/2026-12-26-548-detection-gap-assessment.md), in `ING/tests/screening/test_detection_gaps.py`
+- [X] T031 [US1] Close the six gaps, telling literals from variable references and illustrative placeholders (research R13); policy version 4
+- [X] T032 Rerun both pinned commits and report the incremental intelligence loss
+
 ## Dependencies
 
 T002 blocks everything after it. Stages 1 and 2 are independent. Stages 3 and 4
