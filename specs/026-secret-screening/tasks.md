@@ -12,8 +12,8 @@ relative to the repository root. `ING` means `ingestion_service`.
 
 ## Stage 0: freeze the evaluation
 
-- [ ] T001 Commit the questions, judge and baseline in `DOCS/evaluations/548-screening/` and the protocol `DOCS/evaluations/2026-12-25-548-screening-protocol.md`
-- [ ] T002 Owner reviews and approves the 17 frozen questions, judging rule and commits
+- [X] T001 Commit the questions, judge and baseline in `DOCS/evaluations/548-screening/` and the protocol `DOCS/evaluations/2026-12-25-548-screening-protocol.md`
+- [X] T002 Owner reviews and approves the 17 frozen questions, judging rule and commits (approved 2026-12-25 as a targeted development regression suite, not held-out validation; `FROZEN.sha256`)
 
 ## Stage 1: screening module (FR-004 to FR-006, FR-019)
 
@@ -36,7 +36,7 @@ relative to the repository root. `ING` means `ingestion_service`.
 - [ ] T013 [P] [US1] Test that code naming a secret keeps the same symbols and relationships (SC-003) in `ING/tests/screening/test_unaffected_code.py`
 - [ ] T014 [US1] Build the screened copy, one read per file, in `ING/src/core/codebase/screened_tree.py`
 - [ ] T015 [US1] Give the graph builder, structural inventory, service topology and crate discovery the screened copy, and take hash and text from one read
-- [ ] T016 [US3] Path-only file node and `file_not_stored` gap for each withheld file; calls and imports from stored files into a withheld file are reported as a consequence of withholding, not left looking external
+- [ ] T016 [US3] Path-only file node and `file_not_stored` gap for each withheld file; calls and imports from stored files into a withheld file are reported as a consequence of withholding and never presented as established external dependencies (spec 028 FR-050)
 - [ ] T017 [US1] Allow reuse only from a generation with a completed screening record, in `_resolve_reuse_eligibility`
 - [ ] T018 [US1] With any withheld file, remove superseded vectors before completion and fail the run if that fails; first verify what a failed run leaves readable (research R5)
 - [ ] T019 [US4] Migration adding `ingestion_requests.screening_record`, and write it before completion (FR-014), in `migrations/versions/` and `ING/src/core/status_manager.py`
