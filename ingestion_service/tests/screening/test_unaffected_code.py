@@ -2,7 +2,7 @@
 
 import pytest
 
-from src.api.v1 import codebase_ingest as api
+from src.core.codebase import screened_run
 from src.core.codebase.repo_graph_builder import RepoGraphBuilder
 from src.core.codebase.screened_tree import build_screened_tree
 
@@ -39,7 +39,7 @@ def test_the_copy_keeps_the_source_directory_name(tmp_path):
         tmp_path / "vault-rs",
         {"Cargo.toml": "[workspace]\n", "src/lib.rs": "pub fn open() {}\n"},
     )
-    tree = api._screen(str(source), tmp_path / "run", "i", cloned=False)
+    tree = screened_run.screen(str(source), tmp_path / "run", "i", cloned=False)
     assert tree.root.name == "vault-rs"
     plain = RepoGraphBuilder(source, "i").build()
     assert RepoGraphBuilder(tree.root, "i").build().entities == plain.entities
