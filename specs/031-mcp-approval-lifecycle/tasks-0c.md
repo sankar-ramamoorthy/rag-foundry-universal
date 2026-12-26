@@ -37,7 +37,7 @@ mandatory before the complete Phase 0 release is accepted.
 - [X] T010 README and migration notes from the pilot
 - [X] T011 Walkthrough against a real, isolated Foundry with a synthetic
       repository (SC-U1, U2, U4)
-- [ ] T012 Lint, private-address check, CI on Linux and Windows; record results
+- [X] T012 Lint, private-address check, CI on Linux and Windows; record results
 
 ## Not decided by this phase
 
@@ -68,6 +68,10 @@ mandatory before the complete Phase 0 release is accepted.
   separate name and display name.
 - A repository ingested from a `file://` address or a bare path has no name in
   Foundry (`repo-xxxxxxxx`) and is approved under that placeholder.
+
+- **CI** at `f7ff9cf`: all eight jobs passed. Linux 1,019 passed, 12 skipped;
+  Windows Server 2025 1,010 passed, 21 skipped. The first Windows run of the
+  whole suite failed one test that started the program without `SystemRoot`.
 
 ## Still needed to accept the Phase 0 release (owner)
 
