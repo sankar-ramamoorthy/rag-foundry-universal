@@ -316,7 +316,7 @@ def approve(ctx: Context, args: argparse.Namespace) -> None:
         repo_id=row.repo_id,
         generation_id=facts.generation_id,
         commit_sha=facts.commit_sha,
-        default_alias=row.display_name or row.name,
+        default_alias=_default_alias(store, row),
         alias=args.alias,
         destination=destination,
         structure=args.structure,
@@ -340,6 +340,20 @@ def approve(ctx: Context, args: argparse.Namespace) -> None:
     _summary(ctx, grant, origin, about, defaults)
     verify = _unchanged_generation(ctx, origin, row.repo_id, facts.generation_id)
     _make(ctx, path, grant, origin, verify, grant.action)
+
+
+def _default_alias(store: Store | None, row: lookup.Repository) -> str:
+    """The short name, which is what the user typed. The long one (owner/name)
+    only when the short one already belongs to another repository."""
+    taken = {
+        name
+        for e in (store.entries if store else ())
+        if e.repo_id != row.repo_id
+        for name in (e.alias, *e.former_aliases)
+    }
+    if row.name in taken and row.display_name:
+        return row.display_name
+    return row.name
 
 
 def _given_clients(args: argparse.Namespace) -> tuple[str, ...] | None:

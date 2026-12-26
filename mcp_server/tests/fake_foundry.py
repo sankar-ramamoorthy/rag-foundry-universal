@@ -341,6 +341,7 @@ class FakeFoundry:
     repo_id: str = REPO_ID
     others: dict[str, FakeFoundry] = field(default_factory=dict)
     name: str = "httpx"
+    display_name: str | None = None  # None: the name, as for a plain directory
     branch: str | None = "main"
     gaps: list[dict[str, Any]] = field(default_factory=list)
 
@@ -442,7 +443,7 @@ class FakeFoundry:
                     {
                         "repo_id": repo.repo_id,
                         "name": repo.name,
-                        "display_name": repo.name,
+                        "display_name": repo.display_name or repo.name,
                         "source_type": "git",
                         "branch": repo.branch,
                         "ingested_at": "2026-12-20T10:00:00Z",

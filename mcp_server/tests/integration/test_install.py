@@ -258,3 +258,28 @@ def test_a_fresh_install_is_not_a_problem(commands):
     commands.run("install")
     assert commands.run("doctor") == 0
     assert "nothing approved yet" in commands.output
+
+
+# --- names, as a real Foundry gives them ------------------------------------------
+
+
+def test_the_approval_is_called_by_the_short_name(commands, fake):
+    """A git repository is listed as owner/name; the user says the name."""
+    fake.display_name = "encode/httpx"
+    commands.run("install")
+    assert commands.first() == 0
+    assert commands.entry().alias == "httpx"
+    assert "encode/httpx" in commands.output
+    assert commands.run("revoke", "httpx") == 0
+
+
+def test_the_owner_is_added_when_the_short_name_is_taken(commands, fake):
+    fake.display_name = "encode/httpx"
+    commands.run("install")
+    commands.first()
+    add_second(fake)
+    fork = next(iter(fake.others.values()))
+    fork.name, fork.display_name = "httpx", "someone/httpx"
+    args = ("approve", "someone/httpx")
+    assert commands.run(*args, types=("someone/httpx",)) == 0
+    assert read_store(commands.path).entries[1].alias == "someone/httpx"
