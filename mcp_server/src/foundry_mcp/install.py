@@ -37,6 +37,13 @@ def is_registration_of(output: str, command: list[str]) -> bool:
     )
 
 
+def covers_this_project_only(output: str) -> bool:
+    """A local or project registration (Claude Code), which wins over the
+    user-wide one that `install` adds and removes."""
+    scopes = (line.strip() for line in output.splitlines())
+    return any(s.startswith(("Scope: Local", "Scope: Project")) for s in scopes)
+
+
 def _register(
     ctx: Context, client: clients.Client, command: list[str], replace: bool
 ) -> bool:
@@ -46,6 +53,17 @@ def _register(
         if is_registration_of(existing.output, command):
             ctx.say(f"{client.title}: already registered.")
             return True
+        if covers_this_project_only(existing.output):
+            ctx.say(
+                f"{client.title}: left as it is. '{clients.SERVER_NAME}' is "
+                "registered for this project only, and that wins here:"
+            )
+            ctx.say(_indented(existing.output))
+            ctx.say(
+                "Remove it with the client's own command, then run foundry-mcp "
+                "install again."
+            )
+            return False
         if not replace:
             ctx.say(
                 f"{client.title}: left as it is. A different server is already "
