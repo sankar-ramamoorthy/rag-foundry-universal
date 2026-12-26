@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     INGESTION_EMBED_MAX_BYTES: int = Field(default=262144, gt=0)
     INGESTION_MAX_ARTIFACT_BYTES: int = Field(default=1048576, gt=0)
 
+    # #548 (spec 026 FR-013): off until screening of every path is released.
+    SECRET_SCREENING_ENABLED: bool = False
+
     # Universal feature
     DOCLING_ENABLED: bool = True   # When False → PyMuPDF fallback for PDF
 

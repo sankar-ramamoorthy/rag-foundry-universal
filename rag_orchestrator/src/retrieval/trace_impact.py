@@ -188,14 +188,24 @@ def _record_hop(
         gaps.append(
             GapNote(
                 canonical_id=neighbor.canonical_id,
-                reason=(
-                    "unresolved external symbol/module -- "
-                    "trace cannot continue past this node"
-                ),
+                reason=_placeholder_reason(hops[-1].metadata),
             )
         )
     else:
         queue.append((neighbor, new_depth))
+
+
+def _placeholder_reason(edge: dict | None) -> str:
+    """A placeholder says what the index could not bind, not that the target is
+    external (spec 028 FR-050). #548: it may be in a file whose content
+    screening or the copy left out."""
+    withheld = (edge or {}).get("target_withheld")
+    if withheld:
+        return (
+            f"target is in {withheld}, whose content is not stored -- "
+            "trace cannot continue past this node"
+        )
+    return "unresolved symbol or module -- trace cannot continue past this node"
 
 
 def _has_unexplored_frontier(

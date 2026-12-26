@@ -31,16 +31,16 @@ relative to the repository root. `ING` means `ingestion_service`.
 
 ## Stage 3: repository path (FR-001 to FR-003, FR-007, FR-008, FR-011, FR-020 to FR-022)
 
-- [ ] T011 [US1] Recording-double test that no byte or marker of a withheld file reaches a parser, extractor, graph, embedding, vector write, other service or log (SC-008) in `ING/tests/screening/test_repo_boundary.py`
-- [ ] T012 [US1] PostgreSQL tests for first, incremental and forced ingestion: nothing stored from withheld files, old chunks and vectors removed, result equal to a clean rebuild (SC-001, SC-002, SC-010) in `ING/tests/screening/test_repo_ingest_integration.py`
-- [ ] T013 [P] [US1] Test that code naming a secret keeps the same symbols and relationships (SC-003) in `ING/tests/screening/test_unaffected_code.py`
-- [ ] T014 [US1] Build the screened copy, one read per file, in `ING/src/core/codebase/screened_tree.py`
-- [ ] T015 [US1] Give the graph builder, structural inventory, service topology and crate discovery the screened copy, and take hash and text from one read
-- [ ] T016 [US3] Path-only file node and `file_not_stored` gap for each withheld file; calls and imports from stored files into a withheld file are reported as a consequence of withholding and never presented as established external dependencies (spec 028 FR-050)
-- [ ] T017 [US1] Allow reuse only from a generation with a completed screening record, in `_resolve_reuse_eligibility`
-- [ ] T018 [US1] With any withheld file, remove superseded vectors before completion and fail the run if that fails; first verify what a failed run leaves readable (research R5)
-- [ ] T019 [US4] Migration adding `ingestion_requests.screening_record`, and write it before completion (FR-014), in `migrations/versions/` and `ING/src/core/status_manager.py`
-- [ ] T020 [US1] A setting, off by default, that enables screening until the single release
+- [X] T011 [US1] Recording-double test that no byte or marker of a withheld file reaches a parser, extractor, graph, embedding, vector write, other service or log (SC-008) in `ING/tests/screening/test_repo_boundary.py`
+- [X] T012 [US1] PostgreSQL tests for first, incremental and forced ingestion: nothing stored from withheld files, old chunks and vectors removed, result equal to a clean rebuild (SC-001, SC-002, SC-010) in `ING/tests/api/test_incremental_ingest.py` (CI names its database test files, and editing the workflow is blocked)
+- [X] T013 [P] [US1] Test that code naming a secret keeps the same symbols and relationships (SC-003) in `ING/tests/screening/test_unaffected_code.py`
+- [X] T014 [US1] Build the screened copy, one read per file, in `ING/src/core/codebase/screened_tree.py`
+- [X] T015 [US1] Give the graph builder, structural inventory, service topology and crate discovery the screened copy, and take hash and text from one read
+- [X] T016 [US3] Path-only file node and `file_not_stored` gap for each withheld file; calls and imports from stored files into a withheld file are reported as a consequence of withholding and never presented as established external dependencies (spec 028 FR-050)
+- [X] T017 [US1] Allow reuse only from a generation with a completed screening record, in `_resolve_reuse_eligibility`
+- [X] T018 [US1] With any withheld file, remove superseded vectors before completion and fail the run if that fails; first verify what a failed run leaves readable (research R5)
+- [X] T019 [US4] Migration adding `ingestion_requests.screening_record`, and write it before completion (FR-014), in `migrations/versions/` and `ING/src/core/db_utils.py`
+- [X] T020 [US1] A setting, off by default, that enables screening until the single release
 
 ## Stage 4: uploaded documents (FR-009, FR-010)
 

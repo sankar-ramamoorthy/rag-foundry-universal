@@ -1035,3 +1035,175 @@ def test_competing_ingest_and_delete_are_refused_while_a_failing_attempt_owns_th
     assert [o["qualified_name"] for o in page["occurrences"]] == [
         "Sample", "Sample.a", "Sample.b",
     ]
+
+
+# --- #548: secret screening on the repository path ---------------------------
+# Here rather than in tests/screening because CI names its database test files.
+
+SCREEN_SECRET = "Zq7xPlanted9"
+SCREEN_MARKER = "MARKER_SCREEN_4c2e"
+
+
+def _screening(monkeypatch, enabled: bool) -> None:
+    monkeypatch.setattr(api.get_settings(), "SECRET_SCREENING_ENABLED", enabled)
+
+
+def _write_screening_repo(root: Path, conf: str) -> None:
+    (root / "keep.py").write_text("def keep():\n    return 1\n", encoding="utf-8")
+    (root / "conf.py").write_text(conf, encoding="utf-8")
+    (root / "use.py").write_text(
+        "import conf\n\n\ndef go():\n    conf.apply()\n", encoding="utf-8",
+    )
+
+
+def _edges_from(repo_id: str, source: str) -> dict[tuple[str, str], dict]:
+    sql = (
+        "SELECT r.relation_type, b.canonical_id, r.relationship_metadata "
+        "FROM ingestion_service.document_relationships AS r "
+        "JOIN ingestion_service.document_nodes AS a "
+        "ON a.document_id = r.from_document_id "
+        "JOIN ingestion_service.document_nodes AS b "
+        "ON b.document_id = r.to_document_id "
+        "WHERE a.repo_id = :repo AND a.canonical_id LIKE :source"
+    )
+    with get_sessionmaker()() as s:
+        rows = s.execute(text(sql), {"repo": repo_id, "source": f"{source}%"})
+        return {(kind, target): metadata or {} for kind, target, metadata in rows}
+
+
+_WITH_SECRET = (
+    f'# {SCREEN_MARKER}\nPASSWORD = "{SCREEN_SECRET}"\n\n\n'
+    "def configure():\n    return PASSWORD\n"
+)
+
+
+def _ingest(monkeypatch, url, path, repo_id, **kwargs):
+    ingestion_id = uuid.uuid4()
+    embedder, embedded = _counting_embedder()
+    _run_ingestion(
+        monkeypatch, url, path, repo_id, ingestion_id, embedder=embedder, **kwargs
+    )
+    return ingestion_id, embedded
+
+
+def _holding(repo_id: str, needle: str) -> dict[str, int]:
+    """Rows of this repository, in any generation, that hold ``needle``."""
+    queries = {
+        "nodes": "SELECT count(*) FROM ingestion_service.document_nodes "
+        "WHERE repo_id = :repo AND (text ILIKE :needle OR canonical_id ILIKE :needle)",
+        "vectors": "SELECT count(*) FROM ingestion_service.vector_chunks "
+        "WHERE source_metadata->>'repo_id' = :repo AND "
+        "(chunk_text ILIKE :needle OR source_metadata::text ILIKE :needle)",
+        "requests": "SELECT count(*) FROM ingestion_service.ingestion_requests AS r "
+        "WHERE repo_id = :repo AND row_to_json(r)::text ILIKE :needle",
+    }
+    with get_sessionmaker()() as s:
+        return {
+            name: s.execute(
+                text(sql), {"repo": repo_id, "needle": f"%{needle}%"}
+            ).scalar()
+            for name, sql in queries.items()
+        }
+
+
+def _canonical_ids(repo_id: str) -> set[str]:
+    with get_sessionmaker()() as s:
+        rows = s.query(DocumentNode.canonical_id).filter_by(repo_id=repo_id)
+        return {row[0] for row in rows}
+
+
+def test_screening_keeps_a_withheld_file_out_of_every_generation(
+    monkeypatch, tmp_path, vector_http_url, repo_id
+):
+    _write_screening_repo(tmp_path, _WITH_SECRET)
+
+    # A generation from before screening stores the file, as today.
+    _screening(monkeypatch, False)
+    before, _ = _ingest(monkeypatch, vector_http_url, tmp_path, repo_id)
+    assert _holding(repo_id, SCREEN_SECRET)["vectors"] > 0
+    assert _request_row(before).screening_record is None
+
+    # Unchanged files, screening on: nothing of conf.py survives, and nothing
+    # is carried over from the unscreened generation.
+    _screening(monkeypatch, True)
+    first, embedded = _ingest(monkeypatch, vector_http_url, tmp_path, repo_id)
+    row = _request_row(first)
+    assert row.status == "completed", row.ingestion_metadata
+    clean = {"nodes": 0, "vectors": 0, "requests": 0}
+    for needle in (SCREEN_SECRET, SCREEN_MARKER, "configure"):
+        assert _holding(repo_id, needle) == clean, needle
+    assert any(cid.startswith("keep.py") for cid in embedded)
+    record = row.screening_record
+    assert record["status"] == "completed_with_exclusions"
+    assert record["withheld"] == {"credential_detected": 1}
+    assert (record["eligible"], record["screened"], record["reused"]) == (3, 3, 0)
+    # The withheld module is still this repository's module.
+    edges = _edges_from(repo_id, "use.py")
+    assert ("IMPORTS", "conf.py") in edges
+    assert not any(target.startswith("EXTERNAL_MODULE:") for _, target in edges)
+    (call,) = [metadata for (kind, _), metadata in edges.items() if kind == "CALL"]
+    assert call["target_withheld"] == "conf.py"
+    gaps = [
+        (g["path"], g["reason"])
+        for g in row.structural_summary["gaps"]
+        if g["category"] == "file_not_stored"
+    ]
+    assert gaps == [("conf.py", "credential_detected")]
+    ids = _canonical_ids(repo_id)
+    assert "conf.py" in ids and not any(i.startswith("conf.py#") for i in ids)
+
+    # A screened generation can be reused from; a forced rebuild is equal.
+    second, embedded = _ingest(monkeypatch, vector_http_url, tmp_path, repo_id)
+    assert _request_row(second).screening_record["reused"] == 2
+    assert not embedded
+    assert _canonical_ids(repo_id) == ids
+    forced, _ = _ingest(
+        monkeypatch, vector_http_url, tmp_path, repo_id, force_full_rebuild=True
+    )
+    assert _request_row(forced).screening_record["reused"] == 0
+    assert _canonical_ids(repo_id) == ids
+    for needle in (SCREEN_SECRET, SCREEN_MARKER):
+        assert _holding(repo_id, needle) == clean, needle
+
+
+def test_screening_removes_vectors_when_a_file_gains_a_credential(
+    monkeypatch, tmp_path, vector_http_url, repo_id
+):
+    _screening(monkeypatch, True)
+    _write_screening_repo(tmp_path, f"# {SCREEN_MARKER}\ndef configure():\n    pass\n")
+    first, _ = _ingest(monkeypatch, vector_http_url, tmp_path, repo_id)
+    assert (
+        _request_row(first).screening_record["status"]
+        == "completed_without_detections"
+    )
+    assert _holding(repo_id, SCREEN_MARKER)["vectors"] > 0
+
+    _write_screening_repo(tmp_path, _WITH_SECRET)
+    second, _ = _ingest(monkeypatch, vector_http_url, tmp_path, repo_id)
+    assert _request_row(second).status == "completed"
+    assert _holding(repo_id, SCREEN_MARKER) == {
+        "nodes": 0, "vectors": 0, "requests": 0,
+    }
+
+
+def test_screening_fails_the_run_when_old_vectors_cannot_be_removed(
+    monkeypatch, tmp_path, vector_http_url, repo_id
+):
+    _screening(monkeypatch, False)
+    _write_screening_repo(tmp_path, _WITH_SECRET)
+    older, _ = _ingest(monkeypatch, vector_http_url, tmp_path, repo_id)
+    delete = HttpVectorStore.delete_by_ingestion_id
+
+    def refuse(self, ingestion_id):
+        if str(ingestion_id) == str(older):
+            raise RuntimeError("vector service unavailable")
+        return delete(self, ingestion_id)
+
+    monkeypatch.setattr(HttpVectorStore, "delete_by_ingestion_id", refuse)
+    _screening(monkeypatch, True)
+    failed, _ = _ingest(monkeypatch, vector_http_url, tmp_path, repo_id)
+    row = _request_row(failed)
+    assert row.status == "failed"
+    assert row.screening_record["status"] == "incomplete"
+    # The repository is not served rather than served with the old text in it.
+    assert api.db_utils.resolve_current_generation(repo_id) is None

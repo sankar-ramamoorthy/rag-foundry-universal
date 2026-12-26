@@ -19,7 +19,7 @@ from collections import deque
 from dataclasses import asdict
 import logging
 import re
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
 
 from src.core.codebase.identity import build_canonical_id
 from src.core.codebase.ir import CallSite, ExtractionResult, ImportRecord, SymbolRecord
@@ -86,8 +86,15 @@ class GraphAssembler:
         repo_root,
         ingestion_id: str,
         extracted_files: List[Tuple[str, ExtractionResult]],
+        *,
+        withheld_paths: Iterable[str] = (),
     ) -> RepoGraph:
         graph = RepoGraph(repo_root, ingestion_id)
+        # #548: modules of this repository that screening left out, and the one
+        # the latest resolution went through. Placeholders are shared by spelled
+        # name, so the note belongs to an edge, never to its target.
+        self._withheld = tuple(withheld_paths)
+        self._withheld_hit: Optional[str] = None
 
         for relative_path, result in extracted_files:
             file_text = next(
@@ -301,6 +308,12 @@ class GraphAssembler:
             dotted = self.module_convention.dotted_path(entity["canonical_id"])
             if dotted:
                 module_map[dotted] = entity["canonical_id"]
+        # A withheld module still resolves, to its path-only file node, so it
+        # is never taken for an external package (spec 028 FR-050).
+        for path in self._withheld:
+            dotted = self.module_convention.dotted_path(path)
+            if dotted:
+                module_map.setdefault(dotted, path)
 
         self._seed_implicit_bindings(graph, module_map)
 
@@ -434,6 +447,10 @@ class GraphAssembler:
         fn = getattr(self.module_convention, "local_import_prefix", None)
         return fn(relative_path) if fn else None
 
+    def _note_withheld(self, record: dict) -> None:
+        if self._withheld_hit:
+            record["note"] = {"target_withheld": self._withheld_hit}
+
     def _external_module_node(self, graph: RepoGraph, root: str) -> str:
         """Get or create the single EXTERNAL_MODULE node for an external
         root package (`numpy`, not `numpy.linalg`). Persisted with empty
@@ -485,6 +502,7 @@ class GraphAssembler:
         for cls in classes:
             rel = cls.get("relative_path", "")
             for base_str in cls.get("metadata", {}).get("bases", []):
+                self._withheld_hit = None
                 target_id, confidence = self._resolve_base(
                     graph, symbol_table, rel, base_str
                 )
@@ -503,6 +521,7 @@ class GraphAssembler:
                 )
                 record["bases"].append(base_str)
                 record["confidence"] = max(record["confidence"], confidence)
+                self._note_withheld(record)
 
         self._resolve_inherit_records(graph, symbol_table, edges)
 
@@ -515,6 +534,7 @@ class GraphAssembler:
                 "relationship_metadata": {
                     "bases": record["bases"],
                     "confidence": record["confidence"],
+                    **record.get("note", {}),
                 },
             })
 
@@ -543,6 +563,7 @@ class GraphAssembler:
             if not child or child.get("artifact_type") not in INHERITABLE_TYPES:
                 continue  # only attach to a real, locally-known type
 
+            self._withheld_hit = None
             parent_id, confidence = self._resolve_base(
                 graph, symbol_table, rel, rec["parent_name"]
             )
@@ -562,6 +583,7 @@ class GraphAssembler:
             if rec["parent_name"] not in record["bases"]:
                 record["bases"].append(rec["parent_name"])
             record["confidence"] = max(record["confidence"], confidence)
+            self._note_withheld(record)
 
     def _emit_overrides(self, graph: RepoGraph, classes: list) -> None:
         """METHOD --OVERRIDES--> base METHOD for each method whose name is
@@ -697,6 +719,7 @@ class GraphAssembler:
             if not caller_parent:
                 continue
 
+            self._withheld_hit = None
             resolution, confidence = self._resolve_call_site(
                 site, graph, symbol_table
             )
@@ -714,6 +737,7 @@ class GraphAssembler:
             )
             record["linenos"].append(site["lineno"])
             record["confidence"] = max(record["confidence"], confidence)
+            self._note_withheld(record)
 
         for (from_cid, to_cid) in sorted(edges):
             record = edges[(from_cid, to_cid)]
@@ -725,6 +749,7 @@ class GraphAssembler:
                     "confidence": record["confidence"],
                     "call_sites": record["linenos"],
                     "count": len(record["linenos"]),
+                    **record.get("note", {}),
                 },
             })
 
@@ -824,6 +849,17 @@ class GraphAssembler:
         """Resolve a call through an import binding (ADR-032 layer 2).
         `attr` is None for `calc()` where calc itself was imported, or
         the called attribute for `utils.calc()` / `numpy.array()`."""
+        target, confidence = self._resolve_binding(
+            graph, symbol_table, binding, attr
+        )
+        module_cid = binding.get("module_cid")
+        if module_cid in self._withheld:
+            self._withheld_hit = module_cid
+        return target, confidence
+
+    def _resolve_binding(
+        self, graph: RepoGraph, symbol_table, binding: dict, attr: Optional[str]
+    ) -> Tuple[str, float]:
         kind = binding["kind"]
 
         if kind == "module":

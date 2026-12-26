@@ -10,6 +10,9 @@ from fastapi import APIRouter, HTTPException, Form, status
 from pydantic import BaseModel
 
 from src.core import workspace
+from src.core.screening import record as screening_record
+from src.core.codebase import screened_run
+from src.core.codebase.screened_tree import ScreenedTree
 from src.core.database_session import get_sessionmaker
 from src.core.models import IngestionRequest
 from src.core.status_manager import StatusManager
@@ -471,6 +474,7 @@ def _build_and_persist_graph(
     ingestion_id,
     persistence,
     report_stage,
+    withheld=(),
 ):
     """Own all graph/IR references in a frame that ends before embedding.
 
@@ -496,6 +500,7 @@ def _build_and_persist_graph(
     builder = RepoGraphBuilder(
         repo_root=Path(repo_path),
         ingestion_id=str(ingestion_id),
+        withheld=[item.path for item in withheld],
     )
     graph = builder.build()
     current_file_hashes = {
@@ -510,6 +515,7 @@ def _build_and_persist_graph(
         Path(repo_path),
         indexed_paths=indexed_paths,
         max_configuration_bytes=get_settings().INGESTION_MAX_ARTIFACT_BYTES,
+        withheld=withheld,
     )
     inventory_nodes, inventory_relationships = inventory_to_graph_dicts(
         str(ingestion_id),
@@ -568,6 +574,7 @@ def _resolve_reuse_eligibility(
     ingestion_id: UUID,
     repo_id: str,
     force_full_rebuild: bool,
+    screening: bool = False,
 ) -> tuple[str | None, bool, dict, bool]:
     """Issue #196 (T020/T021/T025/R4/R6): resolve this generation's lineage
     and FR-006 reuse-gate identity, before cloning/graph build begins, and
@@ -610,6 +617,11 @@ def _resolve_reuse_eligibility(
                 f"{chunking_config_version!r}/{embedding_config_version!r}); "
                 "every file will be re-embedded"
             )
+        # #548 (FR-021): nothing is carried over from an unscreened generation.
+        if screening and not screening_record.is_completed(
+            db_utils.get_screening_record(prior_generation_id)
+        ):
+            config_matches = False
 
     return prior_generation_id, is_incremental, prior_hashes, config_matches
 
@@ -643,6 +655,29 @@ def _clone_repository(git_url: str, target: str) -> str:
     return commit_sha
 
 
+def _prepare_source(
+    ingestion_id: UUID,
+    git_url: str | None,
+    local_path: str | None,
+    run_directory: Path | None,
+    screening: bool,
+) -> tuple[str, str | None, ScreenedTree | None]:
+    """The directory the run reads, the cloned commit, and the screening result."""
+    commit_sha: str | None = None
+    if git_url:
+        repo_path = str(run_directory / "clone")
+        commit_sha = _clone_repository(git_url, repo_path)
+    else:
+        repo_path = str(Path(local_path).resolve())
+        logger.info(f"[{ingestion_id}] Using local repo path: {repo_path}")
+    if not screening:
+        return repo_path, commit_sha, None
+    tree = screened_run.screen(
+        repo_path, run_directory, ingestion_id, cloned=bool(git_url)
+    )
+    return str(tree.root), commit_sha, tree
+
+
 # -----------------------------
 # Background ingestion worker
 # -----------------------------
@@ -664,7 +699,8 @@ def _background_ingest_repo(
     """
     session = SessionLocal()
 
-    clone_workspace = None
+    run_directory = None
+    screening = get_settings().SECRET_SCREENING_ENABLED
     try:
         StatusManager(session).mark_running(ingestion_id)
         logger.debug(f"[{ingestion_id}] Starting background ingestion")
@@ -681,6 +717,8 @@ def _background_ingest_repo(
             raise ValueError("Either git_url or local_path must be provided")
         repo_id = build_repo_id(repo_id_url)
         logger.debug(f"[{ingestion_id}] repo_id = {repo_id}")
+        if screening:
+            db_utils.record_screening(ingestion_id, screening_record.started())
 
         # T020/T021/T025/R6 (#196): resolve lineage + FR-006 reuse-gate
         # identity before cloning -- repo_id is a pure function of the
@@ -691,21 +729,19 @@ def _background_ingest_repo(
                 ingestion_id,
                 repo_id,
                 force_full_rebuild,
+                screening,
             )
         )
 
         # T030 (#196/R5): resolved only for a git-backed ingestion; stays
         # None for local_path (spec Non-Goals -- non-git sources are out
         # of scope for commit identity).
-        commit_sha: str | None = None
-        if git_url:
-            # #548: the clone holds unscreened content; see core/workspace.py.
-            clone_workspace = workspace.run_directory(ingestion_id)
-            repo_path = str(clone_workspace / "clone")
-            commit_sha = _clone_repository(git_url, repo_path)
-        else:
-            repo_path = str(Path(local_path).resolve())
-            logger.info(f"[{ingestion_id}] Using local repo path: {repo_path}")
+        # #548: clone and screened copy hold content; see core/workspace.py.
+        if git_url or screening:
+            run_directory = workspace.run_directory(ingestion_id)
+        repo_path, commit_sha, tree = _prepare_source(
+            ingestion_id, git_url, local_path, run_directory, screening
+        )
 
         persistence = CodebaseGraphPersistence(session=session)
         report_progress = partial(
@@ -727,6 +763,7 @@ def _background_ingest_repo(
                     "max_buffer_bytes": 0,
                 }
             ),
+            withheld=tree.withheld if tree else (),
         )
         logger.info(f"[{ingestion_id}] Graph persisted: {stats}")
 
@@ -772,6 +809,9 @@ def _background_ingest_repo(
         # transition -- so structural_summary is populated before the
         # generation can ever be served as "ready".
         db_utils.record_structural_summary(ingestion_id, inventory.summary_dict())
+        screened_run.finish(
+            tree, pipeline, repo_id, ingestion_id, len(eligible_relative_paths)
+        )
 
         # T026/T030/T031 (#196): record whether reuse classification
         # actually ran and the resolved commit SHA, before the terminal
@@ -821,9 +861,9 @@ def _background_ingest_repo(
         StatusManager(session).mark_failed(ingestion_id, error=str(exc))
 
     finally:
-        if clone_workspace:
+        if run_directory:
             # Never raises: a failed removal is recorded and swept later.
-            workspace.remove(clone_workspace)
+            workspace.remove(run_directory)
         session.close()
 
 

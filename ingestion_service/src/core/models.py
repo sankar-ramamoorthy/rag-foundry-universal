@@ -34,3 +34,5 @@ class IngestionRequest(Base):
     # DocumentNode rows instead (see structural_inventory.py). NULL for any
     # generation ingested before this feature shipped.
     structural_summary = Column(JSON, nullable=True)
+    # Secret screening record (#548). NULL means not screened.
+    screening_record = Column(JSON, nullable=True)

@@ -18,6 +18,7 @@ edges, "most important file" or "where to start reading" heuristics.
 
 from dataclasses import dataclass, asdict, field
 from pathlib import Path
+from typing import Sequence
 import hashlib
 import json
 import os
@@ -117,6 +118,8 @@ class StructuralInventory:
     # Spec 025 (#547): screened text to persist on the file's node. Never part
     # of the summary.
     configuration_texts: dict[str, str] = field(default_factory=dict)
+    # #548: paths screening left out. They are listed by path only.
+    withheld_paths: tuple[str, ...] = ()
 
     def summary_dict(self) -> dict:
         """The JSON blob persisted onto IngestionRequest.structural_summary
@@ -432,6 +435,7 @@ def build_structural_inventory(
     repo_root: Path,
     indexed_paths: set[str] | None = None,
     max_configuration_bytes: int = 1048576,
+    withheld: Sequence = (),
 ) -> StructuralInventory:
     """Orchestrates the pure walk/classify/find steps into one deterministic
     snapshot. No LLM call, no network I/O, no wall-clock dependency.
@@ -444,7 +448,15 @@ def build_structural_inventory(
     EXTRACTORS-supported suffix that nonetheless failed to parse would be
     mis-counted as indexed by the suffix heuristic alone.
     """
-    files = walk_all_files(repo_root)
+    present = walk_all_files(repo_root)
+    # #548: a withheld file keeps its path facts (language, manifest, test and
+    # docs directories, counts). Only present files are ever read.
+    withheld_paths = tuple(
+        item.path
+        for item in withheld
+        if not item.path.rsplit("/", 1)[-1].startswith(".")
+    )
+    files = sorted([*present, *(repo_root / path for path in withheld_paths)])
     if indexed_paths is not None:
         indexed_count = sum(
             1 for f in files if _relative(f, repo_root) in indexed_paths
@@ -458,16 +470,17 @@ def build_structural_inventory(
     manifests = find_manifests(files, repo_root)
     # Spec 025 FR-010: nothing opens a file whose name says it holds secrets.
     openable = [
-        f for f in files if not is_secret_file_name(_relative(f, repo_root))
+        f for f in present if not is_secret_file_name(_relative(f, repo_root))
     ]
     raw_compose_documents = snapshot_compose_documents(openable, repo_root)
     services, compose_gaps = find_compose_services(
         openable, repo_root, raw_compose_documents
     )
     configuration_texts, unstored = collect_configuration(
-        files, repo_root, max_bytes=max_configuration_bytes
+        present, repo_root, max_bytes=max_configuration_bytes
     )
     not_stored = [(item.path, item.reason) for item in unstored]
+    not_stored.extend((item.path, item.reason) for item in withheld)
     for link in walk_linked_files(repo_root):
         path = _relative(link, repo_root)
         if is_configuration_path(path) or is_secret_file_name(path):
@@ -498,6 +511,7 @@ def build_structural_inventory(
         ],
         compose_documents=compose_documents,
         configuration_texts=configuration_texts,
+        withheld_paths=withheld_paths,
     )
 
 
@@ -524,7 +538,10 @@ def inventory_to_graph_dicts(
     nodes: list[dict] = []
     relationships: list[dict] = []
 
-    all_files = walk_all_files(repo_root)
+    all_files = [
+        *walk_all_files(repo_root),
+        *(repo_root / path for path in inventory.withheld_paths),
+    ]
     all_relative_paths = {_relative(p, repo_root) for p in all_files}
     manifest_paths = {m.path for m in inventory.manifests}
     manifest_kind_by_path = {m.path: m.kind for m in inventory.manifests}
