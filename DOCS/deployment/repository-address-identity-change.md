@@ -56,9 +56,21 @@ Nothing is moved, re-keyed or deleted.
 - **The old record no longer receives new generations.** Its content goes stale
   while still being reported as ready.
 
+**Historical repository IDs and approvals stay accessible.** Until the operator
+deletes an old record, its ID keeps answering the repository list, search,
+source reading and investigation requests, and an existing MCP approval of it
+keeps serving its content. The fix does not revoke, expire or restrict any of
+them.
+
 ## What happens to MCP approvals
 
 An approval names one repository ID and one generation ID.
+
+`still_current` compares the approved generation with the one Foundry currently
+serves for **the same repository ID**. It refers to generation currency within a
+repository identity, not to whether that identity has been superseded by another
+record, such as the one created for the address without its credential. The only
+trace of that relationship is the warning logged at ingestion.
 
 - An approval of an old ID keeps working, and `open_repository` keeps reporting
   `still_current: true`, because the old record never gets a newer generation.

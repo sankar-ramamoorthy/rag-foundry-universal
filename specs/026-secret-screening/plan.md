@@ -123,8 +123,10 @@ released ahead of screening; this pull request proposes that wording. The
 
 | Risk | Handling |
 |---|---|
-| Source rules withhold ordinary code | code profile needs a literal string; SC-004 measures it before acceptance |
-| Prose rules withhold documentation such as "Token: see below" | kept as spec 025 judges it; every withheld file is inspected in SC-004 |
+| Source rules withhold ordinary code | code profile needs a literal string, then judges its context (research R9); SC-004 measures it before acceptance |
+| Prose rules withhold documentation such as "Token: see below" | context judgement (research R9); every withheld file is inspected in SC-004 |
+| Context judgement lets a real secret through | unsettled cases are credentials; recognised formats are judged first; paired look-alikes (SC-012) |
+| Rules are fitted to the evaluation repositories | developed against the planted corpus only (research R9, isolation) |
 | A reader bypasses the screened copy | SC-008 records every parser, extractor, embedding, vector and log input and looks for the markers |
 | Large repositories double disk use during ingestion | measured in stage 6; clone removed early |
 | A withheld `Cargo.toml` or Compose file changes crate names or services | reported as a gap; counted in the evaluation |

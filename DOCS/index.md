@@ -246,6 +246,9 @@ is a proposed, unexecuted operator runbook (#609).
 (#608) says which repository IDs move, and what that means for existing records,
 MCP approvals and remediation.
 
+[Deployment recommendation for the repository address credential fix](/DOCS/deployment/2026-12-25-credential-fix-deployment-recommendation.md)
+is a draft for the owner (#608). Nothing is deployed by it.
+
 `DOCS/releases/` holds production release records. The four API services now
 report `prod-2026-11-17-1447pm` / `e958052`; the
 [Windows Source Navigation API verification](/DOCS/releases/2026-11-17-prod-1447pm-source-navigation-verification.md)
@@ -384,6 +387,9 @@ policy is changed; state dependencies remain unresolved and #243 is deferred.
 audit findings.
 
 ## Evaluations
+
+[Secret screening evaluation protocol](/DOCS/evaluations/2026-12-25-548-screening-protocol.md)
+(#548, stage 0) freezes the questions and judging rule, for the owner's approval.
 
 The [local D0 attempt](/DOCS/test_results/2026-10-12-document-rag-local-ingestion-blocker.md)
 resolves Docker isolation but finds Markdown upload's IR/legacy-consumer mismatch:
