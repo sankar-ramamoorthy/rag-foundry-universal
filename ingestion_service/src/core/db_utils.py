@@ -484,6 +484,25 @@ def record_structural_summary(ingestion_id: UUID, summary: Dict) -> None:
         session.commit()
 
 
+def record_screening(ingestion_id: UUID, record: Dict) -> None:
+    """Spec 026 FR-014: this generation's screening record."""
+    with SessionLocal() as session:
+        session.query(IngestionRequest).filter(
+            IngestionRequest.ingestion_id == ingestion_id,
+        ).update({"screening_record": record})
+        session.commit()
+
+
+def get_screening_record(ingestion_id: str) -> Optional[Dict]:
+    """The record of a generation, or None when it was not screened."""
+    with SessionLocal() as session:
+        return (
+            session.query(IngestionRequest.screening_record)
+            .filter(IngestionRequest.ingestion_id == ingestion_id)
+            .scalar()
+        )
+
+
 def get_structural_summary(ingestion_id: str) -> Optional[Dict]:
     """The generation-aggregate ORIENT facts recorded by
     record_structural_summary, or None if this generation predates #197 (no
@@ -621,6 +640,28 @@ def get_repo_generation_snapshot(repo_id: str) -> Dict:
         result = _read_generation(session, repo_id, deadline)
         _remaining_export_time(session, deadline)
         return result
+
+
+def get_screening_snapshot(repo_id: str) -> Dict:
+    """Spec 026 FR-015: the serving generation and its screening record, read
+    in one snapshot."""
+    deadline = monotonic() + get_settings().GRAPH_EXPORT_TIMEOUT_SECONDS
+    with read_snapshot(SessionLocal) as session:
+        _remaining_export_time(session, deadline)
+        generation = _read_generation(session, repo_id, deadline)
+        record = None
+        if generation["generation_status"] == "ready":
+            record = (
+                session.query(IngestionRequest.screening_record)
+                .filter(IngestionRequest.ingestion_id == generation["ingestion_id"])
+                .scalar()
+            )
+        return {
+            "repo_id": repo_id,
+            "ingestion_id": generation["ingestion_id"],
+            "generation_status": generation["generation_status"],
+            "record": record,
+        }
 
 
 def get_graph_size_for_repo(
