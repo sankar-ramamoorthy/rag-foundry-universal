@@ -109,3 +109,41 @@ def test_refuses_to_start_with_an_incomplete_record(tmp_path):
 def test_env_var_supplies_the_path(tmp_path):
     done = run_cli(env_extra={"FOUNDRY_MCP_APPROVAL": str(tmp_path / "missing.json")})
     assert done.returncode == 2 and "could not be read" in done.stderr
+
+
+async def test_stdio_store_session_offers_nine_tools_and_logs_nothing_sensitive(
+    tmp_path,
+):
+    from store_helpers import store_data, store_entry, write_data
+
+    path = write_data(
+        tmp_path / "approvals.json",
+        store_data(
+            store_entry(disclosure_destination=PLANTED_SECRET),
+            foundry_origin="http://127.0.0.1:9",
+        ),
+    )
+    errlog_path = tmp_path / "stderr.txt"
+    with open(errlog_path, "w", encoding="utf-8") as errlog:
+        params = StdioServerParameters(
+            command=sys.executable,
+            args=["-m", "foundry_mcp", "--store", str(path), "--alias", "httpx-dev"],
+        )
+        async with stdio_client(params, errlog=errlog) as (read, write):
+            from mcp import ClientSession
+
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                tools = (await session.list_tools()).tools
+                assert len(tools) == 9
+                result = await session.call_tool(
+                    "read_source",
+                    {"repo_id": REPO_ID, "generation_id": GEN_ID, "path": PLANTED_PATH},
+                )
+                assert result.is_error is True
+                assert result.structured_content["code"] == "transport_error"
+                listed = await session.call_tool("list_approved_repositories", {})
+                assert listed.is_error is False
+    log = errlog_path.read_text(encoding="utf-8", errors="replace")
+    for planted in (PLANTED_PATH, "secret_module", PLANTED_SECRET, str(path)):
+        assert planted not in log

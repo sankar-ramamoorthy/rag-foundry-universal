@@ -11,6 +11,7 @@ adapter's own ``code`` and recovery guidance.
 from __future__ import annotations
 
 import json
+import shlex
 from typing import Any
 
 from mcp.types import CallToolResult, TextContent
@@ -68,7 +69,32 @@ _MESSAGES = {
     "invalid_request": "The request is not valid.",
     "transport_error": "Foundry could not be reached.",
     "upstream": "Foundry could not complete the request.",
+    # Spec 031: the approval store.
+    "approval_revoked": (
+        "The approval for this repository was revoked. No data is returned."
+    ),
+    "approvals_invalid": (
+        "The approval store is missing or cannot be used, so every request is "
+        "refused."
+    ),
 }
+
+
+def approve_command(alias: str | None = None) -> str:
+    """The command the user runs, naming an alias only if the caller has one in
+    scope or already served (FR-054). Never an identifier."""
+    return f"`foundry-mcp approve {shlex.quote(alias) if alias else '<name>'}`"
+
+
+def revoke_command(alias: str) -> str:
+    return f"`foundry-mcp revoke {shlex.quote(alias)}`"
+
+
+def _revoked_recovery(alias: str | None) -> str:
+    return (
+        f"The user can approve it again with {approve_command(alias)}. Do not look "
+        "for its content elsewhere through this tool."
+    )
 
 _RECOVERY = {
     "denied": "Use the repository id and generation id returned by open_repository.",
@@ -85,6 +111,11 @@ _RECOVERY = {
     "cancelled": "Ask again if the result is still needed.",
     "invalid_request": "Correct the input named in the message and call again.",
     "transport_error": "Ask the operator to check that Foundry is running.",
+    "approval_revoked": _revoked_recovery(None),
+    "approvals_invalid": (
+        "Ask the user to run `foundry-mcp doctor`; if nothing has been approved "
+        f"yet, {approve_command()}. Do not retry automatically."
+    ),
 }
 
 _UPSTREAM_RECOVERY = {
@@ -163,6 +194,10 @@ def build_failure(
         "recovery": recovery or default_recovery,
         "details": merged,
     }
+
+
+def approval_revoked(alias: str | None) -> dict[str, Any]:
+    return build_failure("approval_revoked", recovery=_revoked_recovery(alias))
 
 
 def from_product_error(status: int, body: object) -> dict[str, Any]:

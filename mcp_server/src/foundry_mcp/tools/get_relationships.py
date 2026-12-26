@@ -22,7 +22,6 @@ from ..validation import (
     UPSTREAM_CURSOR_MAX,
 )
 from .common import Deps, Outcome, authorize, pin
-from .find_symbols import require_structural_approval
 
 TOOL = "get_relationships"
 EVIDENCE_LIST_CAP = 64
@@ -227,7 +226,6 @@ async def run(
     limit: object = None,
     cursor: object = None,
 ) -> Outcome:
-    require_structural_approval(deps)
     repo, gen = authorize(deps, repo_id, generation_id)
     anchor = require_query(canonical_id, "canonical_id")
     way = require_direction(direction)

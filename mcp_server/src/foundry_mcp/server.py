@@ -10,26 +10,31 @@ from __future__ import annotations
 import logging
 import sys
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.types import CallToolResult, ToolAnnotations
 
-from . import budget
+from . import budget, registry
 from .client import ProductClient
 from .config import ApprovalRecord
 from .errors import ToolFailure, build_failure, to_result
+from .registry import ToolClass
 from .tools import (
     find_files,
     find_symbols,
     get_relationships,
+    list_approved_repositories,
     list_declarations,
     open_repository,
     orient_repository,
     read_source,
     trace_symbol,
 )
-from .tools.common import Deps, Outcome
+from .tools.common import Deps, Outcome, StoreDeps, StoreSession
 
 log = logging.getLogger("foundry_mcp")
 
@@ -48,18 +53,53 @@ def _request_id(ctx: Context) -> int | str:
     return rid if isinstance(rid, (int, str)) else str(rid)
 
 
+# The authority of one call: the class of the tool decides what it needs.
+Authority = Callable[[Context, ToolClass], Any]
+
+
+def _internal_error() -> CallToolResult:
+    return to_result(
+        build_failure(
+            "upstream",
+            message="The adapter hit an internal error.",
+            recovery="Report this to the operator; do not retry automatically.",
+        )
+    )
+
+
+def _refused(payload: dict[str, Any]) -> CallToolResult:
+    # Only the code is logged: never a path, text, secret or cursor (FR-028).
+    log.warning("tool failure: %s", payload.get("code"))
+    return to_result(payload)
+
+
 async def _respond(
-    call: Callable[[], Awaitable[Outcome]], request_id: int | str
+    tool: str,
+    ctx: Context,
+    authority: Authority,
+    call: Callable[[Any], Awaitable[Outcome]],
 ) -> CallToolResult:
+    """The single dispatch point of every tool (spec 031 FR-030)."""
+    needs = registry.TOOL_CLASSES.get(tool)
+    if needs is None:
+        return _refused(
+            build_failure(
+                "denied",
+                message="This tool has no disclosure class, so it is refused.",
+                recovery="Report this to the operator.",
+            )
+        )
+    deps = None
     try:
-        outcome = await call()
+        deps = authority(ctx, needs)
+        outcome = await call(deps)
         structured = {**outcome.body, "ok": True}
         fewer = outcome.fewer
-        return budget.enforce(
+        result = budget.enforce(
             structured,
             outcome.evidence,
             outcome.ask_less,
-            request_id,
+            _request_id(ctx),
             None
             if fewer is None
             else lambda n: (lambda s, e: ({**s, "ok": True}, e))(*fewer(n)),
@@ -68,38 +108,104 @@ async def _respond(
             outcome.floor,
         )
     except ToolFailure as failure:
-        # Only the code is logged: never a path, text, secret or cursor (FR-028).
-        log.warning("tool failure: %s", failure.payload.get("code"))
-        return to_result(failure.payload)
+        payload = failure.payload
+        result = _refused(payload if deps is None else deps.adapt(tool, payload))
     except Exception:  # an adapter bug must not leak detail or reach the SDK
         log.exception("unexpected adapter error")
-        return to_result(
-            build_failure(
-                "upstream",
-                message="The adapter hit an internal error.",
-                recovery="Report this to the operator; do not retry automatically.",
-            )
-        )
+        result = _internal_error()
+    if deps is None:
+        return result
+    # The last step before the result leaves (spec 031 FR-025).
+    try:
+        deps.recheck()
+    except ToolFailure as failure:
+        return _refused(failure.payload)
+    except Exception:
+        log.exception("unexpected adapter error")
+        return _internal_error()
+    return result
 
 
 def build_server(
     approval: ApprovalRecord, client: ProductClient | None = None
 ) -> MCPServer:
-    deps = Deps(
+    """A server for the approval record read at start (spec 027)."""
+    base = Deps(
         approval=approval, client=client or ProductClient(approval.foundry_origin)
     )
     mcp = MCPServer("foundry-mcp")
+    _register(
+        mcp,
+        lambda ctx, needs: replace(base, needs=needs),
+        open_repository.DESCRIPTION,
+    )
+    return mcp
+
+
+def _client_name(ctx: Context) -> str | None:
+    """The name the client reports for itself. It authenticates nothing."""
+    params = ctx.request_context.session.client_params
+    info = None if params is None else params.client_info
+    return None if info is None else info.name
+
+
+def build_store_server(
+    path: Path,
+    restriction: frozenset[str] | None = None,
+    client_factory: Callable[[str], ProductClient] = ProductClient,
+) -> MCPServer:
+    """A server for the approval store, read on every call (spec 031)."""
+    clients: dict[str, ProductClient] = {}
+
+    def client_for(origin: str) -> ProductClient:
+        if origin not in clients:
+            # One origin at a time. A call in flight keeps its own reference.
+            clients.clear()
+            clients[origin] = client_factory(origin)
+        return clients[origin]
+
+    session = StoreSession(path, restriction, client_for)
+
+    def authority(ctx: Context, needs: ToolClass) -> StoreDeps:
+        return StoreDeps(session, session.read(), _client_name(ctx), needs)
+
+    mcp = MCPServer("foundry-mcp")
+    _register(mcp, authority, open_repository.STORE_DESCRIPTION)
+
+    @mcp.tool(
+        name="list_approved_repositories",
+        description=list_approved_repositories.DESCRIPTION,
+        annotations=_READ_ONLY,
+    )
+    async def list_approved_repositories_tool(
+        ctx: Context, limit: int | None = None, cursor: str | None = None
+    ) -> CallToolResult:
+        return await _respond(
+            "list_approved_repositories",
+            ctx,
+            authority,
+            lambda deps: list_approved_repositories.run(deps, limit, cursor),
+        )
+
+    return mcp
+
+
+def _register(mcp: MCPServer, authority: Authority, open_description: str) -> None:
+    """The eight tools both kinds of server offer."""
 
     @mcp.tool(
         name="open_repository",
-        description=open_repository.DESCRIPTION,
+        description=open_description,
         annotations=_READ_ONLY,
     )
     async def open_repository_tool(
         ctx: Context, alias: str | None = None
     ) -> CallToolResult:
         return await _respond(
-            lambda: open_repository.run(deps, alias), _request_id(ctx)
+            "open_repository",
+            ctx,
+            authority,
+            lambda deps: open_repository.run(deps, alias),
         )
 
     @mcp.tool(
@@ -111,8 +217,10 @@ def build_server(
         ctx: Context, repo_id: str, generation_id: str
     ) -> CallToolResult:
         return await _respond(
-            lambda: orient_repository.run(deps, repo_id, generation_id),
-            _request_id(ctx),
+            "orient_repository",
+            ctx,
+            authority,
+            lambda deps: orient_repository.run(deps, repo_id, generation_id),
         )
 
     @mcp.tool(
@@ -127,8 +235,12 @@ def build_server(
         cursor: str | None = None,
     ) -> CallToolResult:
         return await _respond(
-            lambda: find_files.run(deps, repo_id, generation_id, glob, limit, cursor),
-            _request_id(ctx),
+            "find_files",
+            ctx,
+            authority,
+            lambda deps: find_files.run(
+                deps, repo_id, generation_id, glob, limit, cursor
+            ),
         )
 
     @mcp.tool(
@@ -145,10 +257,12 @@ def build_server(
         cursor: str | None = None,
     ) -> CallToolResult:
         return await _respond(
-            lambda: list_declarations.run(
+            "list_declarations",
+            ctx,
+            authority,
+            lambda deps: list_declarations.run(
                 deps, repo_id, generation_id, path, limit, cursor
             ),
-            _request_id(ctx),
         )
 
     @mcp.tool(
@@ -163,10 +277,12 @@ def build_server(
         end_line: int | None = None,
     ) -> CallToolResult:
         return await _respond(
-            lambda: read_source.run(
+            "read_source",
+            ctx,
+            authority,
+            lambda deps: read_source.run(
                 deps, repo_id, generation_id, path, start_line, end_line
             ),
-            _request_id(ctx),
         )
 
     @mcp.tool(
@@ -184,10 +300,12 @@ def build_server(
         cursor: str | None = None,
     ) -> CallToolResult:
         return await _respond(
-            lambda: find_symbols.run(
+            "find_symbols",
+            ctx,
+            authority,
+            lambda deps: find_symbols.run(
                 deps, repo_id, generation_id, query, path, limit, cursor
             ),
-            _request_id(ctx),
         )
 
     @mcp.tool(
@@ -206,7 +324,10 @@ def build_server(
         cursor: str | None = None,
     ) -> CallToolResult:
         return await _respond(
-            lambda: get_relationships.run(
+            "get_relationships",
+            ctx,
+            authority,
+            lambda deps: get_relationships.run(
                 deps,
                 repo_id,
                 generation_id,
@@ -216,7 +337,6 @@ def build_server(
                 limit,
                 cursor,
             ),
-            _request_id(ctx),
         )
 
     @mcp.tool(
@@ -235,7 +355,10 @@ def build_server(
         max_nodes: int | None = None,
     ) -> CallToolResult:
         return await _respond(
-            lambda: trace_symbol.run(
+            "trace_symbol",
+            ctx,
+            authority,
+            lambda deps: trace_symbol.run(
                 deps,
                 repo_id,
                 generation_id,
@@ -245,10 +368,7 @@ def build_server(
                 max_depth,
                 max_nodes,
             ),
-            _request_id(ctx),
         )
-
-    return mcp
 
 
 def configure_logging() -> None:

@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..errors import ToolFailure, build_failure
 from ..models import Symbols, dump, parse
 from ..validation import (
     SYMBOLS_DEFAULT,
@@ -45,27 +44,6 @@ DESCRIPTION = (
     "match: not imports, Markdown, configuration, files or unresolved names. "
     "`limit` defaults to 10 (maximum 50); pass `next_cursor` back as `cursor`."
 )
-
-NOT_APPROVED = (
-    "Structural metadata (symbol names, paths and relationships) is not approved "
-    "for this adapter."
-)
-NOT_APPROVED_RECOVERY = (
-    "The operator must add structural_metadata_approved to the approval record "
-    "and restart the adapter; no request was made."
-)
-
-
-def require_structural_approval(deps: Deps) -> None:
-    """Refuse before any request unless the operator approved structural
-    metadata (FR-080). Identical for every caller; reveals nothing."""
-    if not deps.approval.structural_metadata_approved:
-        raise ToolFailure(
-            build_failure(
-                "denied", message=NOT_APPROVED, recovery=NOT_APPROVED_RECOVERY
-            )
-        )
-
 
 def _line_range(loc: dict[str, Any]) -> bool:
     start, end = loc.get("start_line"), loc.get("end_line")
@@ -229,7 +207,6 @@ async def run(
     limit: object = None,
     cursor: object = None,
 ) -> Outcome:
-    require_structural_approval(deps)
     repo, gen = authorize(deps, repo_id, generation_id)
     needle = require_query(query)
     where = None if path is None else require_path(path)

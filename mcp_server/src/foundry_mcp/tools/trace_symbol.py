@@ -21,7 +21,6 @@ from ..validation import (
     require_relation_types,
 )
 from .common import Deps, Outcome, authorize, pin
-from .find_symbols import require_structural_approval
 from .get_relationships import (
     _check_anchor,
     _endpoint_ok,
@@ -155,7 +154,6 @@ async def run(
     max_depth: object = None,
     max_nodes: object = None,
 ) -> Outcome:
-    require_structural_approval(deps)
     repo, gen = authorize(deps, repo_id, generation_id)
     anchor = require_query(canonical_id, "canonical_id")
     way = require_direction(direction)

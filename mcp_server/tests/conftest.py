@@ -5,6 +5,7 @@ from foundry_mcp.config import parse_approval
 from foundry_mcp.server import build_server
 
 from fake_foundry import FakeFoundry, approval_data
+from store_runtime import Runtime
 
 
 @pytest.fixture
@@ -39,3 +40,8 @@ def structural_server(fake, structural_approval):
 def server(fake, approval):
     client = ProductClient(approval.foundry_origin, transport=fake.transport())
     return build_server(approval, client)
+
+
+@pytest.fixture
+def runtime(tmp_path, fake) -> Runtime:
+    return Runtime(tmp_path, fake)
