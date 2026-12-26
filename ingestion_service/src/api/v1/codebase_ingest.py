@@ -3,14 +3,13 @@ from uuid import uuid4, UUID
 import logging
 from dataclasses import replace
 from pathlib import Path
-import tempfile
-import shutil
 from collections.abc import Callable
 from functools import partial
 
 from fastapi import APIRouter, HTTPException, Form, status
 from pydantic import BaseModel
 
+from src.core import workspace
 from src.core.database_session import get_sessionmaker
 from src.core.models import IngestionRequest
 from src.core.status_manager import StatusManager
@@ -665,7 +664,7 @@ def _background_ingest_repo(
     """
     session = SessionLocal()
 
-    temp_dir = None
+    clone_workspace = None
     try:
         StatusManager(session).mark_running(ingestion_id)
         logger.debug(f"[{ingestion_id}] Starting background ingestion")
@@ -700,9 +699,10 @@ def _background_ingest_repo(
         # of scope for commit identity).
         commit_sha: str | None = None
         if git_url:
-            temp_dir = tempfile.mkdtemp()
-            commit_sha = _clone_repository(git_url, temp_dir)
-            repo_path = temp_dir
+            # #548: the clone holds unscreened content; see core/workspace.py.
+            clone_workspace = workspace.run_directory(ingestion_id)
+            repo_path = str(clone_workspace / "clone")
+            commit_sha = _clone_repository(git_url, repo_path)
         else:
             repo_path = str(Path(local_path).resolve())
             logger.info(f"[{ingestion_id}] Using local repo path: {repo_path}")
@@ -821,19 +821,9 @@ def _background_ingest_repo(
         StatusManager(session).mark_failed(ingestion_id, error=str(exc))
 
     finally:
-        if temp_dir:
-            try:
-                shutil.rmtree(temp_dir)
-            except OSError:
-                # A lingering git-process/pack-file handle (observed on
-                # Windows) must not mask an otherwise-successful ingestion
-                # by raising out of this finally block -- best-effort,
-                # matches the superseded-generation cleanup pattern above.
-                logger.warning(
-                    f"[{ingestion_id}] Could not remove temp clone dir "
-                    f"{temp_dir}; leaving it for OS temp cleanup",
-                    exc_info=True,
-                )
+        if clone_workspace:
+            # Never raises: a failed removal is recorded and swept later.
+            workspace.remove(clone_workspace)
         session.close()
 
 

@@ -152,6 +152,12 @@ def reserve_repo_mutation(engine: Engine, repo_id: str) -> AdvisoryGuard:
         raise
 
 
+def attempt_is_live(engine: Engine, ingestion_id: str) -> bool:
+    """Whether a worker still holds this attempt. Raises when it cannot tell."""
+    with AdvisoryGuard(engine) as guard:
+        return not guard.try_lock("attempt", ingestion_id)
+
+
 def owned_metadata(metadata: dict) -> dict:
     # Never trust a user-supplied ownership marker.
     return {**metadata, OWNER_KEY: OWNER_VERSION}
