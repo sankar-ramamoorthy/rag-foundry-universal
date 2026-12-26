@@ -226,7 +226,9 @@ loss prevention system. Only the forms listed there were added.
   or holds a digit or symbol. Names such as `db_password` or
   `settings.api_key` are references.
 - **Bare `pass`.** Only the whole name, never a digit value, never its own status
-  word, and in prose not a plain word.
+  word, and in prose after a colon only a value with a digit or symbol that ends
+  the line. The first run of this policy withheld two reports for the words
+  "pass: …" in a sentence.
 - **Uploads.** Judged by file name; a secret-looking name is refused with
   `credential_detected` (FR-009's one reason).
 - **Lines.** A line ending in `(` or `\` is read with what follows, up to eight

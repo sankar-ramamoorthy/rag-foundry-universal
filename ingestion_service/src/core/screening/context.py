@@ -597,9 +597,11 @@ def _is_wording(name: str, content: str, separator: str, rest: str) -> bool:
         return True
     if separator != ":" or _kind(name) == "password":
         return False
-    # "Second pass: resolution": a bare `pass` before a word is prose.
-    if _parts(name) == ["pass"] and content.rstrip(".,").isalpha():
-        return True
+    # "Second pass: it's the …": after a bare `pass` and a colon, only something
+    # written as a value, ending the line, is one.
+    if _parts(name) == ["pass"]:
+        ends = _ENDS_THE_LINE.fullmatch(rest) is not None
+        return not (ends and _looks_like_a_value(content))
     if _NEXT_LABEL.fullmatch(content):
         return bool(rest.strip())
     return bool(_PLAIN_WORD.fullmatch(content) and _MORE_WORDS.match(rest))

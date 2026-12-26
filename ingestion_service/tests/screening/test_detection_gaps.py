@@ -65,6 +65,8 @@ PAIRS = [
     ("a.ts", "const r = { pass: true };", f'const auth = {{ pass: "{V}" }};'),
     ("a.py", 'PASS = "pass"\nFAIL = "fail"', f'smtp = {{"pass": "{V}"}}'),
     ("a.md", "**Second pass:** resolution", f'pass: "{V}"'),
+    ("a.md", "- **One merge pass**: `join_rows` replaces the old loop", f"pass: {V}"),
+    ("a.md", "the second pass: it's what the first one missed", f"pass: {V}"),
     ("a.yml", "pass: true\n", f"pass: {V}\n"),
     # B4: a token as the user name of an address; AccountKey in text
     ("a.py", 'u = "https://git@github.com/o/r"', f'u = "https://{LONG}@host/o/r"'),

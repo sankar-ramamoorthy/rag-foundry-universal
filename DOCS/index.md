@@ -406,7 +406,9 @@ after the detector rulings, and a
 [second one](/DOCS/test_results/2026-12-26-548-screening-rerun-policy3.md) with
 table rules.
 [Remaining detection gaps](/DOCS/test_results/2026-12-26-548-detection-gap-assessment.md)
-(#548) lists the recommended release blockers.
+(#548) lists the recommended release blockers. They are closed in policy
+version 4, with the
+[incremental loss](/DOCS/test_results/2026-12-26-548-screening-rerun-policy4.md).
 
 The [local D0 attempt](/DOCS/test_results/2026-10-12-document-rag-local-ingestion-blocker.md)
 resolves Docker isolation but finds Markdown upload's IR/legacy-consumer mismatch:

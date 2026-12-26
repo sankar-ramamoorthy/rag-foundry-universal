@@ -93,7 +93,7 @@ prevention system. Known limits:
 - A second positional argument, such as `set_password(user, "...")`, a pair such
   as `auth=("admin", "...")`, and commands written as a list of arguments.
 - Comments other than `#` in Python and `//` or `/* */` elsewhere.
-- In prose, a plain word after `pass:`.
+- In prose, after `pass:`, a plain word, or a value followed by more words.
 - A password that reads as a variable reference, a type name, or a sentence
   opener followed by more words. A password stated in running text ("the
   password is ...").
