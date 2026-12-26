@@ -1,0 +1,811 @@
+{
+ "repositories": {
+  "foundry": {
+   "degradation": {
+    "entities": {
+     "baseline": 25792,
+     "screened": 22856
+    },
+    "relationships": {
+     "baseline": {
+      "CALL": 33543,
+      "DEFINES": 13665,
+      "DOCUMENTS": 134,
+      "IMPORTS": 4432,
+      "INHERITS": 322,
+      "OVERRIDES": 38
+     },
+     "lost": {
+      "CALL": 6461,
+      "DEFINES": 1658,
+      "DOCUMENTS": 42,
+      "IMPORTS": 574,
+      "INHERITS": 24,
+      "OVERRIDES": 7
+     },
+     "lost_from_surviving_files": {
+      "CALL": 39,
+      "DOCUMENTS": 38,
+      "IMPORTS": 12
+     },
+     "new_in_screened": {
+      "CALL": 39,
+      "DOCUMENTS": 30,
+      "IMPORTS": 11
+     },
+     "screened": {
+      "CALL": 27121,
+      "DEFINES": 12007,
+      "DOCUMENTS": 122,
+      "IMPORTS": 3869,
+      "INHERITS": 298,
+      "OVERRIDES": 31
+     }
+    },
+    "surviving_files_that_lost_all_declarations": 0,
+    "withheld_files": 67
+   },
+   "ingestion": {
+    "already_withheld_before": [
+     "docker-compose.document-eval.yml",
+     "docker-compose.test.yml",
+     "docker-compose.yml"
+    ],
+    "checkout_mb": 30.5,
+    "code_files": 728,
+    "new_external_modules_in_b": [],
+    "nodes": [
+     26181,
+     23292
+    ],
+    "relationships": [
+     {
+      "CALL": 33543,
+      "CALLS_SERVICE": 35,
+      "DECLARES": 7,
+      "DEFINES": 13665,
+      "DOCUMENTS": 134,
+      "EXPOSES_ENDPOINT": 68,
+      "HANDLED_BY": 72,
+      "IMPORTS": 4432,
+      "INHERITS": 322,
+      "OVERRIDES": 38
+     },
+     {
+      "CALL": 27121,
+      "CALLS_SERVICE": 33,
+      "DEFINES": 12007,
+      "DOCUMENTS": 122,
+      "EXPOSES_ENDPOINT": 61,
+      "HANDLED_BY": 72,
+      "IMPORTS": 3870,
+      "INHERITS": 298,
+      "OVERRIDES": 31
+     }
+    ],
+    "screened_copy_mb": 9.6,
+    "screening_seconds": 1.7,
+    "seconds": [
+     194.5,
+     178.9
+    ],
+    "secret_file_name": [],
+    "stored_from_withheld": {
+     "marked_edges": 19,
+     "nodes_with_text": 0,
+     "vectors": 0
+    },
+    "vectors": [
+     45410,
+     41578
+    ],
+    "withheld_code": 55
+   },
+   "judge_arm_a": {
+    "F1": "reachable",
+    "F2": "reachable",
+    "F3": "reachable",
+    "F4": "reachable",
+    "F5": "reachable",
+    "F6": "reachable",
+    "F7": "reachable",
+    "F8": "reachable"
+   },
+   "judge_arm_b": {
+    "F1": "partial",
+    "F2": "partial",
+    "F3": "lost",
+    "F4": "partial",
+    "F5": "reachable",
+    "F6": "partial",
+    "F7": "partial",
+    "F8": "reachable"
+   },
+   "withheld": [
+    [
+     "DOCS/deployment/repository-address-identity-change.md",
+     "placeholder",
+     "a generic form showing where a credential goes"
+    ],
+    [
+     "DOCS/evaluations/declaration-survival/operational-acceptance.md",
+     "placeholder",
+     "a generic form showing where a credential goes"
+    ],
+    [
+     "DOCS/test_results/2026-10-28-graph-export-benchmark.md",
+     "placeholder",
+     "a generic form showing where a credential goes"
+    ],
+    [
+     "DOCS/test_results/2026-11-12-retrieval-mechanism-diagnostics.md",
+     "false positive",
+     "a type annotation quoted in prose"
+    ],
+    [
+     "DOCS/test_results/2026-12-11-516-slice-4-verification.md",
+     "false positive",
+     "an environment variable reference in a table"
+    ],
+    [
+     "DOCS/test_results/2026-12-23-571-t041-claude-code-httpx-timeout.md",
+     "false positive",
+     "prose after the word credential"
+    ],
+    [
+     "DOCS/test_results/phase1_benchmark.py",
+     "working default",
+     "a default or example password that would work as written"
+    ],
+    [
+     "docker-compose.document-eval.yml",
+     "working default",
+     "a default or example password that would work as written"
+    ],
+    [
+     "docker-compose.test.yml",
+     "working default",
+     "a default or example password that would work as written"
+    ],
+    [
+     "docker-compose.yml",
+     "working default",
+     "a default or example password that would work as written"
+    ],
+    [
+     "docs-archive/DOCS-rag-foundry/DEVELOPMENT/TESTING_STRATEGY.md",
+     "working default",
+     "a default or example password that would work as written"
+    ],
+    [
+     "ingestion_service/scripts/python_parity_report.py",
+     "working default",
+     "a default or example password that would work as written"
+    ],
+    [
+     "ingestion_service/tests/api/test_compose_snapshot.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "ingestion_service/tests/api/test_repo_address_credentials.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "ingestion_service/tests/api/test_source_navigation_integration.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "ingestion_service/tests/codebase/test_configuration_files.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "ingestion_service/tests/codebase/test_structural_inventory.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "ingestion_service/tests/conftest.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "llm_service/tests/api/test_admin_endpoint.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "llm_service/tests/api/test_log_privacy.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "llm_service/tests/api/test_models_endpoint.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "llm_service/tests/core/test_endpoint_credentials.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "llm_service/tests/core/test_per_request_capture.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "llm_service/tests/core/test_provider_capture.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "llm_service/tests/core/test_runtime_settings_generate.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "llm_service/tests/feasibility/test_gateway_raw_reply.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "llm_service/tests/gateway/conftest.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "llm_service/tests/gateway/test_completions_privacy.py",
+     "false positive",
+     "a value concatenated from another name"
+    ],
+    [
+     "llm_service/tests/gateway/test_completions_route.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "llm_service/tests/gateway/test_connections.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "llm_service/tests/gateway/test_investigation_models.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "llm_service/tests/gateway/test_ollama_route.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "llm_service/tests/gateway/test_openai_outbound.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "llm_service/tests/gateway/test_pins.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "llm_service/tests/gateway/test_priced_pins.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "llm_service/tests/gateway/test_prices.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "llm_service/tests/gateway/test_privacy_and_ask.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "llm_service/tests/gateway/test_provider_routes.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "llm_service/tests/gateway/test_routes.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "llm_service/tests/gateway/test_tls_startup.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "mcp_server/tests/integration/test_get_relationships.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "mcp_server/tests/integration/test_stdio.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "mcp_server/tests/integration/test_trace_symbol.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "mcp_server/tests/unit/test_config.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "rag_orchestrator/tests/test_evidence_pass.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "rag_orchestrator/tests/test_evidence_routes_make_no_model_calls.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "rag_orchestrator/tests/test_investigation_gateway.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "rag_orchestrator/tests/test_investigation_http.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "rag_orchestrator/tests/test_product_graph_relationship_routes.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "rag_orchestrator/tests/test_product_graph_relationships.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "rag_orchestrator/tests/test_product_investigate.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "rag_orchestrator/tests/test_product_routes.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "rag_orchestrator/tests/test_repository_structured_results.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "scripts/check_investigation_contract.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "scripts/ci06_embedding_coverage.py",
+     "working default",
+     "a default or example password that would work as written"
+    ],
+    [
+     "scripts/fulltext_diagnostic_342.py",
+     "working default",
+     "a default or example password that would work as written"
+    ],
+    [
+     "scripts/graph_export_benchmark.py",
+     "placeholder",
+     "a generic form showing where a credential goes"
+    ],
+    [
+     "scripts/heldout_eligibility_359.py",
+     "working default",
+     "a default or example password that would work as written"
+    ],
+    [
+     "scripts/investigation_preflight.py",
+     "false positive",
+     "an error message stored under a token-like key"
+    ],
+    [
+     "scripts/run_occurrence_acceptance.py",
+     "placeholder",
+     "a generic form showing where a credential goes"
+    ],
+    [
+     "scripts/validate_354_import_resolution.py",
+     "working default",
+     "a default or example password that would work as written"
+    ],
+    [
+     "specs/022-tool-capable-gateway/spec.md",
+     "false positive",
+     "prose naming a header"
+    ],
+    [
+     "specs/025-configuration-source-read/quickstart.md",
+     "false positive",
+     "prose after the word credential"
+    ],
+    [
+     "tests/gate_docker/test_preflight.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/test_graph_export_benchmark.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/test_investigation_preflight.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/test_run_occurrence_acceptance.py",
+     "test fixture",
+     ""
+    ]
+   ]
+  },
+  "mealie": {
+   "degradation": {
+    "entities": {
+     "baseline": 20934,
+     "screened": 19820
+    },
+    "relationships": {
+     "baseline": {
+      "CALL": 23438,
+      "DEFINES": 6677,
+      "DOCUMENTS": 15,
+      "IMPORTS": 5682,
+      "INHERITS": 860,
+      "OVERRIDES": 234
+     },
+     "lost": {
+      "CALL": 3068,
+      "DEFINES": 638,
+      "DOCUMENTS": 2,
+      "IMPORTS": 441,
+      "INHERITS": 17,
+      "OVERRIDES": 10
+     },
+     "lost_from_surviving_files": {
+      "CALL": 1013,
+      "IMPORTS": 164
+     },
+     "new_in_screened": {
+      "CALL": 1013,
+      "IMPORTS": 147
+     },
+     "screened": {
+      "CALL": 21383,
+      "DEFINES": 6039,
+      "DOCUMENTS": 13,
+      "IMPORTS": 5388,
+      "INHERITS": 843,
+      "OVERRIDES": 224
+     }
+    },
+    "surviving_files_that_lost_all_declarations": 0,
+    "withheld_files": 45
+   },
+   "ingestion": {
+    "already_withheld_before": [
+     "docker/docker-compose.dev.yml",
+     "docker/docker-compose.yml",
+     "tests/e2e/docker/docker-compose.yml"
+    ],
+    "checkout_mb": 54.3,
+    "code_files": 1051,
+    "new_external_modules_in_b": [],
+    "nodes": [
+     21603,
+     20520
+    ],
+    "relationships": [
+     {
+      "CALL": 23438,
+      "DEFINES": 6677,
+      "DOCUMENTS": 15,
+      "EXPOSES_ENDPOINT": 30,
+      "HANDLED_BY": 30,
+      "IMPORTS": 5682,
+      "INHERITS": 860,
+      "OVERRIDES": 234
+     },
+     {
+      "CALL": 21383,
+      "DEFINES": 6039,
+      "DOCUMENTS": 13,
+      "HANDLED_BY": 30,
+      "IMPORTS": 5405,
+      "INHERITS": 843,
+      "OVERRIDES": 224
+     }
+    ],
+    "screened_copy_mb": 4.7,
+    "screening_seconds": 1.2,
+    "seconds": [
+     93.5,
+     82.4
+    ],
+    "secret_file_name": [
+     "frontend/template.env"
+    ],
+    "stored_from_withheld": {
+     "marked_edges": 1013,
+     "nodes_with_text": 0,
+     "vectors": 0
+    },
+    "vectors": [
+     17609,
+     15921
+    ],
+    "withheld_code": 37
+   },
+   "judge_arm_a": {
+    "M1": "reachable",
+    "M2": "reachable",
+    "M3": "reachable",
+    "M4": "reachable",
+    "M5": "reachable",
+    "M6": "reachable",
+    "M7": "reachable",
+    "M8": "reachable",
+    "M9": "reachable"
+   },
+   "judge_arm_b": {
+    "M1": "reachable",
+    "M2": "lost",
+    "M3": "partial",
+    "M4": "lost",
+    "M5": "reachable",
+    "M6": "reachable",
+    "M7": "reachable",
+    "M8": "reachable",
+    "M9": "reachable"
+   },
+   "withheld": [
+    [
+     "dev/scripts/all_recipes_stress_test.py",
+     "working default",
+     "a default or example password that would work as written"
+    ],
+    [
+     "docker/docker-compose.dev.yml",
+     "working default",
+     "a default or example password that would work as written"
+    ],
+    [
+     "docker/docker-compose.yml",
+     "working default",
+     "a default or example password that would work as written"
+    ],
+    [
+     "docs/docs/documentation/community-guide/bulk-url-import.md",
+     "working default",
+     "a default or example password that would work as written"
+    ],
+    [
+     "docs/docs/documentation/getting-started/installation/backend-config.md",
+     "placeholder",
+     "a generic form showing where a credential goes"
+    ],
+    [
+     "docs/docs/documentation/getting-started/installation/installation-checklist.md",
+     "working default",
+     "a default or example password that would work as written"
+    ],
+    [
+     "docs/docs/documentation/getting-started/installation/postgres.md",
+     "working default",
+     "a default or example password that would work as written"
+    ],
+    [
+     "frontend/app/composables/forms/use-field-types.ts",
+     "false positive",
+     "a field type name stored under a password-like key"
+    ],
+    [
+     "frontend/app/lib/api/user/email.ts",
+     "false positive",
+     "a route path under a password-like key"
+    ],
+    [
+     "frontend/nuxt.config.ts",
+     "working default",
+     "a default or example password that would work as written"
+    ],
+    [
+     "frontend/template.env",
+     "withheld by name",
+     ""
+    ],
+    [
+     "mealie/alembic/versions/2023-02-22-21.45.52_38514b39a824_add_auth_method_to_user_table.py",
+     "false positive",
+     "SQL that compares a marker for external sign-in"
+    ],
+    [
+     "mealie/core/security/providers/ldap_provider.py",
+     "false positive",
+     "a marker for externally authenticated users"
+    ],
+    [
+     "mealie/core/security/providers/openid_provider.py",
+     "false positive",
+     "a marker for externally authenticated users"
+    ],
+    [
+     "mealie/core/security/providers/reverse_proxy_provider.py",
+     "false positive",
+     "a marker for externally authenticated users"
+    ],
+    [
+     "mealie/core/settings/db_providers.py",
+     "working default",
+     "a default or example password that would work as written"
+    ],
+    [
+     "mealie/core/settings/settings.py",
+     "working default",
+     "a default or example password that would work as written"
+    ],
+    [
+     "tests/e2e/docker/docker-compose.yml",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/e2e/login.spec.ts",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/e2e/recipe-card.spec.ts",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/fixtures/fixture_users.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/integration_tests/admin_tests/test_admin_ai_providers.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/integration_tests/admin_tests/test_admin_group_actions.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/integration_tests/user_group_tests/test_group_ai_providers.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/integration_tests/user_recipe_tests/test_recipe_bulk_action.py",
+     "false positive",
+     "a value interpolated into a query string"
+    ],
+    [
+     "tests/integration_tests/user_recipe_tests/test_recipe_create_from_ai.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/integration_tests/user_recipe_tests/test_recipe_create_from_openai.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/integration_tests/user_recipe_tests/test_recipe_create_from_video.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/integration_tests/user_tests/test_oidc_native.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/integration_tests/user_tests/test_reverse_proxy_login.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/integration_tests/user_tests/test_user_login.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/unit_tests/core/security/auth_cache/test_auth_cache.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/unit_tests/core/security/auth_cache/test_auth_cache_integration.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/unit_tests/core/test_dependencies.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/unit_tests/pkgs/i18n/test_locale_provider.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/unit_tests/repository_tests/test_query_filter_builder.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/unit_tests/schema_tests/test_ai_providers.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/unit_tests/services_tests/test_email_service.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/unit_tests/services_tests/test_email_template.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/unit_tests/services_tests/test_openai_service.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/unit_tests/test_config.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/unit_tests/test_oidc_native_client.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/unit_tests/validator_tests/test_registration_validators.py",
+     "test fixture",
+     ""
+    ],
+    [
+     "tests/utils/api_routes/__init__.py",
+     "false positive",
+     "route paths under password-like names"
+    ],
+    [
+     "tests/utils/factories.py",
+     "test fixture",
+     ""
+    ]
+   ]
+  }
+ },
+ "rules_commit": "0f431ac22bdf718486699724ee0f8058486c68ea"
+}

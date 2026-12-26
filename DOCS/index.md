@@ -397,6 +397,8 @@ audit findings.
 
 [Secret screening evaluation protocol](/DOCS/evaluations/2026-12-25-548-screening-protocol.md)
 (#548, stage 0) freezes the questions and judging rule, for the owner's approval.
+[Its results](/DOCS/test_results/2026-12-26-548-screening-evaluation.md) (stage 6)
+await the owner's judgement.
 
 The [local D0 attempt](/DOCS/test_results/2026-10-12-document-rag-local-ingestion-blocker.md)
 resolves Docker isolation but finds Markdown upload's IR/legacy-consumer mismatch:
