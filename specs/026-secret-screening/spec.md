@@ -196,6 +196,11 @@ Screening:
   route or file path, ordinary prose and an illustrative connection address are
   not credentials, and neither is an identifier that names an authentication
   mechanism, such as `LDAP` or `OIDC`. Research note R11 gives the forms.
+  *Amended 2026-12-26 (#629 and owner ruling):* a cell of a table is judged by
+  its column heading or the cell naming it, in prose and documents. A member of
+  an enumeration named after itself, an interpolated query value and a value
+  built from a letters-only prefix and a name are not credentials. Research note
+  R12 gives the forms.
 - **FR-005**: The rules MUST be the same as spec 025's, extended for code and
   prose, so one file is judged the same way on every path.
 - **FR-006**: A file that cannot be screened MUST be withheld.

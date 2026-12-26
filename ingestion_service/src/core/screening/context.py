@@ -1,12 +1,14 @@
 """#548: credential detection in source code and prose (spec 026 FR-025).
 
-The context is the matched line only: name, operator and value. Nothing is
-parsed. A named value is not a credential only when it is a generic placeholder
-by its form, an ordinary URL component, the name of a thing, or plainly read
-from somewhere else. Anything the line does not settle is a credential. A
-private key, a recognised key format, a password in a URL (other than an
-illustrative address) and a credential-bearing query parameter are credentials
-in every context.
+The context is the matched line: name, operator and value. Two forms need
+their neighbours: a member of an enumeration named after itself, and a cell of
+a Markdown table (which is what an uploaded spreadsheet or CSV file becomes).
+Nothing else is parsed. A named value is not a credential only when it is a
+generic placeholder by its form, an ordinary URL component, the name of a thing,
+or plainly read from somewhere else. Anything the line does not settle is a
+credential. A private key, a recognised key format, a password in a URL (other
+than an illustrative address) and a credential-bearing query parameter are
+credentials in every context.
 
 Returns the name of the rule that matched, never the value. Every pattern uses
 bounded repetition.
@@ -203,9 +205,15 @@ def _is_illustrative_address(line: str, match: re.Match) -> bool:
 
 # --- in every context --------------------------------------------------------
 
+# `{data['name']}` in a formatted string is an expression, quotes and all.
+_INTERPOLATION = (
+    r"\$?\{[A-Za-z_]\w{0,64}(?:\.[A-Za-z_]\w{0,64}|\(\)"
+    r"|\[(?:'[\w.-]{0,64}'|\"[\w.-]{0,64}\"|\w{1,64})\]){0,6}\}"
+)
 _QUERY = re.compile(
     r"[?&](?P<name>[A-Za-z_][\w.-]{0,64})="
-    r"(?P<value><[^<>\n]{0,128}>|[^&\s\"'`#<>)\]\\]{1,512})"
+    r"(?P<value><[^<>\n]{0,128}>|" + _INTERPOLATION
+    + r"|[^&\s\"'`#<>)\]\\]{1,512})"
 )
 
 
@@ -331,12 +339,66 @@ def _is_flag_value(name: str, value: str) -> bool:
     return _literal_is_credential(name, value)
 
 
-def _assigned_in_code(line: str) -> bool:
-    return any(
-        _literal_is_credential(match["name"], _unquoted(match["value"]))
-        for pattern in _CODE_PATTERNS
-        for match in pattern.finditer(line)
+# A letters-only prefix joined to a name, such as `"bad-" + NAME`: the value
+# is built elsewhere. Never under a password name.
+_PREFIX = re.compile(r"[A-Za-z]{1,12}(?:[-_.:=/ ][A-Za-z]{1,12}){0,2}[-_.:=/ ]")
+_JOINED_TO_A_NAME = re.compile(r"[ \t]{0,8}\+[ \t]{0,8}[A-Za-z_]")
+
+
+def _is_built_from_a_name(name: str, value: str, rest: str) -> bool:
+    return (
+        _kind(name) == "other"
+        and _PREFIX.fullmatch(value) is not None
+        and _JOINED_TO_A_NAME.match(rest) is not None
     )
+
+
+def _assigned_in_code(line: str) -> bool:
+    for pattern in _CODE_PATTERNS:
+        for match in pattern.finditer(line):
+            name, value = match["name"], _unquoted(match["value"])
+            if _is_built_from_a_name(name, value, line[match.end("value") :]):
+                continue
+            if _literal_is_credential(name, value):
+                return True
+    return False
+
+
+# `PASSWORD: "password",` among `TEXT: "text",`: a list of kinds, not a secret.
+_MEMBER = re.compile(
+    r"[ \t]{0,64}(?P<name>[A-Z][A-Z0-9_]{0,64})[ \t]{0,8}[:=][ \t]{0,8}"
+    r"(?P<quote>[\"'])(?P<value>[a-z0-9_-]{1,64})(?P=quote)[ \t]{0,8},?[ \t]{0,8}"
+)
+_NEIGHBOURS = 6
+_SIBLINGS_NEEDED = 2
+
+
+def _self_named(line: str) -> str | None:
+    """The member's name if its value is that name in lower case."""
+    match = _MEMBER.fullmatch(line)
+    if not match:
+        return None
+    plain = str.maketrans("", "", "_-")
+    name = match["name"].lower().translate(plain)
+    return match["name"] if match["value"].translate(plain) == name else None
+
+
+def _is_enumeration_member(lines: list[str], index: int) -> bool:
+    """A self-named member with at least two others, for things that are not
+    credentials, directly around it."""
+    if _self_named(lines[index]) is None:
+        return False
+    siblings = 0
+    for step in (-1, 1):
+        for distance in range(1, _NEIGHBOURS + 1):
+            at = index + step * distance
+            if not 0 <= at < len(lines):
+                break
+            name = _self_named(lines[at])
+            if name is None:
+                break
+            siblings += _kind(name) is None
+    return siblings >= _SIBLINGS_NEEDED
 
 
 def _passed_as_flag(line: str) -> bool:
@@ -471,6 +533,112 @@ def _prose_line(line: str) -> str | None:
     return None
 
 
+# --- tables ------------------------------------------------------------------
+
+_RULE_ROW = re.compile(
+    r"[ \t]{0,8}\|?[ \t]{0,8}:?-{3,}:?[ \t]{0,8}"
+    r"(?:\|[ \t]{0,8}:?-{3,}:?[ \t]{0,8}){0,128}\|?[ \t]{0,8}"
+)
+_CELL_BREAK = re.compile(r"(?<!\\)\|")
+_MAX_CELLS = 64
+# What a cell says about a field without being its value.
+_CELL_WORDS = frozenset(
+    {
+        "yes", "no", "required", "optional", "n/a", "na", "tbd", "unset",
+        "empty", "hidden", "redacted", "masked", "string", "str", "int",
+        "integer", "bool", "boolean", "number", "object", "array", "bytes",
+        "text", "varchar", "char", "uuid", "json", "blob", "hash", "hashed",
+        "encrypted", "secret", "random", "generated",
+    }
+)
+
+
+def _cells(line: str) -> list[str]:
+    line = line.strip().removeprefix("|").removesuffix("|")
+    return [
+        _EMPHASIS.sub("", cell).strip()
+        for cell in _CELL_BREAK.split(line, maxsplit=_MAX_CELLS)
+    ]
+
+
+_LABEL_WORD = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,64}")
+
+
+def _label(cell: str) -> str | None:
+    """The cell as a credential name (`Admin Password`, `API key`), or None."""
+    words = cell.rstrip(":").split()
+    if not 0 < len(words) <= 3 or not all(map(_LABEL_WORD.fullmatch, words)):
+        return None
+    name = "_".join(words)
+    return name if _kind(name) else None
+
+
+def _cell_is_credential(name: str, value: str) -> bool:
+    """A cell holding the value of ``name``: one word that is not a type, a
+    flag or a description. A token or key must also look generated, since a
+    table of tokens often holds ordinary words."""
+    value = value.strip("\"'")
+    if not value or " " in value or not any(c.isalnum() for c in value):
+        return False
+    lowered = value.lower().rstrip(".:")
+    if lowered in _CELL_WORDS or lowered == name.lower() or _CALL.match(value):
+        return False
+    if _kind(name) == "other" and not (
+        len(value) >= 8
+        and any(c.isdigit() for c in value)
+        and any(c.isalpha() for c in value)
+    ):
+        return False
+    return _literal_is_credential(name, value)
+
+
+def _looks_like_a_value(cell: str) -> bool:
+    return any(c.isdigit() or c in "!@#$%^&*+=" for c in cell)
+
+
+def _table_has_credential(header: list[str], rows: list[list[str]]) -> bool:
+    columns: dict[int, str] = {}
+    headed = False
+    for number, cells in enumerate([header, *rows]):
+        # The first row with more than a title in it names the columns.
+        names_columns = not headed and sum(map(bool, cells)) > 1
+        headed = headed or names_columns
+        for at, cell in enumerate(cells):
+            if not names_columns and at in columns:
+                if _cell_is_credential(columns[at], cell):
+                    return True
+            name = _label(cell)
+            if name and at + 1 < len(cells):
+                value = cells[at + 1]
+                # A plain word counts only beside a row's own name; in the row
+                # of column names or further along it is usually another label.
+                named_row = at == 0 and not names_columns
+                if (named_row or _looks_like_a_value(value)) and (
+                    _cell_is_credential(name, value)
+                ):
+                    return True
+        if names_columns:
+            columns = {at: name for at, c in enumerate(cells) if (name := _label(c))}
+    return False
+
+
+def _in_a_table(text: str) -> bool:
+    lines = text.split("\n")
+    at = 1
+    while at < len(lines):
+        if "|" not in lines[at] or not _RULE_ROW.fullmatch(lines[at]):
+            at += 1
+            continue
+        end = at + 1
+        while end < len(lines) and "|" in lines[end]:
+            end += 1
+        rows = [_cells(line) for line in lines[at + 1 : end]]
+        if _table_has_credential(_cells(lines[at - 1]), rows):
+            return True
+        at = end
+    return False
+
+
 # --- entry points --------------------------------------------------------------
 
 
@@ -480,10 +648,16 @@ def _screen(text: str, line_rule) -> str | None:
         return "private_key"
     if rules._TOKEN_FORMATS.search(text):
         return "token_format"
-    for line in text.split("\n"):
+    lines = text.split("\n")
+    for index, line in enumerate(lines):
         if not _HINT.search(line):
             continue
-        found = _in_every_context(line) or line_rule(line)
+        found = _in_every_context(line)
+        if not found:
+            found = line_rule(line)
+            if found and line_rule is _code_line:
+                if _is_enumeration_member(lines, index):
+                    continue
         if found:
             return found
     return None
@@ -496,4 +670,9 @@ def find_in_code(text: str) -> str | None:
 def find_in_prose(text: str) -> str | None:
     if rules._KUBERNETES_SECRET.search(text):
         return "kubernetes_secret"
-    return _screen(text, _prose_line)
+    found = _screen(text, _prose_line)
+    if found:
+        return found
+    if "|" in text and _HINT.search(text) and _in_a_table(text):
+        return "credential_value"
+    return None
