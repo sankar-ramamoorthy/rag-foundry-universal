@@ -40,7 +40,7 @@ from src.core.evidence_service import fetch_orient_response
 logger = logging.getLogger(__name__)
 # Version of the browser-facing contract in the published OpenAPI artifact
 # (frontend/openapi/product.openapi.json). Bump it with any schema change.
-PRODUCT_API_VERSION = "0.14.0"
+PRODUCT_API_VERSION = "0.15.0"
 
 router = APIRouter(prefix="/product", tags=["product"])
 
@@ -245,6 +245,66 @@ async def list_repos():
                 )
                 for row in rows
             ]
+        )
+    except ProductFailure as exc:
+        return failure_response(exc)
+    except Exception:
+        return unexpected_failure_response()
+
+
+class ScreeningRecord(BaseModel):
+    """Spec 026 FR-014: versions, status and counts. Never content or paths."""
+
+    policy_version: str
+    implementation_version: str
+    status: Literal[
+        "incomplete",
+        "failed",
+        "completed_with_exclusions",
+        "completed_without_detections",
+    ]
+    eligible: int
+    screened: int
+    withheld: dict[str, int]
+    not_eligible: dict[str, int]
+    reused: int
+
+
+class RepoScreening(BaseModel):
+    repo_id: str
+    generation_id: str
+    # False means not screened, which says nothing about the content.
+    screened: bool
+    record: Optional[ScreeningRecord] = None
+
+
+@router.get(
+    "/repos/{repo_id}/screening", response_model=RepoScreening, responses=ERRORS
+)
+async def screening(repo_id: str, generation_id: str):
+    try:
+        _uuid_or_fail(repo_id=repo_id, generation_id=generation_id)
+        data = await _ingestion_json(f"/v1/repos/{repo_id}/screening")
+        if data.get("generation_status") != "ready" or not data.get("ingestion_id"):
+            raise ProductFailure(
+                "unavailable",
+                503,
+                "repository has no ready generation",
+                {"generation_status": str(data.get("generation_status"))},
+            )
+        if data["ingestion_id"] != generation_id:
+            raise ProductFailure(
+                "stale",
+                409,
+                "repository generation is not the requested generation",
+                {"current_generation_id": str(data["ingestion_id"])},
+            )
+        record = data.get("record")
+        return RepoScreening(
+            repo_id=repo_id,
+            generation_id=generation_id,
+            screened=record is not None,
+            record=record,
         )
     except ProductFailure as exc:
         return failure_response(exc)

@@ -3,7 +3,10 @@
 Additive and read-only. It grants nothing and no approval reads it (spec 031 is
 unaffected).
 
-## `GET /v1/product/repos/{repo_id}/screening`
+## `GET /v1/product/repos/{repo_id}/screening?generation_id=<uuid>`
+
+Amended in stage 5: `generation_id` is required, as on every other repository
+route of the product API, and another generation is `409` `stale`.
 
 `200` for a repository with a ready generation:
 

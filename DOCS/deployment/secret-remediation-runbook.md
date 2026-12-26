@@ -69,7 +69,9 @@ Write down counts, locations and which credentials to rotate.
 3. **Credential-bearing address:** delete the repository and ingest the clean
    address. This gives a new repository identifier, so approvals and references
    for the old one no longer apply. Do not re-key rows by hand.
-4. **Uploaded documents:** delete and upload a corrected version.
+4. **Uploaded documents:** no supported route deletes one. Its vectors can be
+   removed (`DELETE /v1/vectors/by-ingestion/{ingestion_id}`); its stored text
+   remains until such a route exists.
 5. **Logs, captures, artifacts, client transcripts:** remove or restrict.
 6. **Backups:** decide per backup whether to delete it or keep it restricted
    until it expires. A restore brings the data back; record that.

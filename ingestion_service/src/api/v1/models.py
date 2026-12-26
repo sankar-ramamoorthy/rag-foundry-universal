@@ -32,6 +32,19 @@ class IngestRequest(BaseModel):
     )
 
 
+class ScreeningRecord(BaseModel):
+    """#548 (spec 026 FR-014): versions, status and counts. Never content."""
+
+    policy_version: str
+    implementation_version: str
+    status: str
+    eligible: int
+    screened: int
+    withheld: Dict[str, int]
+    not_eligible: Dict[str, int]
+    reused: int
+
+
 class IngestResponse(BaseModel):
     """
     Response model for ingestion creation and status checks.
@@ -46,6 +59,15 @@ class IngestResponse(BaseModel):
         ...,
         description="Current ingestion status",
         examples=["accepted", "running", "completed"],
+    )
+
+    screening: Optional[ScreeningRecord] = Field(
+        default=None, description="Secret screening record; null if not screened"
+    )
+
+    reason: Optional[str] = Field(
+        default=None,
+        description="Why an uploaded document was refused by screening",
     )
 
 

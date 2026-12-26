@@ -42,7 +42,7 @@ def test_artifact_is_the_pinned_product_api(spec):
     digest = hashlib.sha256(
         ARTIFACT.read_bytes().replace(b"\r\n", b"\n")  # LF-normalised
     ).hexdigest()
-    assert spec["info"]["version"] == "0.14.0"
+    assert spec["info"]["version"] == "0.15.0"
     assert digest == PINNED.read_text().split()[0], (
         "the published product API changed: review the adapter against it, "
         "then update PRODUCT_API.sha256"
