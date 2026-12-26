@@ -88,8 +88,11 @@ A rule change made after seeing screened results is reported as a separate run.
   logged and ignored.
 - **Decision**: with any withheld file, remove them before completion and fail
   the run if that fails. Uses the existing delete-by-ingestion call.
-- **To verify in stage 3**: what a failed run leaves readable, since graph
-  persistence replaces nodes before completion.
+- **Verified in stage 3**: a failed run leaves the screened graph in place and
+  no current generation, so repository queries are refused. It does not remove
+  vectors an earlier unscreened generation stored: where their removal is what
+  failed, flat search can still return that text, as it could before the run.
+  Re-run the ingestion, or delete the repository.
 
 ## R6. Documents
 

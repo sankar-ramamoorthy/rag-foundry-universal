@@ -484,6 +484,25 @@ def record_structural_summary(ingestion_id: UUID, summary: Dict) -> None:
         session.commit()
 
 
+def record_screening(ingestion_id: UUID, record: Dict) -> None:
+    """Spec 026 FR-014: this generation's screening record."""
+    with SessionLocal() as session:
+        session.query(IngestionRequest).filter(
+            IngestionRequest.ingestion_id == ingestion_id,
+        ).update({"screening_record": record})
+        session.commit()
+
+
+def get_screening_record(ingestion_id: str) -> Optional[Dict]:
+    """The record of a generation, or None when it was not screened."""
+    with SessionLocal() as session:
+        return (
+            session.query(IngestionRequest.screening_record)
+            .filter(IngestionRequest.ingestion_id == ingestion_id)
+            .scalar()
+        )
+
+
 def get_structural_summary(ingestion_id: str) -> Optional[Dict]:
     """The generation-aggregate ORIENT facts recorded by
     record_structural_summary, or None if this generation predates #197 (no
