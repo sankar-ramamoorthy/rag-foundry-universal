@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 import pytest
-from mcp import StdioServerParameters
+from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from fake_foundry import GEN_ID, REPO_ID, approval_data
@@ -47,8 +47,6 @@ async def test_stdio_session_lists_and_calls_and_logs_nothing_sensitive(
             args=["-m", "foundry_mcp", "--approval", str(approval_file)],
         )
         async with stdio_client(params, errlog=errlog) as (read, write):
-            from mcp import ClientSession
-
             async with ClientSession(read, write) as session:
                 await session.initialize()
                 tools = (await session.list_tools()).tools
@@ -88,11 +86,20 @@ def run_cli(*args, env_extra=None):
     )
 
 
-def test_refuses_to_start_without_an_approval_record():
-    done = run_cli()
-    assert done.returncode == 2
-    assert done.stdout == ""  # nothing on the protocol channel
-    assert "approval" in done.stderr
+async def test_without_any_approval_it_starts_and_denies(tmp_path):
+    """User Story 1.1 (spec 031), replacing the pilot's refusal to start."""
+    env = {"XDG_CONFIG_HOME": str(tmp_path), "LOCALAPPDATA": str(tmp_path)}
+    server = StdioServerParameters(
+        command=sys.executable, args=["-m", "foundry_mcp"], env=env
+    )
+    async with stdio_client(server) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            assert len((await session.list_tools()).tools) == 9
+            result = await session.call_tool("open_repository", {})
+    assert result.is_error
+    assert result.structured_content["code"] == "approvals_invalid"
+    assert "foundry-mcp approve" in result.structured_content["recovery"]
 
 
 def test_refuses_to_start_with_an_incomplete_record(tmp_path):
@@ -130,8 +137,6 @@ async def test_stdio_store_session_offers_nine_tools_and_logs_nothing_sensitive(
             args=["-m", "foundry_mcp", "--store", str(path), "--alias", "httpx-dev"],
         )
         async with stdio_client(params, errlog=errlog) as (read, write):
-            from mcp import ClientSession
-
             async with ClientSession(read, write) as session:
                 await session.initialize()
                 tools = (await session.list_tools()).tools

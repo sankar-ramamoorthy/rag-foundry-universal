@@ -1,23 +1,67 @@
 # foundry-mcp
 
 A read-only [MCP](https://modelcontextprotocol.io) adapter over Foundry's supported
-product API (product API 0.12.0, ADR-059). It lets a local MCP client (Claude Code,
-Codex) explore **one approved repository at one approved generation** with six tools.
-It is a pilot: [spec 027](../specs/027-mcp-pilot-tools/spec.md),
+product API (ADR-059). It lets a local MCP client (Claude Code, Codex) explore
+**repositories you have approved, each at the generation you approved**, with nine
+tools. It is an external client of the product API, not a Foundry service: it reads
+no database, calls no model, and adds no Foundry endpoint. Design:
+[spec 027](../specs/027-mcp-pilot-tools/spec.md),
+[spec 028](../specs/028-mcp-structural-navigation/spec.md),
+[spec 031](../specs/031-mcp-approval-lifecycle/spec.md),
 [ADR-061](../DOCS/adr/ADR-061-mcp-adapter-architecture-and-evidence-boundary.md),
-issue #571. It is an external client of the product API, not a Foundry service: it
-reads no database, calls no model, and adds no Foundry endpoint.
+[ADR-063](../DOCS/adr/ADR-063-mcp-approval-lifecycle.md).
+
+## Set up
+
+```
+uv tool install --with-requirements https://raw.githubusercontent.com/sankar-ramamoorthy/rag-foundry-universal/foundry-mcp-v0.2.0/mcp_server/requirements.lock.txt \
+  "foundry-mcp @ git+https://github.com/sankar-ramamoorthy/rag-foundry-universal@foundry-mcp-v0.2.0#subdirectory=mcp_server"
+foundry-mcp install     # registers with every client found: Claude Code, Codex
+foundry-mcp approve     # asks what it needs, shows what you are approving
+```
+
+The `foundry-mcp-v0.2.0` tag is created when Phase 0 is accepted; until then, use a
+commit id in its place.
+
+The first `approve` asks where Foundry is, which repository, and where its content will
+go, then asks you to type the approval's name. No identifier is typed and no file is
+edited. Start a new client session once, after `install`; approvals made later apply to
+the running server on its next call.
+
+## Everyday use
+
+| To | Run |
+|---|---|
+| add a repository | `foundry-mcp approve <name>` |
+| renew after a new ingestion | `foundry-mcp approve <name>` (shows old and new commit) |
+| allow lookup, relationships and traces | `foundry-mcp approve <name> --structure` |
+| stop | `foundry-mcp revoke <name>` |
+| see what is approved, and what changed | `foundry-mcp list`, `foundry-mcp history` |
+| find out why something is refused | `foundry-mcp doctor` |
+
+A new approval is for the clients `install` registered, and its destination is the one
+of your last approval; both are shown before you confirm, and `--client`, `--any-client`
+and `--destination` change them. An existing approval keeps its own clients and
+destination until you change them. Anything that lets more out needs the name typed at a
+terminal; narrowing and revoking do not.
+
+Upgrading, or going back: the same `uv tool install` command with another tag and
+`--force`. Approvals are unchanged, and deploying Foundry does not change the adapter.
+
+## Tools
+
 
 | Tool | Reads | Notes |
 |---|---|---|
-| `open_repository` | `/readiness` | approved repo and generation, `still_current` |
+| `list_approved_repositories` | the approval store | the approvals this client can use; no request to Foundry |
+| `open_repository` | `/readiness` | an approved repo and generation, `still_current` |
 | `orient_repository` | `/orient` | counts, languages, services, manifests, gaps |
 | `find_files` | `/files` | glob over paths; **files, not symbols** |
 | `list_declarations` | `/declarations` | one file's declarations; partial coverage is not "empty" |
 | `read_source` | `/source` | exact text for a line range (at most 200 lines) |
-| `find_symbols` | `/symbols` | exact-name lookup of indexed code symbols (spec 028); needs `structural_metadata_approved` |
-| `get_relationships` | `/relationships` | the recorded direct typed edges around one exact entity (spec 028); needs `structural_metadata_approved` |
-| `trace_symbol` | `/trace` | a bounded first-discovery tree of recorded edges from one exact entity (spec 028); needs `structural_metadata_approved` |
+| `find_symbols` | `/symbols` | exact-name lookup of indexed code symbols (spec 028); needs `structure` |
+| `get_relationships` | `/relationships` | the recorded direct typed edges around one exact entity (spec 028); needs `structure` |
+| `trace_symbol` | `/trace` | a bounded first-discovery tree of recorded edges from one exact entity (spec 028); needs `structure` |
 
 `still_current` is generation currency within the approved repository ID. It does
 not say whether that ID has been superseded by another repository record; see the
@@ -49,8 +93,7 @@ an external dependency. There is no continuation: to go further, start a new tra
 from a node at the edge of the last one. An over-budget trace is refused with the
 largest `max_nodes` that fits, or says plainly that none does.
 
-Not in this increment: impact, retrieval, Ask, Investigate,
-repository listing, anything that writes.
+Not provided: impact, retrieval, Ask, Investigate, anything that writes.
 
 ## Before you use it: what you are approving
 
@@ -61,77 +104,53 @@ name. Review the exact checkout for credentials first (code screening is not yet
 complete, see issue #548). The adapter returns only what Foundry already holds as
 readable text, and withheld files stay withheld, but it cannot judge what is sensitive.
 
-## The approval record
+## Approvals
 
-A JSON file you own, **outside the repository**. The adapter will not start without it
-and every field except `commit_sha` and `structural_metadata_approved` is required.
+Approvals live in a per-user file: `~/.config/foundry-mcp/approvals.json` on Linux
+(or under `XDG_CONFIG_HOME`), `%LOCALAPPDATA%\foundry-mcp\approvals.json` on
+Windows. It is read on every call, and every change is logged beside it.
 
-```json
-{
-  "alias": "httpx-dev",
-  "repo_id": "<repository UUID>",
-  "generation_id": "<UUID of the generation you approve>",
-  "commit_sha": "<full source commit, optional>",
-  "disclosure_destination": "<the client and model destination you accept>",
-  "approved_at": "2026-12-23T09:00:00Z",
-  "foundry_origin": "http://<host>:<port>",
-  "structural_metadata_approved": false
-}
-```
+- **Not access control.** An approval limits what these tools return. It does not stop
+  anything from reading Foundry: the product API has no caller authentication (#208).
+- **The typed confirmation does not prove a person is there.** A process with your
+  operating-system rights can drive a terminal or write the file. The log is not
+  tamper-evident against the same user.
+- **Client names are reported by the client.** Binding prevents accidental reuse only.
+- **Approval is per generation.** Every new ingestion needs a new approval, even for the
+  same commit, because ingestion and screening behaviour can change. The adapter never
+  switches generation itself.
+- On Linux a file others can write is refused. On Windows only that it is a regular
+  file is checked.
+- Revoking applies from the next call. Evidence already delivered cannot be recalled.
 
-- `structural_metadata_approved` is optional and defaults to `false`. Symbol names, paths
-  and relationships are disclosure of their own, so `find_symbols` refuses (before any
-  request, with the same answer whatever was asked) unless you set it to `true`. It must
-  be a JSON boolean. The five original tools do not need it.
+## Running it by hand
 
-- `foundry_origin` is the one origin contacted: scheme, host and optional port only. It
-  has no default anywhere in this repository.
-- Approval is **per generation**. Every new ingestion needs a new approval, even for the
-  same commit, because ingestion and screening behaviour can change. When Foundry moves
-  on, calls stop with `approval_superseded`; review the new generation, edit the record,
-  restart the adapter, and open again. The adapter never switches generation itself.
-- Find the generation id with the product API's `/v1/product/repos/{repo_id}/readiness`.
+`foundry-mcp` serves the store over stdio; `--alias NAME` (repeatable) restricts it to
+some approvals and `--store PATH` uses another file. Stdout carries only protocol
+messages; logs go to stderr and never contain paths, source text, secrets or cursors.
 
-## Running it
+To see the tools without calling a model: `claude mcp list` then `/mcp` in Claude Code;
+for Codex, `codex app-server --stdio` with `mcpServerStatus/list`
+([observed](../DOCS/test_results/2026-12-23-571-t040-discovery.md)). Calling a tool
+through a client drives a model, which may be hosted: that is the disclosure you
+approved.
 
-```
-cd mcp_server
-uv sync --locked
-uv run --locked foundry-mcp --approval /path/to/approval.json
-```
+## Moving from the pilot
 
-The path may instead come from `FOUNDRY_MCP_APPROVAL`. The adapter speaks MCP over
-stdio: stdout carries only protocol messages; logs go to stderr and never contain
-paths, source text, secrets or cursors.
-
-### Claude Code
+The pilot ran from a source checkout with one hand-written record,
+`--approval FILE` (or `FOUNDRY_MCP_APPROVAL`). That still works unchanged. To move:
 
 ```
-claude mcp add foundry -- uv run --locked --project /path/to/rag-foundry-universal/mcp_server foundry-mcp --approval /path/to/approval.json
-claude mcp list
+foundry-mcp import /path/to/approval.json   # asks you to confirm; the file is not changed
+foundry-mcp install --replace               # replaces the registration named `foundry`
 ```
 
-### Codex
+`install` leaves a different registration named `foundry` alone unless you give
+`--replace`. A client with the pilot registered in one project's local scope keeps using
+it there until you remove it with that client's own command.
 
-```
-codex mcp add foundry -- uv run --locked --project /path/to/rag-foundry-universal/mcp_server foundry-mcp --approval /path/to/approval.json
-codex mcp list
-```
-
-Neither `mcp list` command lists tools, and neither asks a model anything. Observed
-(T040, [report](../DOCS/test_results/2026-12-23-571-t040-discovery.md)):
-
-- `claude mcp list` starts the server and shows `✔ Connected` (registration and
-  connectivity). To see the tools and their parameters without a model, open `/mcp` in an
-  interactive Claude Code session and select the server. Claude Code 2.1.357 shows the
-  optional parameters (`alias`, `limit`, `cursor`, `start_line`, `end_line`) with type
-  *unknown*: it does not resolve their `anyOf` with `null`. The schemas are valid.
-- `codex mcp list` shows configuration and enabled status only (Codex 0.179.0): it does not
-  start the adapter. Discovery without a model: `codex app-server --stdio`, then
-  `initialize`, `initialized`, and `mcpServerStatus/list` with `detail: toolsAndAuthOnly`.
-
-Calling a tool through a client drives a model, which may be hosted: that is the disclosure
-you approved above.
+To go back: register the pilot command again, as in
+[spec 027](../specs/027-mcp-pilot-tools/quickstart.md). The record was never modified.
 
 ## Limits and failures
 
@@ -149,7 +168,8 @@ you approved above.
   filters they were issued for, hold Foundry's own cursor (at most 4,096 characters), and
   are never issued unless the adapter can consume them.
 - A failure carries the adapter's `code`, Foundry's `upstream_code` when there was one,
-  and a recovery hint. Codes: `denied`, `approval_superseded`, `invalid_upstream`,
+  and a recovery hint. Codes: `denied`, `approval_superseded`, `approval_revoked`,
+  `approvals_invalid`, `invalid_upstream`,
   `budget_exceeded`, `timeout`, `transport_error`, `invalid_request`, `upstream`.
 - No retries; a per-request time limit; cancellation ends the request.
 
