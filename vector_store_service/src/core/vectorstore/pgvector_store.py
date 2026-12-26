@@ -2,15 +2,23 @@
 from __future__ import annotations
 from typing import Sequence, Iterable, List, Optional, Dict, Any
 import re
+import time
 import psycopg
 from psycopg import sql
 from psycopg.types.json import Jsonb
 import logging
 
+from src.core.vectorstore import search_stats
 from src.core.vectorstore.base import RetagResult, VectorStore
 from shared.models.vector import VectorRecord, VectorMetadata
 
 logging.basicConfig(level=logging.DEBUG)
+
+
+class SearchResults(List[VectorRecord]):
+    """Search hits, and whether they are known to be complete (#176)."""
+
+    search_status: str = search_stats.UNFILTERED
 
 
 class PgVectorStore(VectorStore):
@@ -34,6 +42,13 @@ class PgVectorStore(VectorStore):
     # good candidate set, not byte-exact result ordering guarantees.
     HNSW_ITERATIVE_SCAN = "relaxed_order"
     HNSW_MAX_SCAN_TUPLES = 20000
+
+    # Issue #176: the settings above do not help once deleted entries leave
+    # live rows unreachable in the graph, and the search can then return
+    # nothing while rows match. A short filtered result is therefore rerun as
+    # an exact query, under this limit. Provisional: see
+    # DOCS/test_results/2026-12-25-176-exact-search-fallback.md.
+    EXACT_FALLBACK_TIMEOUT_MS = 5000
 
     # WP-S4B (+ issue #64; WP-L6a added "language"): filter keys promoted
     # from JSONB to real indexed columns. The write path copies them out of
@@ -159,7 +174,7 @@ class PgVectorStore(VectorStore):
         query_vector: Sequence[float],
         k: int,
         metadata_filter: Optional[Dict[str, Any]] = None,
-    ) -> List[VectorRecord]:
+    ) -> SearchResults:
         """
         Search vector_chunks with optional metadata filtering.
         Uses cosine distance (<=>)  — correct for mxbai-embed-large and
@@ -174,6 +189,11 @@ class PgVectorStore(VectorStore):
         repo_id / doc_type / source_type filter on their typed columns
         (WP-S4B, extended by issue #64); every other key filters on the
         source_metadata JSONB as before.
+
+        A filtered search that returns fewer than `k` rows is rerun exactly,
+        with the same filter. ``search_status`` on the result says what
+        happened; after a timeout or an error it holds the index rows and
+        completeness is unknown.
         """
         if metadata_filter:
             conditions, filter_values = self._build_filter_conditions(
@@ -217,7 +237,7 @@ class PgVectorStore(VectorStore):
             )
             params = [query_vector, k]
 
-        results: List[VectorRecord] = []
+        started = time.perf_counter()
         with psycopg.connect(self._dsn) as conn:
             with conn.cursor() as cur:
                 # Transaction-scoped: applies only to this search.
@@ -241,24 +261,108 @@ class PgVectorStore(VectorStore):
                         ).format(tuples=sql.Literal(self.HNSW_MAX_SCAN_TUPLES))
                     )
                 cur.execute(search_sql, params)
-                for row in cur.fetchall():
-                    (vector, row_ingestion_id, chunk_id, chunk_index, chunk_strategy,
-                     chunk_text, source_metadata, provider, document_id, score) = row
-                    metadata = VectorMetadata(
-                        ingestion_id=row_ingestion_id,
-                        chunk_id=chunk_id,
-                        chunk_index=chunk_index,
-                        chunk_strategy=chunk_strategy,
-                        chunk_text=chunk_text,
-                        source_metadata=source_metadata,
-                        provider=provider,
-                        document_id=document_id,
-                        score=score,
-                    )
-                    results.append(VectorRecord(vector=vector, metadata=metadata))
+                results = self._search_rows(cur.fetchall())
+        index_ms = (time.perf_counter() - started) * 1000
+
+        if metadata_filter:
+            results = self._complete(
+                results, k, sorted(metadata_filter), where_clause, params, index_ms
+            )
         # relaxed_order HNSW does not guarantee distance order.
         results.sort(key=lambda r: (-r.metadata.score, str(r.metadata.chunk_id)))
         return results
+
+    @staticmethod
+    def _search_rows(rows) -> SearchResults:
+        results = SearchResults()
+        for row in rows:
+            (vector, row_ingestion_id, chunk_id, chunk_index, chunk_strategy,
+             chunk_text, source_metadata, provider, document_id, score) = row
+            metadata = VectorMetadata(
+                ingestion_id=row_ingestion_id,
+                chunk_id=chunk_id,
+                chunk_index=chunk_index,
+                chunk_strategy=chunk_strategy,
+                chunk_text=chunk_text,
+                source_metadata=source_metadata,
+                provider=provider,
+                document_id=document_id,
+                score=score,
+            )
+            results.append(VectorRecord(vector=vector, metadata=metadata))
+        return results
+
+    def _complete(
+        self,
+        found: SearchResults,
+        k: int,
+        filter_keys: List[str],
+        where_clause: sql.Composable,
+        params: List[Any],
+        index_ms: float,
+    ) -> SearchResults:
+        """Rerun a short filtered search exactly, and record what happened."""
+        observed: Dict[str, Any] = {
+            "k": k,
+            "index_rows": len(found),
+            "index_ms": index_ms,
+            "filter_keys": filter_keys,
+        }
+        results = found
+        if len(found) >= k:
+            results.search_status = search_stats.FULL
+        else:
+            started = time.perf_counter()
+            try:
+                results = self._exact_search(where_clause, params)
+                results.search_status = (
+                    search_stats.RECOVERED
+                    if len(results) > len(found)
+                    else search_stats.CONFIRMED
+                )
+            except psycopg.errors.QueryCanceled as exc:
+                results.search_status = search_stats.TIMEOUT
+                observed["error"] = type(exc).__name__
+            except psycopg.Error as exc:
+                # The type only: the message can quote the statement's values.
+                results.search_status = search_stats.ERROR
+                observed["error"] = type(exc).__name__
+            observed["fallback_ms"] = (time.perf_counter() - started) * 1000
+        search_stats.STATS.record(
+            results.search_status, returned_rows=len(results), **observed
+        )
+        return results
+
+    def _exact_search(
+        self, where_clause: sql.Composable, params: List[Any]
+    ) -> SearchResults:
+        """The same filtered search without the vector index: `+ 0` leaves an
+        ordering the index cannot serve. `params` are the index query's."""
+        search_sql = sql.SQL("""
+            WITH query AS (SELECT {qvec}::vector AS qvec)
+            SELECT vc.vector, vc.ingestion_id, vc.chunk_id,
+                   vc.chunk_index, vc.chunk_strategy,
+                   vc.chunk_text, vc.source_metadata, vc.provider, vc.document_id,
+                   1 - (vc.vector <=> query.qvec) AS score
+            FROM {schema}.vector_chunks vc, query
+            WHERE {where}
+            ORDER BY (vc.vector <=> query.qvec) + 0, vc.chunk_id, vc.chunk_index
+            LIMIT {limit}
+        """).format(
+            schema=sql.Identifier(self.SCHEMA),
+            where=where_clause,
+            qvec=sql.Placeholder(),
+            limit=sql.Placeholder(),
+        )
+        with psycopg.connect(self._dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    sql.SQL("SET LOCAL statement_timeout = {ms}").format(
+                        ms=sql.Literal(self.EXACT_FALLBACK_TIMEOUT_MS)
+                    )
+                )
+                cur.execute(search_sql, params)
+                return self._search_rows(cur.fetchall())
 
     def delete_by_ingestion_id(self, ingestion_id: str) -> None:
         # "vectors" is no longer written, but rows from before the F-15
