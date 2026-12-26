@@ -58,7 +58,7 @@ relative to the repository root. `ING` means `ingestion_service`.
 
 - [X] T027 Ingest both pinned commits with screening on in disposable containers; inspect and class every withheld file
 - [X] T028 With the rules frozen, run `judge.py` and `degradation.py` for both arms and time ingestion and workspace size
-- [ ] T029 Report under `DOCS/test_results/`; owner judges the losses before release
+- [X] T029 Report under `DOCS/test_results/`; owner judges the losses before release (2026-12-26: the owner accepted the observed intelligence loss and the 7% withholding rate; the [remaining detection gaps](/DOCS/test_results/2026-12-26-548-detection-gap-assessment.md) are assessed separately, and release is not approved)
 
 ## Dependencies
 
