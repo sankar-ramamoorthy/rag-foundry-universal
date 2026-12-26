@@ -4,14 +4,14 @@ Run on a Windows machine with `uv`, `git`, and Claude Code or Codex installed. I
 uses a made-up Foundry on the same machine, so nothing real is disclosed. Calls
 through a client drive its model; everything here before step 6 does not.
 
-The commit being accepted is `256f363e33124253688470f66cec50067140638c`.
+The commit being accepted is `1085e97ca68f64c2921d2fe2a0bdf63faad5f47f`.
 If `foundry-mcp` is not found after step 2: `uv tool update-shell`, then a new
 terminal.
 
-1. Start the stand-in, in its own terminal, from a checkout at `256f363e33124253688470f66cec50067140638c`:
+1. Start the stand-in, in its own terminal, from a checkout at `1085e97ca68f64c2921d2fe2a0bdf63faad5f47f`:
    `cd mcp_server; uv run python tests/stand_in.py`. Note the address it prints.
 2. In another terminal, install without the checkout:
-   `uv tool install --with-requirements https://raw.githubusercontent.com/sankar-ramamoorthy/rag-foundry-universal/256f363e33124253688470f66cec50067140638c/mcp_server/requirements.lock.txt "foundry-mcp @ git+https://github.com/sankar-ramamoorthy/rag-foundry-universal@256f363e33124253688470f66cec50067140638c#subdirectory=mcp_server"`
+   `uv tool install --with-requirements https://raw.githubusercontent.com/sankar-ramamoorthy/rag-foundry-universal/1085e97ca68f64c2921d2fe2a0bdf63faad5f47f/mcp_server/requirements.lock.txt "foundry-mcp @ git+https://github.com/sankar-ramamoorthy/rag-foundry-universal@1085e97ca68f64c2921d2fe2a0bdf63faad5f47f#subdirectory=mcp_server"`
 3. `foundry-mcp install` registers with each client found. If a server called
    `foundry` is already registered it is left alone and you are told.
 4. `foundry-mcp approve`, and answer: the stand-in's address, `httpx`, a

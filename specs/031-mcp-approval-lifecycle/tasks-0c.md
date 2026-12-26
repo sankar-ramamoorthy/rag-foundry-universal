@@ -93,3 +93,12 @@ mandatory before the complete Phase 0 release is accepted.
   pilot first, so it works at `256f363` without this fix.
 - The [Windows walkthrough](windows-walkthrough.md) is pinned to that commit; its
   stand-in steps were run through on Linux.
+
+## Re-pinned to the release commit (2026-12-26, at `1085e97`)
+
+- Both walkthroughs now install `1085e97`, the commit to be deployed, accepted and
+  tagged. Its adapter differs from `256f363` by the `install` advice fix above.
+- The released install from GitHub at `1085e97` passed the model-free walkthrough
+  25 of 25 against isolated services built from `1085e97`.
+- The owner's walkthroughs, the timings and the tag are still outstanding.
+
