@@ -50,9 +50,9 @@ relative to the repository root. `ING` means `ingestion_service`.
 
 ## Stage 5: routes and documentation (FR-012, FR-015; SC-006)
 
-- [ ] T024 [US4] Contract tests for the record on both routes, including unscreened generations, in `rag_orchestrator/tests/`
-- [ ] T025 [US4] Add the read route and status field, and update `mcp_server/tests/contract/PRODUCT_API.sha256`
-- [ ] T026 [P] [US3] Document what is detected, what is not and what to do after a miss, in `DOCS/deployment/`; add the short note to ADR-039
+- [X] T024 [US4] Contract tests for the record on both routes, including unscreened generations, in `rag_orchestrator/tests/`
+- [X] T025 [US4] Add the read route and status field, and update `mcp_server/tests/contract/PRODUCT_API.sha256`
+- [X] T026 [P] [US3] Document what is detected, what is not and what to do after a miss, in `DOCS/deployment/`; add the short note to ADR-039
 
 ## Stage 6: evidence (SC-004; FR-013)
 

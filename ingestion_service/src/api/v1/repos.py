@@ -102,6 +102,12 @@ def get_repo_generation(repo_id: str):
     return RepoGenerationResponse(**db_utils.get_repo_generation_snapshot(repo_id))
 
 
+@router.get("/repos/{repo_id}/screening")
+def get_repo_screening(repo_id: str):
+    """The secret screening record of the serving generation (#548)."""
+    return db_utils.get_screening_snapshot(repo_id)
+
+
 @router.get("/repos/{repo_id}/compose-snapshot")
 async def get_repo_compose_snapshot(
     repo_id: str,

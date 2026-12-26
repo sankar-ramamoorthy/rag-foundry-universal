@@ -57,5 +57,17 @@ def completed(tree, *, reused: int) -> dict:
     )
 
 
+def refusal_reason(source_type: str, status: str, record: Any) -> str | None:
+    """Why screening refused an uploaded document, from the server-written
+    record only."""
+    if source_type != "file" or status != "failed" or not isinstance(record, dict):
+        return None
+    if record.get("status") == "failed":
+        return "screening_failed"
+    if record.get("withheld", {}).get("credential_detected"):
+        return "credential_detected"
+    return None
+
+
 def is_completed(record: Any) -> bool:
     return isinstance(record, dict) and record.get("status") in COMPLETED

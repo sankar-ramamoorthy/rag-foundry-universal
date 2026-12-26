@@ -1134,6 +1134,9 @@ def test_screening_keeps_a_withheld_file_out_of_every_generation(
         assert _holding(repo_id, needle) == clean, needle
     assert any(cid.startswith("keep.py") for cid in embedded)
     record = row.screening_record
+    served = api.db_utils.get_screening_snapshot(repo_id)
+    assert served["record"] == record
+    assert served["ingestion_id"] == str(first)
     assert record["status"] == "completed_with_exclusions"
     assert record["withheld"] == {"credential_detected": 1}
     assert (record["eligible"], record["screened"], record["reused"]) == (3, 3, 0)

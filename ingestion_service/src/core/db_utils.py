@@ -642,6 +642,28 @@ def get_repo_generation_snapshot(repo_id: str) -> Dict:
         return result
 
 
+def get_screening_snapshot(repo_id: str) -> Dict:
+    """Spec 026 FR-015: the serving generation and its screening record, read
+    in one snapshot."""
+    deadline = monotonic() + get_settings().GRAPH_EXPORT_TIMEOUT_SECONDS
+    with read_snapshot(SessionLocal) as session:
+        _remaining_export_time(session, deadline)
+        generation = _read_generation(session, repo_id, deadline)
+        record = None
+        if generation["generation_status"] == "ready":
+            record = (
+                session.query(IngestionRequest.screening_record)
+                .filter(IngestionRequest.ingestion_id == generation["ingestion_id"])
+                .scalar()
+            )
+        return {
+            "repo_id": repo_id,
+            "ingestion_id": generation["ingestion_id"],
+            "generation_status": generation["generation_status"],
+            "record": record,
+        }
+
+
 def get_graph_size_for_repo(
     repo_id: str,
     expected_generation_id: Optional[str] = None,

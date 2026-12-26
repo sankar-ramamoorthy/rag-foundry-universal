@@ -15,6 +15,11 @@ related:
 > formalized the phased artifact-level embedding architecture this ADR
 > proposed. Kept for historical rationale; not current decision status.
 
+> [!note] Reuse condition added by spec 026 (#548)
+> With secret screening on, an artifact's vectors are reused only from a
+> generation that was itself screened, in addition to the existing conditions.
+> See [spec 026](/specs/026-secret-screening/spec.md), FR-021.
+
 # 📘 ADR-039
 
 ## **ADR-039: Code Artifact Embedding Strategy for Repository Ingestion**

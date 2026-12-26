@@ -335,6 +335,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/product/repos/{repo_id}/screening": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Screening */
+        get: operations["screening_v1_product_repos__repo_id__screening_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/product/repos/{repo_id}/source": {
         parameters: {
             query?: never;
@@ -1543,6 +1560,16 @@ export interface components {
              */
             to_path?: string | null;
         };
+        /** RepoScreening */
+        RepoScreening: {
+            /** Generation Id */
+            generation_id: string;
+            record?: components["schemas"]["ScreeningRecord"] | null;
+            /** Repo Id */
+            repo_id: string;
+            /** Screened */
+            screened: boolean;
+        };
         /** ReportedTokens */
         ReportedTokens: {
             /** Completion Tokens */
@@ -1569,6 +1596,35 @@ export interface components {
             requested: string;
             /** Resolved Model */
             resolved_model: string;
+        };
+        /**
+         * ScreeningRecord
+         * @description Spec 026 FR-014: versions, status and counts. Never content or paths.
+         */
+        ScreeningRecord: {
+            /** Eligible */
+            eligible: number;
+            /** Implementation Version */
+            implementation_version: string;
+            /** Not Eligible */
+            not_eligible: {
+                [key: string]: number;
+            };
+            /** Policy Version */
+            policy_version: string;
+            /** Reused */
+            reused: number;
+            /** Screened */
+            screened: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "incomplete" | "failed" | "completed_with_exclusions" | "completed_without_detections";
+            /** Withheld */
+            withheld: {
+                [key: string]: number;
+            };
         };
         /** Selection */
         Selection: {
@@ -3088,6 +3144,93 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProductRelationships"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Requested Range Not Satisfiable */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductErrorResponse"];
+                };
+            };
+        };
+    };
+    screening_v1_product_repos__repo_id__screening_get: {
+        parameters: {
+            query: {
+                generation_id: string;
+            };
+            header?: never;
+            path: {
+                repo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepoScreening"];
                 };
             };
             /** @description Bad Request */
