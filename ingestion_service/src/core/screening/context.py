@@ -22,7 +22,8 @@ from typing import Iterator
 from src.core.screening import rules
 
 _HINT = re.compile(
-    r"(?i)pass|pwd|secret|token|key|credential|sig|auth|://|-----BEGIN"
+    r"(?i)pass|pwd|secret|token|key|credential|sig|auth|curl|mysql|mariadb|://"
+    r"|-----BEGIN"
 )
 _WEBHOOK = re.compile(
     r"hooks\.slack\.com/services/T[A-Za-z0-9]{6,16}/B[A-Za-z0-9]{6,16}"
@@ -167,10 +168,38 @@ def _literal_is_credential(name: str, value: str) -> bool:
         return False
     if value.isdigit():
         return kind == "password"
+    if _is_status_word(name, value):
+        return False
     return not (
         _is_placeholder(value)
         or _is_url_component(name, value)
         or _is_name_of_thing(name, value)
+    )
+
+
+def _is_status_word(name: str, value: str) -> bool:
+    """`PASS = "pass"` beside `FAIL = "fail"`: an outcome, not a password."""
+    return _parts(name) == ["pass"] and value.lower() in ("pass", "passed", "passing")
+
+
+# --- values that only stand for one -------------------------------------------
+
+# Used where a literal would otherwise be read as written: comments, commands,
+# headers and addresses (2026-12-26). `your-api-key` and `YOUR_TOKEN` say what
+# to put there; `changeme` still does not.
+_STAND_IN = re.compile(
+    r"(?i:(?:my[-_])?your[-_][A-Za-z0-9_-]{1,64}|[A-Za-z0-9_-]{1,64}[-_]here)"
+    r"|(?:[A-Z]{1,20}_){0,6}(?:PASSWORD|PASS|TOKEN|SECRET|KEY|PAT)"
+    r"(?:_[A-Z]{1,20}){0,3}"
+)
+
+
+def _is_stand_in(value: str) -> bool:
+    return (
+        rules._REFERENCE in value
+        or value.startswith("$")
+        or _is_placeholder(value)
+        or _STAND_IN.fullmatch(value) is not None
     )
 
 
@@ -217,15 +246,27 @@ _QUERY = re.compile(
 )
 
 
-def _in_every_context(line: str) -> str | None:
-    if _WEBHOOK.search(line):
-        return "webhook_address"
+def _in_an_address(line: str) -> str | None:
+    """A password, or a token alone, in the user information of an address."""
     for match in rules._URL_PASSWORD.finditer(line):
         value = match.group(1)
         if value == rules._REFERENCE or _is_placeholder(value):
             continue
         if not _is_illustrative_address(line, match):
             return "url_password"
+    for match in rules._URL_TOKEN.finditer(line):
+        if rules._is_url_token(match["user"]) and not _is_stand_in(match["user"]):
+            return "url_credential"
+    return None
+
+
+def _in_every_context(line: str) -> str | None:
+    if _WEBHOOK.search(line):
+        return "webhook_address"
+    if found := _in_an_address(line):
+        return found
+    if _in_a_command(line):
+        return "credential_value"
     for match in _QUERY.finditer(line):
         name, value = match["name"].lower(), match["value"]
         if _is_placeholder(value):
@@ -236,6 +277,50 @@ def _in_every_context(line: str) -> str | None:
         elif name in ("key", "auth") and not _IDENTIFIER.fullmatch(value):
             return "url_credential"
     return None
+
+
+# --- commands and headers ----------------------------------------------------
+
+_ARGUMENT = r"(?P<password>[^\s\"'`\\]{1,512})"
+_COMMANDS = tuple(
+    re.compile(pattern)
+    for pattern in (
+        r"(?<![\w-])curl[ \t][^\n]{0,512}?(?<![\w-])"
+        r"(?:-[A-Za-z]{0,6}u[ \t]{0,8}|--(?:proxy-)?user(?:[ \t]{1,8}|=))"
+        r"[\"']?(?P<user>[^\s:\"']{1,256}):" + _ARGUMENT,
+        # `-p` joined to its value; with a space it is a database name
+        r"(?<![\w-])(?:mysql|mysqldump|mysqladmin|mariadb)[ \t]"
+        r"[^\n|;&]{0,512}?(?<=[ \t])-p[\"']?(?![0-9.]{1,45}:\d)" + _ARGUMENT,
+        r"(?<![\w-])sshpass[ \t]{1,8}(?:-[A-Za-oq-z]{1,8}[ \t]{1,8}){0,4}"
+        r"-p[ \t]{0,8}[\"']?" + _ARGUMENT,
+    )
+)
+_BEARER = re.compile(
+    r"(?i)(?<![\w-])authorization[\"'`]?[ \t]{0,8}[:=,][ \t]{0,8}[\"'`]?"
+    r"[ \t]{0,4}bearer[ \t]{1,8}(?P<token>[A-Za-z0-9._~+/=-]{8,1024})"
+)
+_USER_PLACES = frozenset({"user", "username"})
+
+
+def _in_a_command(line: str) -> bool:
+    """A literal credential given to curl, mysql or sshpass, or sent as a
+    bearer token."""
+    for pattern in _COMMANDS:
+        for match in pattern.finditer(line):
+            password = match["password"]
+            user = match.groupdict().get("user") or ""
+            if user.lower() in _USER_PLACES and (
+                password.lower() in _PASSWORD_PLACE_WORDS
+            ):
+                continue  # `user:password`: says where they go
+            if not _is_stand_in(password):
+                return True
+    for match in _BEARER.finditer(line):
+        token = match["token"]
+        generated = any(c.isdigit() for c in token) and any(c.isalpha() for c in token)
+        if generated and not _is_stand_in(token):
+            return True
+    return False
 
 
 # --- source code -------------------------------------------------------------
@@ -266,7 +351,16 @@ _CODE_PATTERNS = tuple(
     for pattern in (
         # assignment, keyword argument, dictionary entry, comparison
         _NAME + r"(?:[\"'`]?[ \t]{0,4}\])?[\"'`]?" + _ANNOTATION
-        + r"[ \t]{0,64}(?::=|=>|===|==|=|:)[ \t]{0,64}" + _WRAPPER + _VALUE,
+        + r"[ \t]{0,64}(?::=|=>|===|==|=|:)[ \t]{0,64}(?:\([ \t]{0,4})?"
+        + _WRAPPER + _VALUE,
+        # a setter or builder call given the value itself
+        r"(?<![A-Za-z0-9])set_?(?P<name>[A-Za-z]\w{0,64})\([ \t]{0,4}" + _VALUE
+        + r"(?=[ \t]{0,4}[),])",
+        r"\.(?P<name>password|passwd|passphrase|secret|client_secret|clientSecret"
+        r"|token|api_key|apiKey)\([ \t]{0,4}" + _VALUE + r"(?=[ \t]{0,4}\))",
+        # a name and its value passed as two arguments
+        r"(?:\.put|\.putIfAbsent|setProperty|Map\.entry)\([ \t]{0,4}"
+        r"[\"'](?P<name>[A-Za-z_][\w.-]{0,128})[\"'][ \t]{0,4},[ \t]{0,4}" + _VALUE,
         # the default of a lookup by name
         r"(?:getenv|environ\.get|\.get|env|config|getOrDefault|setdefault"
         r"|getProperty)\([ \t]{0,4}[\"'](?P<name>[A-Za-z_][\w.-]{0,128})[\"']"
@@ -290,6 +384,16 @@ _CODE_FLAG = re.compile(
     r"(?P<joined>=|[ \t]{1,16})(?P<bare>[^\s\"'`,)\]]{1,512})"
     r"|(?:=|[ \t]{1,16})(?P<quoted>" + _LITERAL + r")"
     r"|[\"'`][ \t]{0,16},[ \t]{0,16}(?P<item>" + _LITERAL + r"))"
+)
+# `Map.of(…)` and `dict([…])` hold any number of name and value pairs.
+_PAIRS_CALL = re.compile(r"(?<![\w.])(?:Map\.of\(|dict\([ \t]{0,4}[\[(])")
+_PAIR = re.compile(
+    r"[\"'](?P<name>[A-Za-z_][\w.-]{0,128})[\"'][ \t]{0,4},[ \t]{0,4}" + _VALUE
+)
+# A numeric password needs no quotes.
+_DIGITS = re.compile(
+    _NAME + r"(?:[\"'`]?[ \t]{0,4}\])?[\"'`]?" + _ANNOTATION
+    + r"[ \t]{0,64}(?::=|=>|===|==|=|:)[ \t]{0,64}(?P<digits>\d{4,32})(?![\w.])"
 )
 _STRING = re.compile(_LITERAL)
 # Connection strings and settings written inside one string.
@@ -361,7 +465,13 @@ def _assigned_in_code(line: str) -> bool:
                 continue
             if _literal_is_credential(name, value):
                 return True
-    return False
+    if _PAIRS_CALL.search(line):
+        for match in _PAIR.finditer(line):
+            if _literal_is_credential(match["name"], _unquoted(match["value"])):
+                return True
+    return any(
+        _kind(match["name"]) == "password" for match in _DIGITS.finditer(line)
+    )
 
 
 # `PASSWORD: "password",` among `TEXT: "text",`: a list of kinds, not a secret.
@@ -480,13 +590,16 @@ def _prose_values(line: str) -> Iterator[tuple[str, str, str, str]]:
             yield match.group(1), match.group(2), " ", marked[match.end():]
 
 
-def _is_wording(kind: str, content: str, separator: str, rest: str) -> bool:
+def _is_wording(name: str, content: str, separator: str, rest: str) -> bool:
     """An unquoted value that is documentation: a type, the next label, or the
     first word of a sentence. Only a type is wording under a password name."""
     if _TYPE_EXPRESSION.match(content):
         return True
-    if separator != ":" or kind == "password":
+    if separator != ":" or _kind(name) == "password":
         return False
+    # "Second pass: resolution": a bare `pass` before a word is prose.
+    if _parts(name) == ["pass"] and content.rstrip(".,").isalpha():
+        return True
     if _NEXT_LABEL.fullmatch(content):
         return bool(rest.strip())
     return bool(_PLAIN_WORD.fullmatch(content) and _MORE_WORDS.match(rest))
@@ -512,7 +625,7 @@ def _prose_is_credential(name: str, value: str, separator: str, rest: str) -> bo
             return False  # a variable passed on under its own name
         if content == name.replace("-", "_").upper():
             return False
-        if _is_wording(kind, content, separator, rest):
+        if _is_wording(name, content, separator, rest):
             return False
     elif kind != "password" and _is_sentence(content):
         return False
@@ -531,6 +644,89 @@ def _prose_line(line: str) -> str | None:
         if _prose_is_credential(name, value, separator, rest):
             return "credential_value"
     return None
+
+
+# --- comments and docstrings --------------------------------------------------
+
+# A string, so that a marker inside one is passed over, or a comment marker.
+_PYTHON_COMMENT = re.compile(_LITERAL + r"|(?P<comment>#(?![\[!]))")
+_C_COMMENT = re.compile(
+    _LITERAL + r"|(?P<comment>//|/\*|^[ \t]{0,64}\*(?=[ \t]))"
+)
+_PYTHON_TOKEN = re.compile(r'"""|\'\'\'|"(?:[^"\\\n]|\\.){0,1024}"'
+                           r"|'(?:[^'\\\n]|\\.){0,1024}'|#")
+
+
+def _docstring_text(lines: list[str]) -> dict[int, str]:
+    """The text each line holds inside a triple-quoted Python string."""
+    inside, found = "", {}
+    for index, line in enumerate(lines):
+        at = 0
+        while True:
+            if inside:
+                end = line.find(inside, at)
+                found[index] = line[at:] if end < 0 else line[at:end]
+                if end < 0:
+                    break
+                inside, at = "", end + 3
+                continue
+            match = _PYTHON_TOKEN.search(line, at)
+            if not match or match.group() == "#":
+                break
+            if match.group() in ('"""', "'''"):
+                inside = match.group()
+            at = match.end()
+    return found
+
+
+def _comment_text(line: str, python: bool) -> str:
+    for match in (_PYTHON_COMMENT if python else _C_COMMENT).finditer(line):
+        if match["comment"] is not None:
+            return line[match.end() :]
+    return ""
+
+
+def _reads_as_a_reference(value: str) -> bool:
+    """`db_password`, `newToken`, `config.api_key`: the name of the thing."""
+    if not re.fullmatch(r"[A-Za-z_]\w{0,64}(?:\.[A-Za-z_]\w{0,64}){0,6}", value):
+        return False
+    last = value.rsplit(".", 1)[-1]
+    return len(_parts(last)) > 1 and _kind(last) is not None
+
+
+_ENDS_THE_LINE = re.compile(
+    r"[ \t]{0,8}(?:[),;.]|\*/|-->|#.{0,256}|//.{0,256})?[ \t]{0,8}"
+)
+
+
+def _in_a_comment(text: str) -> bool:
+    """An unquoted value in a comment or docstring (a quoted one is found by
+    the code patterns). It counts when it is written as a value: assigned with
+    ``=``, or looking like one, or ending the line after a password name."""
+    if not _HINT.search(text):
+        return False
+    text = rules._resolve_references(_EMPHASIS.sub("", text))
+    for name, value, separator, rest in _prose_values(text):
+        if value[:1] in "\"'" or not _prose_is_credential(name, value, separator, rest):
+            continue
+        content = value.strip().rstrip(".,:")
+        if (
+            _is_stand_in(content)
+            or _reads_as_a_reference(content)
+            or content.lower() in _CELL_WORDS
+            or content.lower() == name.lower()
+        ):
+            continue
+        assigned = separator != ":"
+        ends = _ENDS_THE_LINE.fullmatch(rest) is not None
+        if _kind(name) == "password":
+            if ends or _looks_like_a_value(content):
+                return True
+        elif (assigned and ends) or (
+            len(content) >= 8 and any(c.isdigit() for c in content)
+        ):
+            return True
+    return False
 
 
 # --- tables ------------------------------------------------------------------
@@ -641,8 +837,25 @@ def _in_a_table(text: str) -> bool:
 
 # --- entry points --------------------------------------------------------------
 
+_JOINED_LINES = 8
 
-def _screen(text: str, line_rule) -> str | None:
+
+def _logical(lines: list[str], index: int) -> str:
+    """The line with what continues it: an argument or value wrapped after an
+    opening parenthesis, or a command continued with a backslash."""
+    line = lines[index]
+    for following in lines[index + 1 : index + _JOINED_LINES]:
+        ended = line.rstrip()
+        if ended.endswith("("):
+            line = ended + following.lstrip()
+        elif ended.endswith("\\"):
+            line = ended[:-1] + " " + following.lstrip()
+        else:
+            break
+    return line
+
+
+def _screen(text: str, line_rule, comment_of=None) -> str | None:
     text = text.lstrip("\ufeff").replace(rules._REFERENCE, " ")
     if rules._PRIVATE_KEY.search(text):
         return "private_key"
@@ -650,21 +863,32 @@ def _screen(text: str, line_rule) -> str | None:
         return "token_format"
     lines = text.split("\n")
     for index, line in enumerate(lines):
-        if not _HINT.search(line):
+        whole = _logical(lines, index)
+        if not _HINT.search(whole):
             continue
-        found = _in_every_context(line)
+        found = _in_every_context(whole)
         if not found:
-            found = line_rule(line)
+            found = line_rule(whole)
             if found and line_rule is _code_line:
                 if _is_enumeration_member(lines, index):
                     continue
+        if not found and comment_of and _in_a_comment(comment_of(index, line)):
+            found = "credential_value"
         if found:
             return found
     return None
 
 
-def find_in_code(text: str) -> str | None:
-    return _screen(text, _code_line)
+def find_in_code(text: str, *, python: bool = True) -> str | None:
+    lines = text.split("\n")
+    docstrings = _docstring_text(lines) if python and _HINT.search(text) else {}
+
+    def comment_of(index: int, line: str) -> str:
+        if index in docstrings:
+            return docstrings[index]
+        return _comment_text(line, python)
+
+    return _screen(text, _code_line, comment_of)
 
 
 def find_in_prose(text: str) -> str | None:
