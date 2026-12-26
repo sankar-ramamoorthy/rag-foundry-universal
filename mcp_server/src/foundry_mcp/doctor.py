@@ -141,11 +141,14 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     path = host.store_path(args.store)
     report.ok("adapter", f"version {__version__}")
     store = None
-    try:
-        store = read_store(path)
-        report.ok("store", f"{path}, revision {store.revision}")
-    except StoreError as exc:
-        report.problem("store", f"{path}: {exc}; every call is refused")
+    if not path.exists():
+        report.note("store", f"{path}: nothing approved yet: `foundry-mcp approve`")
+    else:
+        try:
+            store = read_store(path)
+            report.ok("store", f"{path}, revision {store.revision}")
+        except StoreError as exc:
+            report.problem("store", f"{path}: {exc}; every call is refused")
     _check_log(report, path, store)
     if args.approval:
         _check_legacy(report, args.approval)

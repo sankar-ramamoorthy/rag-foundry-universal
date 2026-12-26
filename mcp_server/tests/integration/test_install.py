@@ -252,3 +252,9 @@ def test_doctor_checks_the_registrations(commands):
     del commands.tools.servers["codex"]
     assert commands.run("doctor") == 1
     assert "missing or different" in commands.output
+
+
+def test_a_fresh_install_is_not_a_problem(commands):
+    commands.run("install")
+    assert commands.run("doctor") == 0
+    assert "nothing approved yet" in commands.output
