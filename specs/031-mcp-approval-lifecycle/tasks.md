@@ -43,7 +43,7 @@ work is in `mcp_server/` plus one CI job. ADR-061 and ADR-063 govern.
 
 ## Phase 1: Setup
 
-- [ ] T001 Add job `mcp-server-windows` to `.github/workflows/ci.yml` on `windows-latest`, running `uv run --locked pytest tests/unit/test_host.py tests/unit/test_store.py -q` in `mcp_server` (brought forward from 0c so platform code is never unverified; the full Windows run stays in 0c)
+- [X] T001 Add job `mcp-server-windows` to `.github/workflows/ci.yml` on `windows-latest`, running `uv run --locked pytest tests/unit/test_host.py tests/unit/test_store.py -q` in `mcp_server` (brought forward from 0c so platform code is never unverified; the full Windows run stays in 0c)
 - [X] T002 [P] Extend `mcp_server/tests/fake_foundry.py` so one `FakeFoundry` serves several repositories, each with its own id, current generation, files and readiness; existing single-repository behaviour and existing tests unchanged
 - [X] T003 [P] Add `store_data()` and `store_entry()` builders to `mcp_server/tests/store_helpers.py`, following [data-model.md](data-model.md)
 
@@ -109,7 +109,7 @@ work is in `mcp_server/` plus one CI job. ADR-061 and ADR-063 govern.
 - [X] T026 [P] Write `mcp_server/tests/integration/test_no_writes.py`: run every tool, successfully and failing, and assert the store directory's names, bytes and modification times are unchanged (FR-001, SC-S1)
 - [X] T027 [P] Write `mcp_server/tests/integration/test_failure_table.py`: one test per row of the FR-050 table, asserting code, `upstream_code` and next step, and that no failure carries an unapproved identifier or commit (FR-050, FR-054, SC-U6)
 - [X] T028 [P] Add a `--store` stdio session to `mcp_server/tests/integration/test_stdio.py` as a new test: nine tools, nothing planted in the log (spec 027 FR-028)
-- [ ] T029 Run `uv run --locked pytest tests -q` and confirm that no existing test was edited (`git diff origin/main -- mcp_server/tests` shows only new tests, new helpers, T002 and T028), then record in this file the counts and the Windows job result (SC-S5)
+- [X] T029 Run `uv run --locked pytest tests -q` and confirm that no existing test was edited (`git diff origin/main -- mcp_server/tests` shows only new tests, new helpers, T002 and T028), then record in this file the counts and the Windows job result (SC-S5)
 
 ## Traceability
 
@@ -193,9 +193,12 @@ to T028.
   `runtime` fixture) and `fake_foundry.py` (T002).
 - Disabling the final re-check, client binding, the generation check or the
   unknown-field rule each made tests fail.
-- **T001 is open, and so Windows is unverified.** The job was written but could
-  not be pushed: the agent's GitHub token has no `workflow` scope. T029's
-  Windows result and completion criteria 1 and 2 wait for it.
+- **T001, 2026-12-26**: `mcp-server-windows` was added once the token had
+  `workflow` scope, and passed on Windows Server 2025 at `4a50797`: `test_host.py`
+  and `test_store.py`, 100 passed, 7 skipped (the POSIX-only tests). The same two
+  files on Linux: 107 passed. All eight CI jobs passed on that commit.
+- **T029, 2026-12-26**, after merging `main`: 926 passed, 12 skipped. The only
+  changes to existing test files are T002, T012, T028 and the `runtime` fixture.
 - **Owner ruling, 2026-12-25**: the Windows verification requirement stays. Once
   it passes, Phase 0a is completed and work proceeds toward Phase 0b.
 
