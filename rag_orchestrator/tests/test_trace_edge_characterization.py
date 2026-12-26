@@ -164,7 +164,8 @@ def test_external_target_is_a_hop_and_a_gap_and_costs_node_allowance():
     result = _trace(graph, A)
     assert {h.canonical_id for h in result.hops} == {ext, B}
     assert [g.canonical_id for g in result.gaps] == [ext]
-    assert "unresolved external" in result.gaps[0].reason  # no state, no label split
+    # #548: never "external" (spec 028 FR-050); a withheld target is named.
+    assert "unresolved symbol or module" in result.gaps[0].reason  # no state
 
 
 def test_placeholders_sort_before_code_and_can_exhaust_the_node_allowance():

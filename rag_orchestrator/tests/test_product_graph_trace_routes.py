@@ -298,7 +298,7 @@ def test_a_real_response_validates_against_the_published_schema(world):
         get(CALLER1, max_depth=1, max_nodes=1).json(),
     ):
         validator.validate(body)
-    assert artifact["info"]["version"] == "0.14.0"
+    assert artifact["info"]["version"] == "0.15.0"
 
 
 FIXTURES = Path(__file__).resolve().parents[2] / "frontend" / "fixtures" / "product"

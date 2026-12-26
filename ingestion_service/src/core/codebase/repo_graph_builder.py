@@ -12,6 +12,7 @@ from pathlib import Path
 import hashlib
 import logging
 import os
+from typing import Iterable
 import re
 
 from src.core.codebase.graph_assembler import GraphAssembler
@@ -199,9 +200,15 @@ class _PythonExtractorProxy:
 
 class RepoGraphBuilder:
 
-    def __init__(self, repo_root: Path, ingestion_id: str):
+    def __init__(
+        self, repo_root: Path, ingestion_id: str, *,
+        withheld: Iterable[str] = (),
+    ):
         self.repo_root = repo_root
         self.ingestion_id = ingestion_id
+        # #548: paths screening left out. Only the path is known here; it keeps
+        # imports of those modules internal and project roots in place.
+        self.withheld = frozenset(withheld)
         crate_roots = self._discover_crate_roots()
         python_roots = self._discover_python_project_roots()
         if crate_roots or python_roots:
@@ -238,6 +245,10 @@ class RepoGraphBuilder:
                 continue
             if rel_dir not in ("", "."):
                 roots.append(rel_dir)
+        for path in self.withheld:
+            parent, _, name = path.rpartition("/")
+            if parent and name in PYTHON_PROJECT_MARKERS and parent not in roots:
+                roots.append(parent)
         return tuple(sorted(roots))
 
     def _discover_crate_roots(self) -> dict:
@@ -276,15 +287,19 @@ class RepoGraphBuilder:
             except Exception:
                 pass
             crate_roots[rel_dir] = crate_name
+        for path in sorted(self.withheld):
+            parent, _, name = path.rpartition("/")
+            if name == "Cargo.toml":  # its own name is unread: the directory's
+                crate_roots[parent] = Path(parent).name or "crate"
         return crate_roots
 
     def build(self) -> RepoGraph:
         extracted_files: list[tuple[str, ExtractionResult]] = []
         # Issue #196 (R3/T022): SHA-256 of each file's raw bytes, keyed by
         # relative_path -- the incremental reuse gate's content fingerprint.
-        # Hashed independently of the decoded `source` used for extraction
-        # (read_text applies universal-newline translation), so the hash
-        # reflects the file's actual on-disk bytes, not a re-encoded copy.
+        # Hash and text come from one read (#548, FR-020): the hash is of the
+        # on-disk bytes, and `source` is those bytes with the same universal-
+        # newline translation Path.read_text applies.
         content_hashes: dict[str, str] = {}
 
         for file_path in self._walk_repo():
@@ -299,7 +314,11 @@ class RepoGraphBuilder:
 
             try:
                 raw_bytes = file_path.read_bytes()
-                source = file_path.read_text(encoding="utf-8")
+                source = (
+                    raw_bytes.decode("utf-8")
+                    .replace("\r\n", "\n")
+                    .replace("\r", "\n")
+                )
                 result = extractor.extract(source)
             except Exception:
                 continue
@@ -308,7 +327,10 @@ class RepoGraphBuilder:
             extracted_files.append((relative_path, result))
 
         graph = self.assembler.assemble(
-            self.repo_root, self.ingestion_id, extracted_files
+            self.repo_root, self.ingestion_id, extracted_files,
+            withheld_paths=sorted(
+                p for p in self.withheld if Path(p).suffix in EXTRACTORS
+            ),
         )
         # File-level nodes have canonical_id == relative_path (no #symbol
         # suffix, ADR-031); not every file necessarily produces one (e.g. an

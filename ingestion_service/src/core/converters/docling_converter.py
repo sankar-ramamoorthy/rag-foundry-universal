@@ -63,6 +63,11 @@ class DoclingConverter:
         pdf_pipeline_options = PdfPipelineOptions()
         pdf_pipeline_options.do_ocr = True
         pdf_pipeline_options.do_table_structure = True
+        # #548 (FR-017): unscreened content stays in this process. These are
+        # Docling's defaults, stated so that a new default cannot change it.
+        pdf_pipeline_options.enable_remote_services = False
+        pdf_pipeline_options.allow_external_plugins = False
+        pdf_pipeline_options.do_picture_description = False
         pdf_pipeline_options.table_structure_options = TableStructureOptions(
             do_cell_matching=True
         )

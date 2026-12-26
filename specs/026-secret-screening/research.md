@@ -88,8 +88,11 @@ A rule change made after seeing screened results is reported as a separate run.
   logged and ignored.
 - **Decision**: with any withheld file, remove them before completion and fail
   the run if that fails. Uses the existing delete-by-ingestion call.
-- **To verify in stage 3**: what a failed run leaves readable, since graph
-  persistence replaces nodes before completion.
+- **Verified in stage 3**: a failed run leaves the screened graph in place and
+  no current generation, so repository queries are refused. It does not remove
+  vectors an earlier unscreened generation stored: where their removal is what
+  failed, flat search can still return that text, as it could before the run.
+  Re-run the ingestion, or delete the repository.
 
 ## R6. Documents
 
@@ -98,8 +101,11 @@ A rule change made after seeing screened results is reported as a separate run.
   and stored.
 - **Decision**: screen extracted text before any chunking; fixed reason codes
   for extraction failures.
-- **To verify in stage 4**: that Docling's configuration enables no remote
-  service, asserted by a test.
+- **Verified in stage 4** (Docling 2.77.0): `enable_remote_services`,
+  `allow_external_plugins`, `do_picture_description` and every backend's remote
+  and local fetch flags default to off. The converter now states the first
+  three, and a test asserts them. Docling still downloads its model weights on
+  first use; no document content is sent.
 
 ## R7. Workspaces
 
@@ -116,3 +122,37 @@ A rule change made after seeing screened results is reported as a separate run.
 - **Rejected**: `ingestion_metadata`, which holds client-supplied metadata for
   documents, so a caller could claim to be screened; `structural_summary`, which
   documents do not have.
+
+## R10. Settled during implementation (stage 1)
+
+R9 names three cases that are not credentials. The planted corpus needed these
+further judgements. Each reads only the matched line, and each is open to the
+owner's review.
+
+- **Read from somewhere else** (FR-004), in prose: a value shaped as a call or a
+  lookup (`get_token()`, `settings.API_KEY`), or a name passed on under itself
+  (`api_key=api_key`).
+- **Ordinary documentation**, in prose only, unquoted values only: a first word
+  that opens a sentence (`Token: see below`) when more words follow, and a type
+  name (`password: str`). `password: changeme` stays a credential.
+- **Usage lines**: `--token TOKEN`, and `--token` followed by a sentence word.
+- **Placeholder forms**: a leading `Bearer`, `Basic` or `Token` is set aside
+  before the value is judged; bind markers (`?`, `:name`, `$1`); a short prefix
+  and mask (`sk-...`).
+- **Added detection**: `DB_PASS`, `SMTP_PASS` and similar, in code and prose.
+
+Known misses, to be stated in the stage 5 documentation:
+
+- in code, an unquoted value in a comment or docstring;
+- a value on the line after its name;
+- positional arguments, such as `set_password("...")`;
+- a credential in a table cell or a CSV column, named only by the column
+  header or the neighbouring cell (found in stage 4; matters most for
+  spreadsheets);
+- a password that reads as a variable reference (`$Word`), a type name, or a
+  sentence opener followed by more words;
+- a real secret written as a route-like path under a token or key name, or as a
+  plain word under a name that reads as a field name.
+
+Known false positive: a label under a credential name in code, such as
+`password: "Password"`.

@@ -2,7 +2,7 @@
 title: "Secret screening evaluation protocol (#548, stage 0)"
 date: 2026-12-25
 type: evaluation
-status: draft
+status: accepted
 tags: [evaluation, security, screening, issue-548, mealie]
 related:
   - "[Secret screening specification](/specs/026-secret-screening/spec.md)"
@@ -12,9 +12,13 @@ related:
 
 # Secret screening evaluation protocol
 
-**Status: for the owner's approval.** Implementation of spec 026 does not start
-until the owner approves this question set, judging rule and pinned commits
-(plan stage 0). Nothing is screened yet.
+**Status: approved by the owner and frozen on 2026-12-25, before any screening
+was implemented.** Nothing is screened yet.
+
+**What this suite is: a targeted development regression evaluation.** The
+questions were chosen knowing which files the prediction withheld, and FR-025's
+cases were prompted by matches in these repositories. It is **not** independent
+held-out validation evidence and must not be reported as such.
 
 ## Question
 
@@ -29,12 +33,14 @@ What evidence does withholding whole files remove from repository intelligence?
 - Judge: [judge.py](/DOCS/evaluations/548-screening/judge.py).
 - Graph loss: [degradation.py](/DOCS/evaluations/548-screening/degradation.py).
 
-After approval, a change to any of these is a dated amendment made before the
-screened arm is run.
+A change to any of these is a dated amendment made before the screened arm is
+run. [FROZEN.sha256](/DOCS/evaluations/548-screening/FROZEN.sha256) records the
+questions, expected evidence and both scripts; `tests/test_548_frozen_evaluation.py`
+fails if they change.
 
-## Questions for review
+## Questions
 
-Full paths are in `questions.json`. Implementation waits for the owner's review.
+Full paths are in `questions.json`.
 
 ### Mealie
 
@@ -98,8 +104,13 @@ used to choose questions. It is not the implementation.
 | Code files withheld | 40 (3.1%) | 41 (5.6%) |
 | Of those, not tests | 15 | 9 |
 | Markdown files withheld | 5 of 50 | 12 of 575 |
+| Call relationships lost | **14%** | 13% |
 | Call relationships, net change | -9% | -13% |
 | Questions reachable / partial / lost | 2 / 5 / 2 | 2 / 5 / 1 |
+
+**Correction recorded 2026-12-25:** Mealie loses **14%** of its call
+relationships. The 9% reported earlier is the net figure: calls retargeted to
+placeholders offset part of the loss.
 
 What this suggests, to be checked in stage 6:
 
@@ -138,7 +149,8 @@ own, as the predicted list shows:
 A call or import from a stored file into a withheld file is not dropped. It is
 retargeted to an `EXTERNAL_SYMBOL` or `EXTERNAL_MODULE` placeholder, so the
 graph then describes the repository's own code as external. Stage 3 must report
-these as a consequence of withholding.
+these as a consequence of withholding, and must not present a withheld internal
+target as a positively established external dependency (spec 028 FR-050).
 
 ## Isolation
 
@@ -148,10 +160,14 @@ planted corpus (spec 026 research R9). The categories of FR-025 were prompted by
 matches seen in these repositories during planning, so their results for those
 cases are not independent evidence that the rules generalise.
 
-## Owner ruling and remaining decision
+## Owner rulings, 2026-12-25
 
-Ruled 2026-12-25: no blanket exemptions for words such as `token` or for URL
-paths; detection judges context (FR-025); a detected credential still withholds
-the whole file.
-
-To decide: approve the 17 questions, the judging rule and the pinned commits.
+- No blanket exemptions for words such as `token` or for URL paths; detection
+  judges context (FR-025). A detected credential still withholds the whole file.
+- An explicit placeholder such as `<your-password>` does not withhold on that
+  basis alone. A generic literal such as `token` is assessed in context.
+  `changeme` used as a password or credential is detected. Ordinary
+  documentation and URL path components are not detected for their words alone.
+  Configuration screening keeps its protections.
+- The 17 questions, expected evidence, judging rule and pinned commits are
+  approved as a targeted development regression suite, not held-out validation.
