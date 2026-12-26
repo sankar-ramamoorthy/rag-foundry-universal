@@ -82,24 +82,32 @@ class Stop(Exception):
     pass
 
 
+async def search_evidence(query: str, repo: str, generation: str):
+    assembled, plan, *_ = await service.prepare_rag_evidence(
+        query, repo, service._new_trace_id()
+    )
+    result = {
+        "repo_id": repo,
+        "generation_id": plan["generation_id"],
+        "trace_id": plan["trace_id"],
+        "passages": [
+            {**row, "text": chunk["text"]}
+            for row, chunk in zip(
+                plan["final_context_manifest"], assembled.chunks, strict=True
+            )
+        ],
+    }
+    if plan.get("search_incomplete"):
+        # #176: present only when the search did not finish.
+        result["search_incomplete"] = plan["search_status"]
+    return result
+
+
 async def dispatch(request: Request, action: Action):
     repo, generation = str(request.repo_id), str(request.generation_id)
     await service._verify_generation(repo, generation)
     if isinstance(action, Search):
-        assembled, plan, *_ = await service.prepare_rag_evidence(
-            action.query, repo, service._new_trace_id()
-        )
-        result = {
-            "repo_id": repo,
-            "generation_id": plan["generation_id"],
-            "trace_id": plan["trace_id"],
-            "passages": [
-                {**row, "text": chunk["text"]}
-                for row, chunk in zip(
-                    plan["final_context_manifest"], assembled.chunks, strict=True
-                )
-            ],
-        }
+        result = await search_evidence(action.query, repo, generation)
     elif isinstance(action, Orient):
         result = await evidence_service.fetch_orient_response(repo)
         result = {**result, "generation_id": result.get("ingestion_id")}

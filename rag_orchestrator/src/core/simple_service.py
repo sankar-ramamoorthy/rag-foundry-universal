@@ -38,6 +38,7 @@ from rag_orchestrator.src.retrieval.traversal_planner import (
     TraversalConstraints,
 )
 from src.core.reranker import rerank_chunks
+from src.core.search_completeness import is_unfinished
 from rag_orchestrator.src.retrieval.codebase_utils import canonical_id_from_metadata
 
 logger = logging.getLogger(__name__)
@@ -55,6 +56,10 @@ class SimpleRAGResult(BaseModel):
     # core/service.py's RAGResult.reranked for the full rationale --
     # this is the non-graph document-RAG path's counterpart).
     reranked: bool = False
+    # #176: the vector service's report on the seed search. See
+    # core/search_completeness.py for what False does and does not mean.
+    search_status: Optional[str] = None
+    search_incomplete: bool = False
 
 
 async def run_simple_rag(  # noqa: C901 - decompose with WP-S8 retrieval work
@@ -97,7 +102,9 @@ async def run_simple_rag(  # noqa: C901 - decompose with WP-S8 retrieval work
         try:
             resp = await client.post(search_url, json=payload)
             resp.raise_for_status()
-            raw_results = resp.json().get("results", [])
+            body = resp.json()
+            raw_results = body.get("results", [])
+            search_status = body.get("search_status")
         except Exception as e:
             logger.error("Vector search failed: %s", e)
             raise HTTPException(status_code=500, detail=str(e))
@@ -288,4 +295,6 @@ async def run_simple_rag(  # noqa: C901 - decompose with WP-S8 retrieval work
         model_alias=result.get("model_alias"),
         fallback_from=result.get("fallback_from"),
         reranked=rerank_active,
+        search_status=search_status,
+        search_incomplete=is_unfinished(search_status),
     )

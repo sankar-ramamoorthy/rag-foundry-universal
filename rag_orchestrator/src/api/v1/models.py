@@ -143,6 +143,11 @@ class SimpleRAGResponse(BaseModel):  # Updated name
     fallback_from: Optional[str] = None
     # WP-S8: whether the reranker actually ran for this response.
     reranked: bool = False
+    # #176: search_incomplete=True means the exact check of the seed search
+    # did not finish, so an empty or short result does not show that nothing
+    # else matches. False is not a claim that retrieval was complete.
+    search_status: Optional[str] = None
+    search_incomplete: bool = False
 
 
 # --- TRACE / IMPACT (issue #198) ---

@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing import List, Dict, Any, Optional
 import logging
 
+from src.core.vectorstore import search_stats
 from src.core.vectorstore.pgvector_store import PgVectorStore
 from src.core.config import get_vector_store
 from shared.models.vector import VectorRecord, VectorMetadata
@@ -156,11 +157,19 @@ async def similarity_search(
                     },
                 }
                 for r in results
-            ]
+            ],
+            # #176: tells "nothing more matches" apart from "could not check".
+            "search_status": getattr(results, "search_status", None),
         }
     except Exception as e:
         logger.error(f"Error searching vectors: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/search-stats")
+async def search_statistics():
+    """#176: fallback frequency, outcomes, rows and latency since start."""
+    return search_stats.STATS.snapshot()
 
 
 @router.delete("/by-ingestion/{ingestion_id}")

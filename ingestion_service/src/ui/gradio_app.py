@@ -243,6 +243,17 @@ def _model_line(data: dict) -> str:
     return line
 
 
+def _search_note(data: dict) -> str:
+    """#176: an unfinished search must not read as "nothing found"."""
+    plan = data.get("retrieval_plan") or {}
+    if not (data.get("search_incomplete") or plan.get("search_incomplete")):
+        return ""
+    return (
+        "⚠️ The vector search did not finish: matching content may be missing, "
+        "and finding nothing does not show that nothing matches.\n\n"
+    )
+
+
 def _evidence_line(data: dict) -> str:
     if not data.get("model_used"):
         return ""
@@ -345,7 +356,7 @@ def submit_rag_query(
         data = response.json()
 
         answer = data.get("answer", "")
-        answer = _overview_controls_note(data, query_mode) + answer
+        answer = _search_note(data) + _overview_controls_note(data, query_mode) + answer
         sources = data.get("sources", [])
         formatted_sources = "\n".join(f"• {s}" for s in sources)
 
@@ -383,7 +394,7 @@ def submit_simple_rag_query(
         )
         response.raise_for_status()
         data = response.json()
-        answer = data.get("answer", "")
+        answer = _search_note(data) + data.get("answer", "")
         sources = data.get("sources", [])
         formatted_sources = "\n".join(f"• {s}" for s in sources)
         return (
