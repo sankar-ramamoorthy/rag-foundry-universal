@@ -43,7 +43,7 @@ verified as a whole.
 - [X] T009 Tests for `doctor` in `mcp_server/tests/integration/test_doctor.py`: each check of FR-053, no unapproved generation or commit printed, restriction and client view, legacy unknown fields (ruling OD3)
 - [X] T010 Implement `mcp_server/src/foundry_mcp/doctor.py`
 - [X] T011 Test in `mcp_server/tests/integration/test_revoke_running.py` that a running server refuses the next call after `revoke` returns (SC-U5)
-- [ ] T012 Run the whole `mcp_server` suite; record the counts and the Linux and Windows job results here
+- [X] T012 Run the whole `mcp_server` suite; record the counts and the Linux and Windows job results here
 
 ## Traceability
 
@@ -85,3 +85,14 @@ verified as a whole.
   answers have the expected form. See the plan's note on 0c.
 - **Confirmation** needs both input and output to be a terminal, and the
   approval's name typed in full.
+
+## Implementation record (2026-12-26)
+
+- Linux: `uv run --locked pytest tests -q` in `mcp_server`: 995 passed, 12
+  skipped (0a: 926).
+- Windows Server 2025 at `90ec4be`: the host, store, audit and writer tests,
+  118 passed, 8 skipped. The command tests run on Windows from 0c.
+- No existing test function was edited. `fake_foundry.py` gained a
+  repository-list route and configurable gaps.
+- The commands were driven in a real pseudo-terminal against the fake server over
+  local HTTP. Not verified against a real Foundry.
