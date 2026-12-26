@@ -14,8 +14,8 @@ related:
 
 Screening looks for likely credentials in repository files and uploaded
 documents before anything of them is stored. **It is implemented but not
-released:** its evaluation on real repositories is not finished, so leave it off
-until the release is announced.
+released:** activation is not approved while detection gaps are open, so leave it
+off until the release is announced.
 
 **It cannot find every credential.** A record that says nothing was detected
 means the rules found nothing, not that the content holds no secret.
@@ -81,7 +81,17 @@ as `changeme`, **are** withheld.
   opener followed by more words.
 - A real secret written as a route-like path under a token or key name, or as a
   plain word under a name that reads as a field name.
+- In a command or header: `curl -u user:password`, `mysql -pVALUE`,
+  `sshpass -p`, `Authorization: Bearer`.
+- A token as the user name of a URL, and `AccountKey=` in text.
+- In code, a numeric password, and the names `encryption_key`, `signing_key`,
+  `account_key` and a bare `pass`.
+- In an uploaded YAML or JSON file, a `name`/`value` pair or a value on the line
+  after its name, which a repository file would be withheld for.
 - A credential in a form the rules do not know.
+
+The [gap assessment](/DOCS/test_results/2026-12-26-548-detection-gap-assessment.md)
+says which of these should be closed before release.
 
 ## What happens to a finding
 
