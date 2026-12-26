@@ -1207,3 +1207,41 @@ def test_screening_fails_the_run_when_old_vectors_cannot_be_removed(
     assert row.screening_record["status"] == "incomplete"
     # The repository is not served rather than served with the old text in it.
     assert api.db_utils.resolve_current_generation(repo_id) is None
+
+
+def test_screening_refuses_an_uploaded_document_without_leaving_rows(monkeypatch):
+    from src.api.v1 import ingest
+
+    _screening(monkeypatch, True)
+    ingestion_id = uuid.uuid4()
+    with get_sessionmaker()() as s:
+        StatusManager(s).create_request(
+            ingestion_id=ingestion_id, source_type="file", metadata={},
+        )
+    try:
+        ingest.background_ingest_file(
+            ingestion_id=ingestion_id,
+            file_bytes=f"# Setup\n\nPASSWORD={SCREEN_SECRET}\n".encode(),
+            filename="setup.md", content_type="text/markdown", metadata={},
+        )
+        row = _request_row(ingestion_id)
+        assert row.status == "failed"
+        assert row.ingestion_metadata["error"] == "credential_detected"
+        assert row.screening_record["withheld"] == {"credential_detected": 1}
+        with get_sessionmaker()() as s:
+            for table, column in (
+                ("document_nodes", "ingestion_id::text"),
+                ("vector_chunks", "ingestion_id::text"),
+            ):
+                count = s.execute(
+                    text(
+                        f"SELECT count(*) FROM ingestion_service.{table} "
+                        f"WHERE {column} = :id"
+                    ),
+                    {"id": str(ingestion_id)},
+                ).scalar()
+                assert count == 0, table
+    finally:
+        with get_sessionmaker()() as s:
+            s.query(IngestionRequest).filter_by(ingestion_id=ingestion_id).delete()
+            s.commit()

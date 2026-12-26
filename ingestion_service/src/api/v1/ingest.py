@@ -15,6 +15,7 @@ from src.core.ingestion_jobs import submit_ingestion
 from src.core.ingestion_ownership import AdmissionBusy
 from src.core.http_vectorstore import HttpVectorStore
 from src.core.config import get_settings
+from src.core.document_screening import DocumentRefused, DocumentScreening
 from shared.embedders.factory import get_embedder
 from src.core.ocr.ocr_factory import get_ocr_engine
 from src.core.extractors.pdf import PDFExtractor
@@ -107,6 +108,7 @@ def _ingest_pdf_pymupdf(
     filename: str,
     ingestion_id: UUID,
     doc_type: str,
+    screening: DocumentScreening,
 ) -> None:
     """
     PyMuPDF fallback for PDF ingestion.
@@ -116,6 +118,7 @@ def _ingest_pdf_pymupdf(
     artifacts = pdf_extractor.extract(
         file_bytes=file_bytes, source_name=filename
     )
+    screening.check("\n".join(a.text or a.ocr_text or "" for a in artifacts))
     graph = DocumentGraphBuilder().build(artifacts)
     chunks = PDFChunkAssembler().assemble(graph)
     if not chunks:
@@ -134,9 +137,12 @@ def background_ingest_file(  # noqa: C901 - refactor tracked by pipeline-factory
     *, ingestion_id: UUID, file_bytes: bytes,
     filename: str, content_type: str, metadata: dict
 ):
+    # Off until settings are read: nothing has been extracted before then.
+    screening = DocumentScreening(ingestion_id, enabled=False)
     try:
         # #161: setup and the first status write can fail too.
         settings = get_settings()
+        screening.enabled = settings.SECRET_SCREENING_ENABLED
         provider = settings.EMBEDDING_PROVIDER
         pipeline = _build_pipeline(provider)
 
@@ -163,6 +169,7 @@ def background_ingest_file(  # noqa: C901 - refactor tracked by pipeline-factory
         ocr_provider = metadata.get("ocr_provider")
         with SessionLocal() as session:
             StatusManager(session).mark_running(ingestion_id)
+        screening.start()
 
         # ------------------------------------------------------------------
         # PDF — Docling primary, PyMuPDF fallback
@@ -183,16 +190,20 @@ def background_ingest_file(  # noqa: C901 - refactor tracked by pipeline-factory
                         f"IS6: {filename} → {len(markdown_text)} chars Markdown "
                         f"→ MarkdownSectionExtractor"
                     )
+                    screening.check(markdown_text)
                     pipeline.run_with_sections(
                         source=markdown_text,
                         ingestion_id=str(ingestion_id),
                         filename=filename,
                         doc_type=doc_type,
                     )
+                except DocumentRefused:
+                    raise  # a refusal is not a conversion failure
                 except Exception as docling_exc:
                     logger.warning(
                         f"⚠️ IS6: Docling failed for {filename} "
-                        f"({docling_exc}) — falling back to PyMuPDF"
+                        f"({screening.reason(docling_exc)}) — falling back "
+                        "to PyMuPDF"
                     )
                     _ingest_pdf_pymupdf(
                         pipeline=pipeline,
@@ -200,6 +211,7 @@ def background_ingest_file(  # noqa: C901 - refactor tracked by pipeline-factory
                         filename=filename,
                         ingestion_id=ingestion_id,
                         doc_type=doc_type,
+                        screening=screening,
                     )
             else:
                 logger.info(f"📄 IS6: PyMuPDF path (Docling disabled): {filename}")
@@ -209,6 +221,7 @@ def background_ingest_file(  # noqa: C901 - refactor tracked by pipeline-factory
                     filename=filename,
                     ingestion_id=ingestion_id,
                     doc_type=doc_type,
+                    screening=screening,
                 )
 
         # ------------------------------------------------------------------
@@ -225,6 +238,7 @@ def background_ingest_file(  # noqa: C901 - refactor tracked by pipeline-factory
                 raise RuntimeError(
                     "No extractable text found in uploaded Markdown file"
                 )
+            screening.check(text)
             pipeline.run_with_sections(
                 source=text,
                 ingestion_id=str(ingestion_id),
@@ -250,6 +264,7 @@ def background_ingest_file(  # noqa: C901 - refactor tracked by pipeline-factory
                 f"IS4: {filename} → {len(markdown_text)} chars Markdown "
                 f"→ MarkdownSectionExtractor"
             )
+            screening.check(markdown_text)
             pipeline.run_with_sections(
                 source=markdown_text,
                 ingestion_id=str(ingestion_id),
@@ -275,6 +290,7 @@ def background_ingest_file(  # noqa: C901 - refactor tracked by pipeline-factory
                 f"IS5: {filename} → {len(markdown_text)} chars Markdown "
                 f"→ flat chunking"
             )
+            screening.check(markdown_text)
             pipeline.run(
                 text=markdown_text,
                 ingestion_id=str(ingestion_id),
@@ -296,6 +312,7 @@ def background_ingest_file(  # noqa: C901 - refactor tracked by pipeline-factory
             )
             if not text.strip():
                 raise RuntimeError("No extractable text found in uploaded file")
+            screening.check(text)
             pipeline.run(
                 text=text,
                 ingestion_id=str(ingestion_id),
@@ -319,9 +336,10 @@ def background_ingest_file(  # noqa: C901 - refactor tracked by pipeline-factory
             logger.warning(f"⚠️ Summary dispatch failed: {e}")
 
     except Exception as exc:
+        reason = screening.reason(exc)
         with SessionLocal() as session:
-            StatusManager(session).mark_failed(ingestion_id, error=str(exc))
-        logger.error(f"❌ Background ingestion failed: {ingestion_id} - {exc}")
+            StatusManager(session).mark_failed(ingestion_id, error=reason)
+        logger.error(f"❌ Background ingestion failed: {ingestion_id} - {reason}")
 
 
 # -----------------------------
