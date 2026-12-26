@@ -592,7 +592,54 @@ directory with an empty `.env`, use `--no-env-resolution`, or reduce it to
 the non-secret facts (services, port host addresses, volume targets, network
 membership) before sharing.
 
+## Database schema and migrations (#191)
+
+`ingestion_service` and `vector_store_service` start only when the database is at
+exactly the migration head their build carries
+([ADR-064](/DOCS/adr/ADR-064-migration-aware-deployment.md)). A database behind
+or ahead makes them exit at startup with a `SchemaMismatch` line naming both
+revisions. That covers a manual `up`, a restart and a rollback, not only the
+release script.
+
+A release that carries a migration is one command:
+
+```bash
+bash scripts/prod-refresh.sh --ref <sha-or-tag> --release <label> --deploy --migrate
+```
+
+In order, it checks the database before building; builds; stops the running
+application services; dumps the database to `<repo-parent>/dbbackup/`
+(`--backup-dir`) and checks the dump can be read; runs `alembic upgrade head`;
+checks the head; then deploys and verifies as usual. Without `--migrate`, the
+script stops before building and names the pending revisions. `--check --migrate`
+validates a release that has a pending migration without touching the database.
+
+**The first release that carries this gate** must be run from its own checkout,
+because the script that starts is the one already checked out:
+
+```bash
+git fetch --tags origin && git checkout --detach <sha-or-tag>
+bash scripts/prod-refresh.sh --ref <sha-or-tag> --release <label> --deploy --migrate
+```
+
+The same applies whenever a release changes the script itself. Containers keep
+running their built images during the checkout.
+
+Assumption: one operator at a time. Nothing locks out a migration run by hand
+while the script runs. An ingestion running when services stop is interrupted, as
+in any deploy, and is marked failed at the next start.
+
+### When something fails
+
+| Failure | State afterwards | What to do |
+| --- | --- | --- |
+| Backup cannot be written or read | Nothing migrated; services that were running are restarted | Fix the cause (usually space), run again |
+| `alembic upgrade` fails | One transaction, so the database is unchanged; services that were running are restarted | Fix the migration; the backup is kept |
+| New services fail after a good upgrade | Database at the new head | Roll back (below), or fix forward |
+
 ## Deployment sequence
+
+This is the manual form of what the script does.
 
 ```bash
 git fetch --tags origin
@@ -605,6 +652,9 @@ export RELEASE_VERSION=prod-YYYY-MM-DD
 
 docker compose -f docker-compose.yml -f docker-compose.prod.yml config
 docker compose -f docker-compose.yml -f docker-compose.prod.yml build
+# Only when the release carries a migration: stop the application services and
+# back up the database first, then
+docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --no-deps ingestion_service uv run --no-sync alembic upgrade head
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
 
@@ -617,7 +667,7 @@ Before `up -d`, classify and record whether the release requires:
 - vector re-embedding
 - configuration changes
 
-Back up the database before schema-changing releases. Never use
+Back up the database before schema-changing releases (`--migrate` does it). Never use
 `docker compose down -v` or recreate `./volumes/ingestion-db` during normal
 deploys.
 
@@ -704,7 +754,8 @@ absolute vs. relative Postgres volume source path. The script also re-executes i
 copy on startup, so the `git checkout` step can never rewrite the running script file out from
 under itself mid-run.
 
-The script deliberately never: runs `docker compose down -v`, runs database migrations, triggers
+The script deliberately never: runs `docker compose down -v`, runs database migrations without
+`--migrate`, downgrades a database, triggers
 repo re-ingestion, creates or pushes a git tag, chooses which ref to deploy, or decides whether a
 refresh is safe or warranted. Those stay explicit human decisions — the operator always passes
 `--ref`, and the "Deployment cadence" gate above is judged by a person before the script runs, not
@@ -712,7 +763,31 @@ by the script itself.
 
 ## Rollback
 
-For ordinary code rollback:
+If the release being rolled back **carried a migration**, the older code will not
+start on the newer schema (releases made before the schema gate do not check and
+must not be relied on to work there). Downgrade first, **before** building
+anything older, while the images still hold the newer migrations. Back up first:
+a downgrade can drop data. The release record gives the exact command.
+
+```bash
+export GIT_SHA=rollback BUILD_DATE=rollback   # the prod override requires both
+docker compose -f docker-compose.yml -f docker-compose.prod.yml stop ingestion_service vector_store_service llm_service rag_orchestrator gradio
+docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --no-deps ingestion_service uv run --no-sync alembic downgrade <revision-before-the-release>
+```
+
+To restore the backup instead, keeping the replaced database until you are
+satisfied:
+
+```bash
+export GIT_SHA=restore BUILD_DATE=restore
+docker compose -f docker-compose.yml -f docker-compose.prod.yml stop ingestion_service vector_store_service llm_service rag_orchestrator gradio
+pg() { docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T postgres "$@"; }
+pg psql -U ingestion_user -d postgres -c "ALTER DATABASE ingestion_db RENAME TO ingestion_db_replaced"
+pg createdb -U ingestion_user ingestion_db
+pg pg_restore -U ingestion_user -d ingestion_db --exit-on-error < <backup.dump>
+```
+
+Then roll the code back:
 
 ```bash
 git checkout <previous-prod-sha>
@@ -723,9 +798,6 @@ export RELEASE_VERSION=rollback-YYYY-MM-DD
 docker compose -f docker-compose.yml -f docker-compose.prod.yml build
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
-
-If an incompatible DB migration was applied, rollback requires restoring the
-pre-migration DB backup or an explicitly reviewed downgrade path.
 
 Application rollback and corpus re-ingestion are separate operations. Do not
 automatically re-ingest repositories, rebuild graph state, or re-embed vectors as

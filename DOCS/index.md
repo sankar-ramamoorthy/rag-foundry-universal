@@ -131,6 +131,8 @@ experiment (#276). Accepting it authorizes no implementation by itself.
 
 [ADR-063: MCP approval lifecycle](/DOCS/adr/ADR-063-mcp-approval-lifecycle.md) is accepted (spec 031, #604); nothing is implemented.
 
+[ADR-064: migration-aware deployment](/DOCS/adr/ADR-064-migration-aware-deployment.md) (#191) is proposed with its implementation.
+
 [ADR-062: repository eligibility and per-run evidence pass](/DOCS/adr/ADR-062-investigate-repository-eligibility.md) is accepted (spec 030, #551).
 
 [ADR-060: gateway authentication, approved connections, signed pins and runtime settings](/DOCS/adr/ADR-060-gateway-authentication-pins-and-ceilings.md)

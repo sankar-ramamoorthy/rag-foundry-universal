@@ -24,9 +24,14 @@ Gradio UI :7860 → rag_orchestrator :8004 → ingestion_service :8001 → Postg
 ## Running the stack
 
 ```
-docker compose up --build
-alembic upgrade head
+docker compose build
+docker compose up -d --wait postgres
+docker compose run --rm --no-deps ingestion_service uv run alembic upgrade head
+docker compose up -d
 ```
+
+`ingestion_service` and `vector_store_service` refuse to start unless the database
+is at the migration head of their build (ADR-064).
 
 Requires Ollama running on the host at `http://host.docker.internal:11434` with the embedder and LLM models pre-pulled (embedder: `mxbai-embed-large:latest`, 1024-dim vectors; check `migrations/versions/20260301_update_vector_dimensions_1024.py` if you touch vector dimensions).
 
@@ -85,7 +90,7 @@ cd ingestion_service && uv run pytest -m unit                  # unit only, no D
 cd ingestion_service && uv run pytest tests/codebase/test_x.py -k test_name  # single test
 ```
 
-Integration tests assume migrations are already applied against the test DB (`docker compose -f docker-compose.test.yml up`, then `alembic upgrade head`).
+Integration tests assume migrations are already applied against the test DB (`docker compose -f docker-compose.test.yml up -d postgres`, then `alembic upgrade head`, then start the services).
 
 ## Core data model — read before touching ingestion or the graph
 
