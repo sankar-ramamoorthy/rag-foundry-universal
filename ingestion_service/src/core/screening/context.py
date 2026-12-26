@@ -4,8 +4,9 @@ The context is the matched line only: name, operator and value. Nothing is
 parsed. A named value is not a credential only when it is a generic placeholder
 by its form, an ordinary URL component, the name of a thing, or plainly read
 from somewhere else. Anything the line does not settle is a credential. A
-private key, a recognised key format, a password in a URL and a
-credential-bearing query parameter are credentials in every context.
+private key, a recognised key format, a password in a URL (other than an
+illustrative address) and a credential-bearing query parameter are credentials
+in every context.
 
 Returns the name of the rule that matched, never the value. Every pattern uses
 bounded repetition.
@@ -85,17 +86,48 @@ def _plain_segment(segment: str) -> bool:
     return len(segment) < 32 and _SEGMENT.fullmatch(segment) is not None
 
 
+# Under a password or secret name a path must read as a route or file path that
+# says what it is about: lower-case words, one of them naming the subject.
+_ROUTE_WORD = re.compile(
+    r"[a-z]{1,30}(?:[-_][a-z]{1,30}){0,8}|v\d{1,2}"
+    r"|\{[^{}/]{0,64}\}|:[A-Za-z_]\w{0,64}|<[^<>/]{0,64}>"
+)
+_ROUTE_SUBJECT = re.compile(
+    r"password|passwd|pwd|secret|token|credential|auth|login"
+)
+
+
+def _is_route_naming_its_subject(path: str) -> bool:
+    segments = [s for s in path.split("/") if s]
+    return (
+        path.startswith("/")
+        and len(segments) > 1
+        and all(_ROUTE_WORD.fullmatch(s) for s in segments)
+        and any(_ROUTE_SUBJECT.search(s) for s in segments)
+    )
+
+
 def _is_url_component(name: str, value: str) -> bool:
-    """A path or address of plain words under a name that does not mean a
-    password or a secret."""
-    if _kind(name) == "password" or "secret" in name.lower():
-        return False
+    """A path or address of plain words. Under a password or secret name it
+    must also name its subject."""
     if "/" not in value:
         return False
     match = _URL.fullmatch(value)
     if not match:
         return False
+    if _kind(name) == "password" or "secret" in name.lower():
+        return _is_route_naming_its_subject(match["path"])
     return all(_plain_segment(s) for s in match["path"].split("/") if s)
+
+
+# --- authentication mechanisms -----------------------------------------------
+
+# A mechanism written as its identifier is a marker for how someone signs in,
+# not what they sign in with. Lower case stays a value: it can be a password.
+_MECHANISMS = frozenset(
+    {"LDAP", "OIDC", "SAML", "SSO", "OAuth", "OAuth2", "OAUTH", "OAUTH2",
+     "OpenID", "OPENID", "Kerberos", "KERBEROS", "NTLM", "REVERSE_PROXY"}
+)
 
 
 def _parts(name: str) -> list[str]:
@@ -129,6 +161,8 @@ def _literal_is_credential(name: str, value: str) -> bool:
     value = value.strip()
     if value.lower() in rules._EMPTY_VALUES or rules._VERSION.fullmatch(value):
         return False
+    if value in _MECHANISMS or (kind != "password" and _is_sentence(value)):
+        return False
     if value.isdigit():
         return kind == "password"
     return not (
@@ -136,6 +170,35 @@ def _literal_is_credential(name: str, value: str) -> bool:
         or _is_url_component(name, value)
         or _is_name_of_thing(name, value)
     )
+
+
+# --- illustrative connection addresses ---------------------------------------
+
+_USER_WORDS = frozenset({"user", "username"})
+_PASSWORD_PLACE_WORDS = frozenset(
+    {"password", "passwd", "pass", "pwd", "secret", "token"}
+)
+_HOST = re.compile(r"[^/\s:?#'\"`|)\]]{0,256}")
+_PLACEHOLDER_HOST = re.compile(
+    r"(?i)host|hostname|your-?host|server"
+    r"|(?:[a-z0-9-]{1,63}\.){0,8}(?:example\.(?:com|org|net)|[a-z0-9-]{1,63}\.example)"
+)
+
+
+def _is_illustrative_address(line: str, match: re.Match) -> bool:
+    """``user:password`` shown to say where they go: both are the words for
+    themselves, and either they are written in capitals or the host is a
+    placeholder too. With a real host in lower case it would work as written."""
+    user = match.group(0).split("://", 1)[1].split(":", 1)[0]
+    password = match.group(1)
+    if user.lower() not in _USER_WORDS:
+        return False
+    if password.lower() not in _PASSWORD_PLACE_WORDS:
+        return False
+    if user.isupper() and password.isupper():
+        return True
+    host = _HOST.match(line, match.end()).group()
+    return _PLACEHOLDER_HOST.fullmatch(host) is not None
 
 
 # --- in every context --------------------------------------------------------
@@ -151,7 +214,9 @@ def _in_every_context(line: str) -> str | None:
         return "webhook_address"
     for match in rules._URL_PASSWORD.finditer(line):
         value = match.group(1)
-        if value != rules._REFERENCE and not _is_placeholder(value):
+        if value == rules._REFERENCE or _is_placeholder(value):
+            continue
+        if not _is_illustrative_address(line, match):
             return "url_password"
     for match in _QUERY.finditer(line):
         name, value = match["name"].lower(), match["value"]
@@ -240,6 +305,20 @@ _SENTENCE = frozenset(
 )
 
 
+_SENTENCE_WORD = re.compile(r"[A-Za-z][A-Za-z'()-]{0,30}[.,:;!?]?")
+
+
+def _is_sentence(value: str) -> bool:
+    """Five or more words opening as a sentence does, such as an error message
+    stored under the name of what it is about."""
+    words = value.split()
+    return (
+        len(words) >= 5
+        and words[0].lower() in _SENTENCE
+        and all(_SENTENCE_WORD.fullmatch(word) for word in words)
+    )
+
+
 def _unquoted(literal: str) -> str:
     quote = literal[0]
     size = 3 if literal.startswith(quote * 3) else 1
@@ -298,6 +377,15 @@ _LOOKUP = re.compile(
     r"(?:os|env|settings|config|process|self|this|request|response|args"
     r"|options|ctx|props|req|res|app)\.[A-Za-z_]"
 )
+_TYPE_EXPRESSION = re.compile(
+    r"(?:Optional|Union|Annotated|List|Dict|Tuple|Sequence|Mapping|Literal"
+    r"|Option|Vec|Promise|Array)[\[<]"
+)
+# "token: explicit registry entry": a plain word with more words after it.
+_PLAIN_WORD = re.compile(r"[A-Za-z]{1,20}\.?")
+_MORE_WORDS = re.compile(r"[ \t]{1,8}[A-Za-z]{1,30}[ \t]{1,8}[A-Za-z(]")
+# "token: Authorization: Bearer": the word is the next label, not a value.
+_NEXT_LABEL = re.compile(r"[A-Za-z]{1,40}:")
 _TYPE_NAMES = frozenset(
     {"str", "string", "int", "integer", "bool", "boolean", "number", "object",
      "array", "bytes"}
@@ -330,6 +418,18 @@ def _prose_values(line: str) -> Iterator[tuple[str, str, str, str]]:
             yield match.group(1), match.group(2), " ", marked[match.end():]
 
 
+def _is_wording(kind: str, content: str, separator: str, rest: str) -> bool:
+    """An unquoted value that is documentation: a type, the next label, or the
+    first word of a sentence. Only a type is wording under a password name."""
+    if _TYPE_EXPRESSION.match(content):
+        return True
+    if separator != ":" or kind == "password":
+        return False
+    if _NEXT_LABEL.fullmatch(content):
+        return bool(rest.strip())
+    return bool(_PLAIN_WORD.fullmatch(content) and _MORE_WORDS.match(rest))
+
+
 def _prose_is_credential(name: str, value: str, separator: str, rest: str) -> bool:
     kind = _kind(name)
     # spec 025: empty, version and reference values are not credentials.
@@ -350,8 +450,13 @@ def _prose_is_credential(name: str, value: str, separator: str, rest: str) -> bo
             return False  # a variable passed on under its own name
         if content == name.replace("-", "_").upper():
             return False
+        if _is_wording(kind, content, separator, rest):
+            return False
+    elif kind != "password" and _is_sentence(content):
+        return False
     return not (
-        _is_placeholder(content)
+        content in _MECHANISMS
+        or _is_placeholder(content)
         or _is_url_component(name, content)
         or _is_name_of_thing(name, content)
     )
