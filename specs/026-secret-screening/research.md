@@ -210,3 +210,25 @@ Also developed after seeing results on the two pinned repositories
 working default password (`"mealie"` for Postgres, `"MyPassword"` for the first
 administrator). The specification withholds both.
 
+## R13. The six assessed gaps (2026-12-26)
+
+Policy version 4. The owner asked for gaps B1 to B6 of the
+[assessment](/DOCS/test_results/2026-12-26-548-detection-gap-assessment.md) to be
+closed, for literals to be told from variable references and illustrative
+placeholders, and for the work to stay bounded: practical protection, not a data
+loss prevention system. Only the forms listed there were added.
+
+- **Stand-ins.** In the new contexts (comments, commands, headers, address user
+  names), `your-…`, `…-here` and capitalised names such as `YOUR_TOKEN` or
+  `DB_PASSWORD` say what to put there. Elsewhere FR-025's forms are unchanged.
+- **Comments.** An unquoted value counts when assigned with `=` and ending the
+  line, when it looks generated, or under a password name when it ends the line
+  or holds a digit or symbol. Names such as `db_password` or
+  `settings.api_key` are references.
+- **Bare `pass`.** Only the whole name, never a digit value, never its own status
+  word, and in prose not a plain word.
+- **Uploads.** Judged by file name; a secret-looking name is refused with
+  `credential_detected` (FR-009's one reason).
+- **Lines.** A line ending in `(` or `\` is read with what follows, up to eight
+  lines.
+
