@@ -5,7 +5,11 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
-from src.ui.gradio_app import build_ui, submit_rag_query
+from src.ui.gradio_app import (
+    build_ui,
+    submit_rag_query,
+    submit_simple_rag_query,
+)
 
 
 pytestmark = pytest.mark.unit
@@ -136,3 +140,32 @@ def test_custom_capacity_failure_explains_retry():
         )
     assert "4,096" in answer and "Auto" in answer and "different model" in answer
     post.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"search_incomplete": True},
+        {"retrieval_plan": {"search_incomplete": True}},
+    ],
+)
+def test_unfinished_search_is_stated_above_the_answer(body):
+    """#176: "nothing found" must not read as a finished search."""
+    response = MagicMock()
+    response.json.return_value = {"answer": "ok", "sources": [], **body}
+    with patch("src.ui.gradio_app.requests.post", return_value=response):
+        code = submit_rag_query("q", "repo-1", 10, None, None)
+        documents = submit_simple_rag_query("q", 10, None, None)
+    for shown in (code, documents):
+        assert "search did not finish" in shown
+        assert shown.index("search did not finish") < shown.index("ok")
+
+
+def test_finished_search_adds_no_notice():
+    response = MagicMock()
+    response.json.return_value = {
+        "answer": "ok", "sources": [], "search_incomplete": False,
+    }
+    with patch("src.ui.gradio_app.requests.post", return_value=response):
+        shown = submit_simple_rag_query("q", 10, None, None)
+    assert "did not finish" not in shown

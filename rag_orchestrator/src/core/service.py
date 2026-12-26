@@ -40,6 +40,7 @@ from rag_orchestrator.src.retrieval.named_symbol_first import (
 )
 from rag_orchestrator.src.retrieval.types import RetrievedChunk, RetrievedContext
 from src.core.reranker import rerank_chunks
+from src.core.search_completeness import combined_status, is_unfinished
 
 from rag_orchestrator.src.retrieval.codebase_utils import (
     canonical_id_from_metadata,
@@ -897,6 +898,31 @@ async def _apply_overview_selection(
     return chunks, policy_document_ids, obligation, trace
 
 
+async def _search_seeds(
+    search_url: str, payload: Dict[str, Any], fallback_filter: Dict[str, Any]
+) -> tuple[List[Dict[str, Any]], Optional[str]]:
+    """Seed search, retried without ``source_type`` when it finds nothing.
+
+    The retry must never leave the repository or the requested language, or
+    queries against a sparsely-populated scope silently answer from outside it
+    (issue #30 Part 1; WP-L6a extends the same reasoning to language). The
+    second value is the combined ``search_status`` of both searches (#176).
+    """
+    statuses: List[Optional[str]] = []
+    async with httpx.AsyncClient(timeout=200) as client:
+        resp = await client.post(search_url, json=payload)
+        if resp.status_code == 200:
+            statuses.append(resp.json().get("search_status"))
+        if resp.status_code != 200 or not resp.json().get("results"):
+            logger.info("No code chunks found. Falling back to repo-scoped search.")
+            payload["metadata_filter"] = fallback_filter
+            resp = await client.post(search_url, json=payload)
+            if resp.status_code == 200:
+                statuses.append(resp.json().get("search_status"))
+        resp.raise_for_status()
+        return resp.json().get("results", []), combined_status(statuses)
+
+
 async def hybrid_retrieve(
     query: str,
     repo_id: str,
@@ -953,25 +979,15 @@ async def hybrid_retrieve(
         "metadata_filter": seed_filter,
     }
 
-    async with httpx.AsyncClient(timeout=200) as client:
-        resp = await client.post(search_url, json=payload)
-        if resp.status_code != 200 or not resp.json().get("results"):
-            logger.info("No code chunks found. Falling back to repo-scoped search.")
-            # Relax only source_type — the fallback must never leave the
-            # repo or the requested language, or queries against a
-            # sparsely-populated scope silently answer from outside it
-            # (issue #30 Part 1; WP-L6a extends the same reasoning to
-            # language).
-            fallback_filter: Dict[str, Any] = {
-                "repo_id": repo_id,
-                "ingestion_id": generation_id,
-            }
-            if language:
-                fallback_filter["language"] = language
-            payload["metadata_filter"] = fallback_filter
-            resp = await client.post(search_url, json=payload)
-        resp.raise_for_status()
-        raw_results = resp.json().get("results", [])
+    fallback_filter: Dict[str, Any] = {
+        "repo_id": repo_id,
+        "ingestion_id": generation_id,
+    }
+    if language:
+        fallback_filter["language"] = language
+    raw_results, search_status = await _search_seeds(
+        search_url, payload, fallback_filter
+    )
 
     retrieved_chunks_by_document: Dict[str, List[RetrievedChunk]] = {}
     seen_chunk_ids: Set[str] = set()
@@ -1020,6 +1036,7 @@ async def hybrid_retrieve(
         seed_chunks=len(seed_chunks),
         seed_canonical_ids=len(seed_canonical_ids),
         seed_docs=len(retrieved_chunks_by_document),
+        search_status=search_status,
     )
 
     # #170 (WP-R7): _rank_expanded_canonical_ids -> get_cached_graph makes
@@ -1118,6 +1135,9 @@ async def hybrid_retrieve(
 
     retrieval_plan_dict = {
         "generation_id": generation_id,
+        # #176: carried to the evidence envelope and the evidence search.
+        "search_status": search_status,
+        "search_incomplete": is_unfinished(search_status),
         # WP-T1b: one ID connecting every stage-event log line above for
         # this request.
         "trace_id": trace_id,

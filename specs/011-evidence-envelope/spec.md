@@ -37,7 +37,7 @@ Covered responses: `POST /v1/rag` (including the Python inventory path),
 | Response | `complete` | `partial` | `unknown` |
 | --- | --- | --- | --- |
 | RAG, verified Python inventory | completion `verified_complete` | `budget_limited` | any other completion |
-| RAG, ordinary retrieval | never | always (ranked, bounded evidence) | generation missing |
+| RAG, ordinary retrieval | never | ranked, bounded evidence | generation missing, or the exact vector search did not finish (#176), which a limitation names |
 | Evidence workflow | assessment `satisfied` | `partial` | `needs_clarification` |
 | Orient | no gaps | one or more gaps | n/a |
 | Trace and impact | not truncated or depth-limited | truncated or depth-limited | n/a |

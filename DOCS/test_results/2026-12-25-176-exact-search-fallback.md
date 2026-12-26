@@ -117,9 +117,28 @@ No upper bound on the added latency has been verified.
   outcomes, rows recovered, and index and fallback durations, per process since
   start.
 
+## What a caller of the orchestrator can see
+
+A search that did not finish is distinct from one that finished and matched
+nothing:
+
+| Caller | Unfinished search |
+| --- | --- |
+| `POST /v1/rag/simple` | `search_incomplete: true`, with `search_status` |
+| `POST /v1/rag` | the same two fields in `retrieval_plan`; envelope `coverage` is `unknown` and a limitation says why |
+| Product ask (React UI) | the envelope above |
+| Internal evidence search | `search_incomplete` holds the status; absent otherwise |
+| Gradio | a notice above the answer |
+
+The wording of the generated answer itself is not changed.
+
 ## Not covered
 
 - Only underfill is detected, not a full result with poor recall.
-- `rag_orchestrator` does not read `search_status`. A code search that returns
-  nothing is still retried without `source_type`, including after a timeout.
+- A code search that returns nothing is still retried without `source_type`,
+  including after a timeout. The retry finishing does not clear the report.
+- This does not resolve retrieval completeness in general. A search that
+  reports no failure can still have missed relevant content: the index is
+  approximate, retrieval is ranked and bounded, and unfiltered searches are not
+  rechecked.
 - No cold-cache run, no deployed corpus, no model evaluation.
