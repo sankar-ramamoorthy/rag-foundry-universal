@@ -9,17 +9,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, TextIO
 
-from . import audit, changes, doctor, grants, host, lookup
+from . import audit, changes, clients, doctor, grants, host, install, lookup
 from .client import ProductClient
 from .config import ConfigError, load_approval, parse_origin
 from .store import ChangeAbandoned, Entry, Store, StoreError, read_store
 
-COMMANDS = ("approve", "list", "revoke", "import", "history", "doctor")
+COMMANDS = ("install", "approve", "list", "revoke", "import", "history", "doctor")
 
 _LEGACY_FIELDS = frozenset(
     {
@@ -44,12 +45,28 @@ class Context:
     stdin: TextIO
     out: TextIO
     factory: lookup.ClientFactory
+    run: clients.Runner = clients.run_command
+    which: clients.Which = shutil.which
 
     def say(self, line: str = "") -> None:
         print(line, file=self.out)
 
+    def interactive(self) -> bool:
+        return self.stdin.isatty() and self.out.isatty()
+
+    def ask(self, question: str, otherwise: str) -> str:
+        """An answer typed at a terminal, in place of a missing option. Without
+        a terminal the command stops and says which option to give."""
+        if not self.interactive():
+            raise Stop(otherwise)
+        print(f"{question} ", end="", file=self.out, flush=True)
+        answer = self.stdin.readline().strip()
+        if not answer:
+            raise Stop(otherwise)
+        return answer
+
     def confirm(self, expected: str, question: str) -> None:
-        if not (self.stdin.isatty() and self.out.isatty()):
+        if not self.interactive():
             raise Stop(
                 "this needs a confirmation typed at an interactive terminal, and "
                 "this is not one. Run the command in a terminal."
@@ -92,7 +109,11 @@ def _commit(commit: str | None) -> str:
 
 
 def _summary(
-    ctx: Context, grant: grants.Grant, origin: str, about: list[tuple[str, str]]
+    ctx: Context,
+    grant: grants.Grant,
+    origin: str,
+    about: list[tuple[str, str]],
+    defaults: dict[str, str],
 ) -> None:
     entry, old = grant.entry, grant.previous
     rows = [
@@ -101,9 +122,9 @@ def _summary(
         ("Foundry", origin),
         ("Generation", entry.generation_id),
         ("Commit", _commit(entry.commit_sha)),
-        ("Destination", entry.disclosure_destination),
+        ("Destination", entry.disclosure_destination + defaults.get("to", "")),
         ("Capabilities", ", ".join(entry.capabilities)),
-        ("Clients", _clients_line(entry.clients)),
+        ("Clients", _clients_line(entry.clients) + defaults.get("clients", "")),
     ]
     width = max(len(name) for name, _ in rows) + 2
     for name, value in rows:
@@ -207,30 +228,102 @@ def _find(
     return matched[0]
 
 
+def _origin(ctx: Context, args: argparse.Namespace, store: Store | None) -> str:
+    given = args.origin
+    if given is None:
+        if store is not None:
+            return store.foundry_origin
+        given = ctx.ask(
+            "Where is Foundry (http://HOST:PORT)?",
+            "say where Foundry is, the first time: --origin http://HOST:PORT",
+        )
+    try:
+        return parse_origin(given)
+    except ConfigError as exc:
+        raise Stop(str(exc)) from None
+
+
+def _choose(ctx: Context, store: Store | None, origin: str) -> lookup.Repository:
+    """Without a name, list what Foundry holds and take a number or a name."""
+    needed = "name the repository: foundry-mcp approve <name>"
+    if not ctx.interactive():
+        raise Stop(needed)
+    rows = lookup.repositories(ctx.factory, origin)
+    if not rows:
+        raise Stop("Foundry has no repositories.")
+    approved = {
+        e.repo_id: e.alias
+        for e in (store.entries if store else ())
+        if e.state == "active"
+    }
+    for number, row in enumerate(rows, 1):
+        note = (
+            f"  (approved as '{approved[row.repo_id]}')"
+            if row.repo_id in approved
+            else ""
+        )
+        ctx.say(
+            f"  {number}. {row.display_name or row.name}  "
+            f"branch {row.branch or 'unknown'}, "
+            f"ingested {row.ingested_at or 'unknown'}{note}"
+        )
+    answer = ctx.ask("Which repository (number or name)?", needed)
+    if answer.isdigit() and 0 < int(answer) <= len(rows):
+        return rows[int(answer) - 1]
+    return _find(ctx, store, origin, answer, None)
+
+
+def _last_destination(store: Store | None) -> str | None:
+    """The destination of the approval made most recently."""
+    if store is None or not store.entries:
+        return None
+    return max(store.entries, key=lambda e: e.approved_at).disclosure_destination
+
+
 def approve(ctx: Context, args: argparse.Namespace) -> None:
     path = host.store_path(args.store)
     store = current_store(path)
-    if args.origin is not None:
-        try:
-            origin = parse_origin(args.origin)
-        except ConfigError as exc:
-            raise Stop(str(exc)) from None
-    elif store is not None:
-        origin = store.foundry_origin
+    origin = _origin(ctx, args, store)
+    if args.name is None:
+        row = _choose(ctx, store, origin)
     else:
-        raise Stop("say where Foundry is, the first time: --origin http://HOST:PORT")
-    row = _find(ctx, store, origin, args.name, args.repo)
+        row = _find(ctx, store, origin, args.name, args.repo)
     facts = lookup.facts(ctx.factory, origin, row.repo_id)
+    existing = next(
+        (e for e in (store.entries if store else ()) if e.repo_id == row.repo_id),
+        None,
+    )
+    active = existing is not None and existing.state == "active"
+    # An existing entry keeps its destination and binding; defaults are only for
+    # what has none, so nothing approved is widened by them.
+    defaults: dict[str, str] = {}
+    destination = args.destination
+    last = _last_destination(store)
+    if destination is None and existing is None:
+        if last is None:
+            destination = ctx.ask(
+                "Where will the content go (such as your client's model provider)?",
+                "say where the content goes: --destination TEXT, such as the "
+                "model provider your client uses",
+            )
+        else:
+            defaults["to"] = "  (as your last approval; --destination changes it)"
+    default_clients = tuple(sorted(c.reported for c in clients.registered(path)))
+    given = _given_clients(args)
+    if not active and given is None and not args.any_client and default_clients:
+        defaults["clients"] = "  (installed; --client changes it)"
     request = grants.Request(
         repo_id=row.repo_id,
         generation_id=facts.generation_id,
         commit_sha=facts.commit_sha,
         default_alias=row.display_name or row.name,
         alias=args.alias,
-        destination=args.destination,
+        destination=destination,
         structure=args.structure,
-        clients=tuple(args.client) if args.client else None,
+        clients=given,
         any_client=args.any_client,
+        default_destination=last,
+        default_clients=default_clients or None,
     )
     grant = grants.decide(store, request, origin=origin, now=audit.now())
     if grant.action is None:
@@ -244,9 +337,15 @@ def approve(ctx: Context, args: argparse.Namespace) -> None:
         ("Files", str(row.file_count)),
         ("Files not stored", "not reported" if missing is None else str(missing)),
     ]
-    _summary(ctx, grant, origin, about)
+    _summary(ctx, grant, origin, about, defaults)
     verify = _unchanged_generation(ctx, origin, row.repo_id, facts.generation_id)
     _make(ctx, path, grant, origin, verify, grant.action)
+
+
+def _given_clients(args: argparse.Namespace) -> tuple[str, ...] | None:
+    if not args.client:
+        return None
+    return tuple(clients.reported_name(name) for name in args.client)
 
 
 # --- import ---------------------------------------------------------------------
@@ -266,6 +365,7 @@ def import_(ctx: Context, args: argparse.Namespace) -> None:
         ready = lookup.ready(ctx.factory, origin, record.repo_id).generation_id
     except lookup.LookupFailed:
         ready = None
+    default_clients = tuple(sorted(c.reported for c in clients.registered(path)))
     request = grants.Request(
         repo_id=record.repo_id,
         generation_id=record.generation_id,
@@ -274,8 +374,9 @@ def import_(ctx: Context, args: argparse.Namespace) -> None:
         alias=record.alias,
         destination=record.disclosure_destination,
         structure=record.structural_metadata_approved,
-        clients=tuple(args.client) if args.client else None,
+        clients=_given_clients(args),
         any_client=args.any_client,
+        default_clients=default_clients or None,
     )
     grant = grants.decide(store, request, origin=origin, now=audit.now())
     if grant.action is None:
@@ -288,7 +389,7 @@ def import_(ctx: Context, args: argparse.Namespace) -> None:
         if ready == record.generation_id
         else "a newer one: this approval will need renewing"
     )
-    _summary(ctx, grant, origin, [("Ready generation", state)])
+    _summary(ctx, grant, origin, [("Ready generation", state)], {})
     verify = _unchanged_generation(ctx, origin, record.repo_id, ready)
     _make(ctx, path, grant, origin, verify, "import")
 
@@ -400,22 +501,40 @@ def _parser() -> argparse.ArgumentParser:
         sub.add_argument("--store", metavar="PATH", help="the approval store")
         return sub
 
-    def clients(sub: argparse.ArgumentParser) -> None:
+    def client_options(sub: argparse.ArgumentParser) -> None:
         sub.add_argument("--client", action="append", metavar="NAME")
         sub.add_argument("--any-client", action="store_true")
 
+    sub = command("install", install.run, "register with Claude Code and Codex")
+    sub.add_argument(
+        "--client",
+        action="append",
+        choices=[c.key for c in clients.CLIENTS],
+        help="only this one; default: every one found",
+    )
+    sub.add_argument(
+        "--alias", action="append", metavar="NAME", help="serve only this approval"
+    )
+    sub.add_argument(
+        "--replace",
+        action="store_true",
+        help="replace another server registered as 'foundry'",
+    )
+
     sub = command("approve", approve, "approve a repository, or renew or change it")
-    sub.add_argument("name", help="the repository's or the approval's name")
+    sub.add_argument(
+        "name", nargs="?", help="the repository's or the approval's name"
+    )
     sub.add_argument("--as", dest="alias", metavar="NAME", help="approval name")
     sub.add_argument("--repo", metavar="REPO_ID", help="when a name is ambiguous")
     sub.add_argument("--origin", metavar="URL", help="where Foundry is")
     sub.add_argument("--destination", metavar="TEXT", help="where content goes")
     sub.add_argument("--structure", action=argparse.BooleanOptionalAction, default=None)
-    clients(sub)
+    client_options(sub)
 
     sub = command("import", import_, "copy a legacy approval file into the store")
     sub.add_argument("file")
-    clients(sub)
+    client_options(sub)
 
     command("revoke", revoke, "stop an approval").add_argument("name")
     command("list", list_, "show every approval")
@@ -434,8 +553,10 @@ def main(
     stdin: TextIO | None = None,
     out: TextIO | None = None,
     factory: lookup.ClientFactory = ProductClient,
+    run: clients.Runner = clients.run_command,
+    which: clients.Which = shutil.which,
 ) -> int:
-    ctx = Context(stdin or sys.stdin, out or sys.stdout, factory)
+    ctx = Context(stdin or sys.stdin, out or sys.stdout, factory, run, which)
     try:
         args = _parser().parse_args(argv)
     except SystemExit as exit_:

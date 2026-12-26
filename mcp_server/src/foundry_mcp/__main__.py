@@ -1,16 +1,15 @@
-"""Entry point (stdio): ``foundry-mcp --approval PATH``, or
-``foundry-mcp --store PATH [--alias NAME]...`` (spec 031; not yet released).
-A command (``approve``, ``revoke``, ...) as the first argument manages the
-store instead of serving."""
+"""Entry point (stdio). ``foundry-mcp`` serves the approval store (spec 031);
+``--approval PATH`` serves one legacy record, as the pilot did (FR-090). A
+command (``install``, ``approve``, ...) as the first argument manages approvals
+instead of serving."""
 
 from __future__ import annotations
 
 import argparse
 import os
 import sys
-from pathlib import Path
 
-from . import cli
+from . import cli, host
 from .config import APPROVAL_ENV, ConfigError, load_approval
 from .server import build_server, build_store_server, configure_logging
 
@@ -30,41 +29,42 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--approval",
-        help=f"path to the approval record (or set {APPROVAL_ENV}); no default",
+        help=f"serve one legacy approval record (or set {APPROVAL_ENV})",
     )
     parser.add_argument(
         "--store",
         metavar="PATH",
-        help="read approvals from this approval store on every call",
+        help="the approval store, read on every call; default: the user's own",
     )
     parser.add_argument(
         "--alias",
         action="append",
         metavar="NAME",
-        help="with --store: serve only this approval; may be repeated",
+        help="serve only this approval; may be repeated",
     )
     args = parser.parse_args(argv)
     configure_logging()
 
+    record = args.approval
+    if record is None:
+        record = os.environ.get(APPROVAL_ENV)
     if args.store is not None:
-        if args.approval is not None or os.environ.get(APPROVAL_ENV):
+        if record is not None:
             return _refuse(
                 f"give --store or an approval record (--approval, {APPROVAL_ENV}), "
                 "not both"
             )
         if not args.store:
             return _refuse("--store needs a path")
+    if record is None:
         if args.alias is not None and not all(a.strip() for a in args.alias):
             return _refuse("--alias needs a name")
         restriction = None if args.alias is None else frozenset(args.alias)
-        build_store_server(Path(args.store), restriction).run("stdio")
+        build_store_server(host.store_path(args.store), restriction).run("stdio")
         return 0
 
     if args.alias is not None:
-        return _refuse("--alias applies only with --store")
-    record = args.approval
-    if record is None:
-        record = os.environ.get(APPROVAL_ENV)
+        return _refuse("--alias does not apply to an approval record")
     try:
         approval = load_approval(record)
     except ConfigError as exc:
