@@ -10,6 +10,7 @@ from src.api.v1.models import IngestResponse
 from src.core.database_session import get_sessionmaker
 from src.core.models import IngestionRequest
 from src.core.pipeline import IngestionPipeline
+from src.core.screening import record as screening_record
 from src.core.status_manager import StatusManager
 from src.core.ingestion_jobs import submit_ingestion
 from src.core.ingestion_ownership import AdmissionBusy
@@ -400,5 +401,9 @@ def ingest_status(ingestion_id: str) -> IngestResponse:
 
         return IngestResponse(
             ingestion_id=request.ingestion_id,
-            status=request.status
+            status=request.status,
+            screening=request.screening_record,
+            reason=screening_record.refusal_reason(
+                request.source_type, request.status, request.screening_record
+            ),
         )

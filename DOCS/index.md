@@ -239,6 +239,9 @@ Ollama context length), plus a replay tool.
 [Credentials in older model-service logs](/DOCS/deployment/llm-credential-log-exposure.md)
 (#505) is the proposed procedure for finding, rotating and removing them.
 
+[Secret screening of ingested content](/DOCS/deployment/secret-screening.md)
+(#548) says what screening detects and misses; it is not released.
+
 [Remediating secrets already stored by ingestion](/DOCS/deployment/secret-remediation-runbook.md)
 is a proposed, unexecuted operator runbook (#609).
 

@@ -28,6 +28,7 @@ import locateOk from "../../fixtures/product/locate_ok.json";
 import orientOk from "../../fixtures/product/orient_ok.json";
 import readinessNoCommit from "../../fixtures/product/readiness_no_commit.json";
 import readinessReady from "../../fixtures/product/readiness_ready.json";
+import screeningOk from "../../fixtures/product/screening_ok.json";
 import reposList from "../../fixtures/product/repos_list.json";
 import sourcePartial from "../../fixtures/product/source_partial.json";
 import sourceStale from "../../fixtures/product/source_stale.json";
@@ -54,6 +55,7 @@ export const checked = {
     conforms<Schemas["Readiness"]>(readinessNoCommit.body),
   ],
   orient: conforms<Schemas["ProductOrient"]>(orientOk.body),
+  screening: conforms<Schemas["RepoScreening"]>(screeningOk.body),
   files: conforms<Schemas["ProductFiles"]>(filesOk.body),
   declarations: conforms<Schemas["ProductDeclarations"]>(declarationsPartial.body),
   locate: conforms<Schemas["ProductLocate"]>(locateOk.body),

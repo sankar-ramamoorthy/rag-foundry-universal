@@ -1,0 +1,83 @@
+---
+title: "Secret screening of ingested content"
+type: deployment-guide
+status: proposed
+date: 2026-12-25
+tags: [security, ingestion, credentials, issue-548]
+related:
+  - "[Spec 026, secret screening](/specs/026-secret-screening/spec.md)"
+  - "[Judgements and known misses](/specs/026-secret-screening/research.md)"
+  - "[Remediating secrets already stored](/DOCS/deployment/secret-remediation-runbook.md)"
+---
+
+# Secret screening of ingested content
+
+Screening looks for likely credentials in repository files and uploaded
+documents before anything of them is stored. **It is implemented but not
+released:** its evaluation on real repositories is not finished, so leave it off
+until the release is announced.
+
+**It cannot find every credential.** A record that says nothing was detected
+means the rules found nothing, not that the content holds no secret.
+
+## Turning it on
+
+1. Set `SECRET_SCREENING_ENABLED=true` in the environment of the ingestion
+   service. It is off by default.
+2. Apply migrations (`alembic upgrade head`).
+3. Ingest each repository again. Nothing already stored changes until then.
+   Uploaded documents keep their stored text (#609).
+
+`INGESTION_WORKSPACE_ROOT` moves the private directory that holds clones,
+screened copies and temporary files while a run is in progress.
+
+## What it detects
+
+- Private key blocks, and recognised key and token formats.
+- Credentials inside URLs and connection strings.
+- A literal value given to a name that means password, secret, token or API key,
+  including defaults and fallbacks in code, command-line flags, and `name: value`
+  or `name=value` in text.
+- Files that are never opened because their name says they hold secrets.
+
+Reading a value from somewhere else (an environment variable, a function call) is
+not a finding, nor is a placeholder such as `<your-password>`. A made-up
+credential in a test fixture, and a placeholder that would work as written, such
+as `changeme`, **are** withheld.
+
+## What it misses
+
+- A credential in a table cell or CSV column, named only by the column header or
+  the neighbouring cell. Check spreadsheets yourself.
+- In code, an unquoted value in a comment or docstring.
+- A value on the line after its name, and positional arguments such as
+  `set_password("...")`.
+- A password that reads as a variable reference, a type name, or a sentence
+  opener followed by more words.
+- A real secret written as a route-like path under a token or key name, or as a
+  plain word under a name that reads as a field name.
+- A credential in a form the rules do not know.
+
+## What happens to a finding
+
+- **Repository file:** the whole file is withheld. It stays listed by path with
+  a reason, and imports of it still resolve to it. Its symbols, text and vectors
+  do not exist, so answers cannot use it, and a call into it is unresolved.
+- **Uploaded document:** the ingestion fails with `credential_detected`. Nothing
+  of it is stored.
+
+Read the record at `GET /v1/product/repos/{repo_id}/screening`, or with
+`GET /v1/ingest/{ingestion_id}`. Withheld paths are in the repository's gap
+report, not in the record.
+
+## After a miss
+
+1. **Rotate the credential first.** Removing stored text does not undo a
+   disclosure.
+2. Repository: remove the credential from the source and ingest again, or delete
+   the repository (`DELETE /v1/repos/{repo_id}`).
+3. Uploaded document: there is no supported route that deletes it (#609).
+   `DELETE /v1/vectors/by-ingestion/{ingestion_id}` removes its vectors, and its
+   stored text remains.
+4. Check logs, dumps, captures and client transcripts:
+   [remediation runbook](/DOCS/deployment/secret-remediation-runbook.md).

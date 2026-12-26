@@ -1,0 +1,27 @@
+{
+  "body": {
+    "generation_id": "00000000-0000-4000-8000-000000000002",
+    "record": {
+      "eligible": 41,
+      "implementation_version": "1",
+      "not_eligible": {
+        "type_not_stored": 3
+      },
+      "policy_version": "1",
+      "reused": 0,
+      "screened": 41,
+      "status": "completed_with_exclusions",
+      "withheld": {
+        "credential_detected": 1
+      }
+    },
+    "repo_id": "00000000-0000-4000-8000-000000000001",
+    "screened": true
+  },
+  "description": "A screened generation with one file withheld.",
+  "request": {
+    "method": "GET",
+    "path": "/v1/product/repos/{repo_id}/screening"
+  },
+  "status": 200
+}
