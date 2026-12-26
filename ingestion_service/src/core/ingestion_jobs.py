@@ -1,15 +1,18 @@
 """#161 entrypoint-independent admission and worker lifetime management."""
 
 from collections.abc import Callable
+from functools import partial
 import logging
 import threading
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from src.core import workspace
 from src.core.database_session import get_engine
 from src.core.ingestion_ownership import (
-    AdvisoryGuard, owned_metadata, reconcile_ingestions, reserve_ingestion,
+    AdvisoryGuard, attempt_is_live, owned_metadata, reconcile_ingestions,
+    reserve_ingestion,
 )
 from src.core.models import IngestionRequest
 from src.core.status_manager import StatusManager
@@ -88,5 +91,6 @@ def recovery_loop(stop: threading.Event, *, interval: float = 5.0) -> None:
     while not stop.wait(interval):
         try:
             reconcile_ingestions(get_engine())
+            workspace.sweep(partial(attempt_is_live, get_engine()))
         except Exception:
             logger.exception("Ingestion recovery sweep failed; will retry")

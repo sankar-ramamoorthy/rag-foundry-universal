@@ -25,9 +25,9 @@ relative to the repository root. `ING` means `ingestion_service`.
 
 ## Stage 2: private workspaces (FR-017, FR-018; SC-009)
 
-- [ ] T008 [P] Tests for private permissions, removal on success, failure and cancellation, the ownership-aware sweep and a recorded removal failure in `ING/tests/screening/test_workspace.py`
-- [ ] T009 Implement `ING/src/core/workspace.py` as the process temporary root, with startup and periodic sweeps
-- [ ] T010 Use it for clones, upload spools and converter files in `ING/src/api/v1/codebase_ingest.py` and `ING/src/api/v1/ingest.py`
+- [X] T008 [P] Tests for private permissions, removal on success, failure and cancellation, the ownership-aware sweep and a recorded removal failure in `ING/tests/screening/test_workspace.py`
+- [X] T009 Implement `ING/src/core/workspace.py` as the process temporary root, with startup and periodic sweeps
+- [X] T010 Use it for clones, upload spools and converter files in `ING/src/api/v1/codebase_ingest.py` and `ING/src/api/v1/ingest.py` (uploads and converter files follow the redirected temporary directory)
 
 ## Stage 3: repository path (FR-001 to FR-003, FR-007, FR-008, FR-011, FR-020 to FR-022)
 

@@ -2,8 +2,10 @@ from fastapi import FastAPI
 from contextlib import asynccontextmanager
 import asyncio
 import threading
+from functools import partial
+from src.core import workspace
 from src.core.database_session import get_engine
-from src.core.ingestion_ownership import reconcile_ingestions
+from src.core.ingestion_ownership import attempt_is_live, reconcile_ingestions
 from src.core.ingestion_jobs import recovery_loop
 from shared.runtime_provenance import install_version_route
 
@@ -14,6 +16,10 @@ from src.api.errors import register_error_handlers
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await asyncio.to_thread(reconcile_ingestions, get_engine())
+    # #548: private workspaces; leftovers of dead runs are removed now.
+    await asyncio.to_thread(
+        workspace.activate, partial(attempt_is_live, get_engine()),
+    )
     stop = threading.Event()
     recovery = threading.Thread(
         target=recovery_loop, args=(stop,), daemon=True, name="ingestion-recovery",
