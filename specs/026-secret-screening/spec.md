@@ -4,8 +4,9 @@
 
 **Created**: 2026-12-21
 
-**Status**: Accepted by the owner 2026-12-25. Implementation planning follows in
-`plan.md`. Nothing is implemented, and no deployment is authorised.
+**Status**: Accepted by the owner 2026-12-25; detection context amended by owner
+ruling the same day (FR-025). Implementation planning follows in `plan.md`.
+Nothing is implemented, and no deployment is authorised.
 
 **Tracking Issue**: #548 (related: #608 repository address credentials, #609 historical data remediation)
 
@@ -112,8 +113,10 @@ of a deployment (owner ruling D5 of 2026-12-25, #604).
   stay unresolved, and the generation reports it as a gap.
 - A test file with a made-up password is indistinguishable from a real
   credential and is withheld.
-- A placeholder such as `changeme` or `<your-password>` is treated as a
-  credential, as in spec 025.
+- In code and prose, a generic placeholder recognisable by its form, such as
+  `<your-password>`, `{{ password }}` or `********`, is not a credential. A value
+  that would work as written, such as `changeme`, is one. Configuration files
+  keep spec 025's judgement (FR-025).
 - A password read from an environment variable, a setting or a prompt, or
   compared against a name, is not a credential.
 - A file that cannot be screened is withheld, not stored.
@@ -176,6 +179,15 @@ Screening:
   assignments, keyword arguments, dictionary entries and command-line
   arguments. An empty value, or a value read from an environment variable, a
   setting or another variable, is not a credential.
+- **FR-025**: In source code and prose, detection MUST use the context of a
+  match (the name it is given to, the form of the value, the part of a URL it
+  is) to tell a generic placeholder, an ordinary URL component and the name of a
+  thing from a credential-bearing pattern. There MUST be no blanket exemption
+  for a word such as `token` or `password`, or for URL paths. A private key, a
+  recognised key or token format, a password in URL user information and a
+  credential-bearing query parameter are credentials in every context. Where the
+  context does not settle it, the value is a credential. Configuration files
+  keep spec 025's judgement.
 - **FR-005**: The rules MUST be the same as spec 025's, extended for code and
   prose, so one file is judged the same way on every path.
 - **FR-006**: A file that cannot be screened MUST be withheld.
@@ -218,7 +230,8 @@ Reporting:
   generation's gap report with its path and a reason, and listing or reading it
   MUST give that reason, as spec 025 does for configuration.
 - **FR-012**: Documentation MUST state what screening detects, that it cannot
-  find every credential, that test fixtures and placeholders are withheld, and
+  find every credential, that made-up credentials in test fixtures and
+  placeholders that would work as written are withheld, and
   how to remove stored text after a miss.
 
 Content identity, versions and reuse:
@@ -311,6 +324,8 @@ Release:
   accepted. More than 5 percent of code files withheld in either repository
   triggers an owner review before this spec is considered met; 5 percent is a
   trigger, not an accepted false-positive rate.
+- **SC-012**: A planted corpus of paired look-alikes, each non-credential case of
+  FR-025 beside a credential in the same context, is classed correctly.
 - **SC-005**: Ingestion of a repository with withheld files completes, and an
   uploaded document refused for a credential leaves no partial records.
 

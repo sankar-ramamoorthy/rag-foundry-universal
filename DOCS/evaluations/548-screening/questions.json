@@ -1,0 +1,335 @@
+{
+  "issue": 548,
+  "repositories": {
+    "mealie": {
+      "source": "https://github.com/mealie-recipes/mealie",
+      "commit": "1624c22bf70988c7fe404ad586e2f9689f77748d",
+      "questions": [
+        {
+          "id": "M1",
+          "question": "How are password reset tokens created, looked up and used?",
+          "evidence": [
+            {
+              "call": [
+                "mealie/services/user_services/password_reset_service.py#PasswordResetService.reset_password",
+                "mealie/services/user_services/password_reset_service.py#PasswordResetService._get_valid_token"
+              ]
+            },
+            {
+              "call": [
+                "mealie/services/user_services/password_reset_service.py#PasswordResetService.generate_reset_token",
+                "mealie/services/user_services/password_reset_service.py#PasswordResetService._delete_user_tokens"
+              ]
+            },
+            {
+              "symbol": "mealie/repos/repository_factory.py#AllRepositories.tokens_pw_reset"
+            }
+          ]
+        },
+        {
+          "id": "M2",
+          "question": "How is a user authenticated against LDAP?",
+          "evidence": [
+            {
+              "call": [
+                "mealie/core/security/security.py#get_auth_provider",
+                "mealie/core/security/providers/ldap_provider.py#LDAPProvider"
+              ]
+            },
+            {
+              "call": [
+                "mealie/core/security/providers/ldap_provider.py#LDAPProvider.authenticate",
+                "mealie/core/security/providers/ldap_provider.py#LDAPProvider.get_user"
+              ]
+            },
+            {
+              "call": [
+                "mealie/core/security/providers/ldap_provider.py#LDAPProvider.get_user",
+                "mealie/core/security/providers/ldap_provider.py#LDAPProvider.search_user"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "M3",
+          "question": "What happens when the OpenID Connect callback is received?",
+          "evidence": [
+            {
+              "call": [
+                "mealie/routes/auth/auth.py#oauth_callback",
+                "mealie/core/security/providers/openid_provider.py#OpenIDProvider"
+              ]
+            },
+            {
+              "symbol": "mealie/core/security/providers/openid_provider.py#OpenIDProvider.authenticate"
+            },
+            {
+              "call": [
+                "mealie/routes/auth/auth.py#oauth_callback",
+                "mealie/routes/auth/auth.py#set_session_cookie"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "M4",
+          "question": "How is the PostgreSQL connection address built?",
+          "evidence": [
+            {
+              "call": [
+                "mealie/core/settings/db_providers.py#db_provider_factory",
+                "mealie/core/settings/db_providers.py#PostgresProvider"
+              ]
+            },
+            {
+              "symbol": "mealie/core/settings/db_providers.py#PostgresProvider.db_url"
+            },
+            {
+              "symbol": "mealie/core/settings/settings.py#AppSettings.DB_URL"
+            }
+          ]
+        },
+        {
+          "id": "M5",
+          "question": "What does registering a new user do?",
+          "evidence": [
+            {
+              "call": [
+                "mealie/routes/users/registration.py#RegistrationController.register_new_user",
+                "mealie/services/user_services/registration_service.py#RegistrationService"
+              ]
+            },
+            {
+              "call": [
+                "mealie/services/user_services/registration_service.py#RegistrationService.register_user",
+                "mealie/services/user_services/registration_service.py#RegistrationService._create_new_user"
+              ]
+            },
+            {
+              "symbol": "mealie/repos/repository_factory.py#AllRepositories.users"
+            }
+          ]
+        },
+        {
+          "id": "M6",
+          "question": "How is a long-lived API token created for a user?",
+          "evidence": [
+            {
+              "symbol": "mealie/routes/users/api_tokens.py#UserApiTokensController.create_api_token"
+            },
+            {
+              "symbol": "mealie/core/security/tokens.py#create_access_token"
+            },
+            {
+              "symbol": "mealie/repos/repository_factory.py#AllRepositories.api_tokens"
+            }
+          ]
+        },
+        {
+          "id": "M7",
+          "question": "How is a new recipe created and given its defaults?",
+          "evidence": [
+            {
+              "call": [
+                "mealie/services/recipe/recipe_service.py#RecipeService.create_one",
+                "mealie/services/recipe/recipe_service.py#RecipeService._recipe_creation_factory"
+              ]
+            },
+            {
+              "symbol": "mealie/repos/repository_factory.py#AllRepositories.recipes"
+            }
+          ]
+        },
+        {
+          "id": "M8",
+          "question": "How are a recipe's ingredients added to a shopping list and merged? (control)",
+          "evidence": [
+            {
+              "call": [
+                "mealie/services/household_services/shopping_lists.py#ShoppingListService.add_recipe_ingredients_to_list",
+                "mealie/services/household_services/shopping_lists.py#ShoppingListService.bulk_create_items"
+              ]
+            },
+            {
+              "call": [
+                "mealie/services/household_services/shopping_lists.py#ShoppingListService.bulk_create_items",
+                "mealie/services/household_services/shopping_lists.py#ShoppingListService.can_merge"
+              ]
+            },
+            {
+              "call": [
+                "mealie/services/household_services/shopping_lists.py#ShoppingListService.bulk_create_items",
+                "mealie/services/household_services/shopping_lists.py#ShoppingListService.merge_items"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "M9",
+          "question": "How does username and password sign-in choose a provider and issue a session?",
+          "evidence": [
+            {
+              "call": [
+                "mealie/routes/auth/auth.py#get_token",
+                "mealie/core/security/security.py#get_auth_provider"
+              ]
+            },
+            {
+              "call": [
+                "mealie/routes/auth/auth.py#get_token",
+                "mealie/routes/auth/auth.py#set_session_cookie"
+              ]
+            },
+            {
+              "symbol": "mealie/core/security/providers/credentials_provider.py#CredentialsProvider.authenticate"
+            }
+          ]
+        }
+      ]
+    },
+    "foundry": {
+      "source": "https://github.com/sankar-ramamoorthy/rag-foundry-universal",
+      "commit": "643d9c183ff2a948b9e394a2f7bb2d1a16c9d8da",
+      "questions": [
+        {
+          "id": "F1",
+          "question": "How is a credential removed from a repository address, and how is that tested?",
+          "evidence": [
+            {
+              "call": [
+                "ingestion_service/src/core/repo_address.py#strip_credentials",
+                "ingestion_service/src/core/repo_address.py#_strip_url"
+              ]
+            },
+            {
+              "call": [
+                "ingestion_service/src/api/v1/codebase_ingest.py#ingest_repo",
+                "ingestion_service/src/core/codebase/identity.py#build_repo_id"
+              ]
+            },
+            {
+              "symbol": "ingestion_service/tests/api/test_repo_address_credentials.py#test_credential_is_removed"
+            }
+          ]
+        },
+        {
+          "id": "F2",
+          "question": "How does the model service keep endpoint credentials out of its endpoint listing?",
+          "evidence": [
+            {
+              "symbol": "llm_service/src/core/model_registry.py#ModelRegistry.describe_endpoints"
+            },
+            {
+              "symbol": "llm_service/src/core/model_registry.py#ModelRegistry.endpoint_auth_headers"
+            },
+            {
+              "symbol": "llm_service/tests/core/test_endpoint_credentials.py#test_describe_endpoints_reports_configured_but_never_the_key"
+            }
+          ]
+        },
+        {
+          "id": "F3",
+          "question": "What does the investigation preflight check before the gate is used?",
+          "evidence": [
+            {
+              "call": [
+                "scripts/investigation_preflight.py#main",
+                "scripts/investigation_preflight.py#Preflight"
+              ]
+            },
+            {
+              "call": [
+                "scripts/investigation_preflight.py#main",
+                "scripts/investigation_preflight.py#run"
+              ]
+            },
+            {
+              "symbol": "scripts/investigation_preflight.py#Preflight.check_capture_off"
+            }
+          ]
+        },
+        {
+          "id": "F4",
+          "question": "How is a per-run evidence pass created and verified, and is it kept out of logs?",
+          "evidence": [
+            {
+              "call": [
+                "rag_orchestrator/src/core/evidence_pass.py#verify",
+                "rag_orchestrator/src/core/evidence_pass.py#_mac"
+              ]
+            },
+            {
+              "symbol": "rag_orchestrator/src/core/evidence_pass.py#create"
+            },
+            {
+              "symbol": "rag_orchestrator/tests/test_evidence_pass.py#test_a_refused_read_does_not_log_the_pass"
+            }
+          ]
+        },
+        {
+          "id": "F5",
+          "question": "When may a repeated ingestion reuse stored vectors? (control)",
+          "evidence": [
+            {
+              "call": [
+                "ingestion_service/src/api/v1/codebase_ingest.py#_resolve_reuse_eligibility",
+                "ingestion_service/src/core/db_utils.py#generation_config_versions"
+              ]
+            },
+            {
+              "call": [
+                "ingestion_service/src/api/v1/codebase_ingest.py#_resolve_reuse_eligibility",
+                "ingestion_service/src/core/db_utils.py#file_content_hashes"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "F6",
+          "question": "How does configuration screening decide to withhold a file, and how is it tested?",
+          "evidence": [
+            {
+              "call": [
+                "ingestion_service/src/core/codebase/configuration_files.py#find_credential",
+                "ingestion_service/src/core/codebase/configuration_files.py#_value_rule"
+              ]
+            },
+            {
+              "call": [
+                "ingestion_service/src/core/codebase/configuration_files.py#collect_configuration",
+                "ingestion_service/src/core/codebase/configuration_files.py#_read"
+              ]
+            },
+            {
+              "symbol": "ingestion_service/tests/codebase/test_configuration_files.py#test_a_screening_failure_withholds_the_file"
+            }
+          ]
+        },
+        {
+          "id": "F7",
+          "question": "How does the OpenAI-compatible route treat credentials written into a provider address?",
+          "evidence": [
+            {
+              "symbol": "llm_service/src/gateway/openai_route.py#_userinfo"
+            },
+            {
+              "symbol": "llm_service/tests/gateway/test_openai_outbound.py#test_a_key_beats_credentials_in_the_address"
+            }
+          ]
+        },
+        {
+          "id": "F8",
+          "question": "How is a source range read from a stored repository? (control)",
+          "evidence": [
+            {
+              "symbol": "ingestion_service/src/api/v1/source_navigation.py#read_source"
+            },
+            {
+              "symbol": "ingestion_service/src/core/source_navigation.py#read_source"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
