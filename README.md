@@ -64,8 +64,13 @@ and citations. They did not measure improvements in agent performance.
   under `/v1/product`. Use repository readiness to get a generation ID, then pass it
   with navigation requests so a rebuild cannot silently change the source you are reading.
 - **Coding agents.** The [MCP pilot](mcp_server/README.md) runs locally over stdio.
-  It exposes `open_repository`, `orient_repository`, `find_files`, `list_declarations`
-  and `read_source` for one approved repository generation and destination.
+  It serves repositories you have approved, each at the approved generation, with
+  nine read-only tools:
+  - `list_approved_repositories`, `open_repository` and `orient_repository`
+  - `find_files`, `list_declarations` and `read_source`
+  - `find_symbols`, `get_relationships` and `trace_symbol`, which need the
+    `structure` capability (`foundry-mcp approve <name> --structure`)
+
   The adapter calls no model. A hosted client can send tool results off the machine.
 - **Investigate in React.** This optional mode needs the investigation gate and
   [PeriAgent](https://github.com/sankar-ramamoorthy/periagent/blob/main/docs/install.md),
@@ -170,8 +175,8 @@ curl -fsSG 'http://localhost:8004/v1/product/repos/<repo_id>/declarations' \
 ```
 
 For the reverse trace, use the orchestrator's separate structural query route.
-Look for `kennel.py#run_demo` in the result. Trace and impact are service
-operations outside the five MCP tools.
+Look for `kennel.py#run_demo` in the result. This route is separate from the
+MCP `trace_symbol` tool. Impact analysis is not available through MCP.
 
 ```bash
 curl -fsSG 'http://localhost:8004/v1/repos/<repo_id>/trace' \
